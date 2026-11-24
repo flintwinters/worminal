@@ -70,11 +70,14 @@ fn connect(arguments: &[OsString], report: &mut Option<File>) -> io::Result<i32>
     let (stream, _child) = match synchronized_bridge(endpoint, bridge, executable.as_os_str()) {
         Ok(connection) => connection,
         Err(error) => {
-            let detail = if error.kind() == io::ErrorKind::NotConnected {
-                format!("{} {endpoint}: {error}", ssh::UNREACHABLE_REPORT)
-            } else {
-                format!("Synchronization with {endpoint} failed: {error}")
-            };
+            if error.kind() == io::ErrorKind::NotConnected {
+                // No bootstrap reply can mean the user cancelled SSH authentication.
+                if let Some(report) = report {
+                    let _ = writeln!(report, "{} {endpoint}: {error}", ssh::UNREACHABLE_REPORT);
+                }
+                return Err(error);
+            }
+            let detail = format!("Synchronization with {endpoint} failed: {error}");
             if let Some(report) = report {
                 let _ = writeln!(report, "{detail}");
             }

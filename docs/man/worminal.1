@@ -144,7 +144,7 @@ Run worminald install-on-remote --help for details. SSH failure can leave the ou
 .B worminald upgrade-remote user@host
 also supplies version sync for every --master view connection, immediately after SSH authentication.
 Version sync is attempted before configuration sync and bridge startup. On success all phases share the
-authenticated SSH connection. On failure the view tries the installed daemon on a fresh SSH connection.
+authenticated SSH connection. If the bootstrap responds but sync fails, the view tries the installed daemon on a fresh SSH connection.
 Whichever of this node and the host has the older
 daemon version is updated from the newer one (pushed or pulled), with the same CPU, Python 3, sudo and /usr/local
 requirements. Running shells are handed to the new file, not restarted.

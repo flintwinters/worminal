@@ -55,7 +55,7 @@ worminald upgrade-remote felix@disciple
 
 Every view connection to a `--master`, including reconnects and replacement owners, checks versions immediately
 after SSH authentication. Version and configuration sync run before the bridge opens. On success these phases
-share one authenticated SSH connection. If synchronization fails, the view tries the installed daemon on a
+share one authenticated SSH connection. If the bootstrap responds but synchronization fails, the view tries the installed daemon on a
 fresh SSH connection, using the original bridge mode. The GUI remains responsive and background retries never prompt.
 It is symmetric:
 the node with the older Cargo version is updated from the newer one. A newer local daemon is pushed over the same
