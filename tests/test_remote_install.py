@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import stat
 import shutil
+import shlex
 import select
 import signal
 import socket
@@ -374,24 +375,49 @@ class RemoteCommandTest(unittest.TestCase):
                 process.kill()
             process.communicate(timeout=5)
 
-    def test_failed_update_never_opens_a_workspace_or_exposes_bootstrap_json_to_the_view(self):
+    def test_failed_push_connects_to_existing_binary_on_a_clean_bridge(self):
+        self.assert_failed_sync_opens_bridge('0.0.1')
+
+    def test_failed_pull_connects_to_existing_binary_on_a_clean_bridge(self):
+        self.fake(self.local, '0.0.1')
+        self.assert_failed_sync_opens_bridge('99.0.0')
+
+    def assert_failed_sync_opens_bridge(self, version):
+        from workspace_protocol import send, wait_kind
         report, writer = os.pipe()
         self.addCleanup(os.close, report)
         env = {**self.connect_environment(), 'WORMINAL_TEST_INSTALL_SCENARIO': 'runtime',
                'WORMINAL_CONNECT_REPORT_FD': str(writer)}
-        self.fake(self.prefix, '0.0.1')
+        self.fake(self.prefix, version)
+        daemon = self.prefix/'bin/worminald'
+        installed = (f'#!/bin/sh\nif [ "$1" = --version ]; then echo "worminald {version}"; exit; fi\n'
+                     f'exec {shlex.quote(str(DAEMON))} "$@"\n')
+        daemon.write_text(installed)
+        peer, child = socket.socketpair()
+        peer.settimeout(10)
+        with child:
+            try:
+                process = subprocess.Popen([str(DAEMON), '--connect-master', 'fixture-host', '--bridge'],
+                                           pass_fds=(writer,), env=env, stdin=child, stdout=child,
+                                           stderr=subprocess.PIPE)
+            finally:
+                os.close(writer)
         try:
-            result = subprocess.run([str(DAEMON), '--connect-master', 'fixture-host', '--bridge'], pass_fds=(writer,),
-                                    env=env, input=b'queued view input', capture_output=True, timeout=15)
+            send(peer, 19, version=2)
+            wait_kind(peer, 7, version=2)
+            self.assertRegex(os.read(report, 4096),
+                             rb'^Synchronization with fixture-host failed: .*staged daemon cannot run')
+            self.assertEqual(daemon.read_text(), installed)
         finally:
-            os.close(writer)
-        # The view notifies the desktop from this report; a closed stream alone does not say why.
-        self.assertRegex(os.read(report, 4096), rb'^Version sync with fixture-host failed: .*staged daemon cannot run')
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, b'')
-        self.assertIn(b'staged daemon cannot run', result.stderr)
-        self.assertFalse((self.root/'state').exists())
-        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated'])
+            peer.close()
+            try:
+                _, error = process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate(timeout=5)
+                raise
+        self.assertEqual(process.returncode, 0, error)
+        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated']*2)
 
     def test_authenticated_existing_connect_never_starts_a_missing_workspace(self):
         env = self.connect_environment()

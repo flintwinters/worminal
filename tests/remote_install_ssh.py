@@ -3,15 +3,19 @@ import json
 import os
 import shlex
 import sys
+from pathlib import Path
 
-if trace := os.environ.get('WORMINAL_TEST_SSH_TRACE'):
-    from pathlib import Path
+if sys.argv[1:2] != ['-c'] and (trace := os.environ.get('WORMINAL_TEST_SSH_TRACE')):
     with Path(trace).open('a') as log:
         log.write('authenticated\n')
 
 if pid_file := os.environ.get('WORMINAL_TEST_SSH_PID'):
-    from pathlib import Path
     Path(pid_file).write_text(str(os.getpid()))
+
+if sys.argv[-2] == '/usr/local/bin/worminald':
+    assert sys.argv[-1] in ('--bridge', '--bridge-existing')
+    daemon = Path(os.environ['WORMINAL_TEST_INSTALL_PREFIX']) / 'bin/worminald'
+    os.execv(daemon, ['worminald', sys.argv[-1]])
 
 scenario = os.environ.get('WORMINAL_TEST_INSTALL_SCENARIO', 'success')
 if scenario == 'missing-python':

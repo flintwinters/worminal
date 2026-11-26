@@ -54,9 +54,9 @@ worminald upgrade-remote felix@disciple
 ```
 
 Every view connection to a `--master`, including reconnects and replacement owners, checks versions immediately
-after SSH authentication. The update finishes before configuration sync, bridge startup, workspace restoration,
-subscription or tab creation. These phases share one authenticated SSH connection; a failed update leaves the
-view disconnected and never opens a workspace. The GUI remains responsive and background retries never prompt.
+after SSH authentication. Version and configuration sync run before the bridge opens. On success these phases
+share one authenticated SSH connection. If synchronization fails, the view tries the installed daemon on a
+fresh SSH connection, using the original bridge mode. The GUI remains responsive and background retries never prompt.
 It is symmetric:
 the node with the older Cargo version is updated from the newer one. A newer local daemon is pushed over the same
 bootstrap as `install-on-remote`; a newer remote daemon is pulled through that bootstrap run locally. A daemon that
@@ -65,9 +65,9 @@ predates `--version` counts as older. Equal versions change nothing.
 A portable daemon is a static musl executable, so it runs on any Linux of the same CPU regardless of either side's
 glibc. Default native builds (see development.md) and older daemons are dynamically linked and only run on
 peers whose glibc is at least as new as their build host's; the run check refuses them ("cannot run here") and nothing
-is installed. A failed sync keeps the local daemon's master link closed: the
-connect helper reports the error to the daemon, which sends it to every window (shown in the window and once as a
-desktop notification, independent of `update_notifications`) while it retries. The daemon log records the receipt.
+is installed. The connect helper logs the failed sync and tries to show the tabs through the installed daemon's
+Worp bridge. If that connection also fails, the local daemon reports the sync diagnostic and retries with backoff.
+An explicit `upgrade-remote` still returns a failure when the upgrade fails.
 
 The daemon and manual in `/usr/local` are replaced; on a graphics-capable target the sender's `worminal` command,
 modules, desktop entry and icon are installed or replaced too, unless the staged launcher cannot load them there,

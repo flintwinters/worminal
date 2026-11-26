@@ -1,18 +1,19 @@
-//! Authenticate and synchronize before allowing a view to reach a remote workspace.
+//! Authenticate a master connection and attempt synchronization before opening its bridge.
 use crate::{config_sync, remote_install};
 use serde_json::json;
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::File,
     io::{self, BufReader, Write},
     os::{
         fd::{FromRawFd, RawFd},
-        unix::process::CommandExt,
+        unix::{net::UnixStream, process::CommandExt},
     },
     process::Command,
 };
 use worminal_config::sync::Prefer;
 use worminal_protocol::worp::devices::validate_endpoint;
+use worminal_workspace::cli_schema::Daemon;
 use worminal_workspace::ssh;
 
 /// The bootstrap is the first remote command after SSH authentication. It cannot open a workspace.
@@ -56,35 +57,45 @@ fn connect(arguments: &[OsString], report: &mut Option<File>) -> io::Result<i32>
     let [endpoint, bridge] = arguments else {
         return Err(io::Error::other("Expected master and bridge mode."));
     };
-    if !matches!(
-        bridge
-            .to_str()
-            .and_then(worminal_workspace::cli_schema::Daemon::parse),
-        Some(
-            worminal_workspace::cli_schema::Daemon::Bridge
-                | worminal_workspace::cli_schema::Daemon::BridgeExisting
-        )
-    ) {
-        return Err(io::Error::other("Invalid master bridge mode."));
-    }
+    let existing = match bridge.to_str().and_then(Daemon::parse) {
+        Some(Daemon::Bridge) => false,
+        Some(Daemon::BridgeExisting) => true,
+        _ => return Err(io::Error::other("Invalid master bridge mode.")),
+    };
     let endpoint = endpoint
         .to_str()
         .ok_or_else(|| io::Error::other("SSH endpoint must be UTF-8."))?;
     validate_endpoint(endpoint)?;
     let executable = std::env::current_exe()?;
-    let (mut stream, _child) =
-        ssh::connect_python_guarded(endpoint.as_ref(), &code(), executable.as_os_str())?;
-    // A failed version sync closes the link before any workspace access. Tell the view why: it
-    // otherwise sees only a closed stream and would retry silently (glibc mismatches did this).
-    let mut result = remote_install::upgrade_stream(&mut stream).inspect_err(|error| {
-        if let Some(report) = report {
-            let _ = if error.kind() == io::ErrorKind::NotConnected {
-                writeln!(report, "{} {endpoint}: {error}", ssh::UNREACHABLE_REPORT)
+    let (stream, _child) = match synchronized_bridge(endpoint, bridge, executable.as_os_str()) {
+        Ok(connection) => connection,
+        Err(error) => {
+            let detail = if error.kind() == io::ErrorKind::NotConnected {
+                format!("{} {endpoint}: {error}", ssh::UNREACHABLE_REPORT)
             } else {
-                writeln!(report, "Version sync with {endpoint} failed: {error}")
+                format!("Synchronization with {endpoint} failed: {error}")
             };
+            if let Some(report) = report {
+                let _ = writeln!(report, "{detail}");
+            }
+            crate::process::diagnostic(&format!("{detail}; trying the installed daemon"));
+            // A failed phase can leave installer or config bytes in flight. Drop that SSH
+            // connection before opening a bridge so those bytes can never reach the view.
+            ssh::connect_bridge_guarded(endpoint.as_ref(), existing, executable.as_os_str())?
         }
-    })?;
+    };
+    let mut history = crate::master_history::Observer::new(endpoint);
+    crate::cli::relay_observed(stream, |bytes| history.observe(bytes))?;
+    Ok(0)
+}
+
+fn synchronized_bridge(
+    endpoint: &str,
+    bridge: &OsStr,
+    executable: &OsStr,
+) -> io::Result<(UnixStream, ssh::Child)> {
+    let (mut stream, child) = ssh::connect_python_guarded(endpoint.as_ref(), &code(), executable)?;
+    let mut result = remote_install::upgrade_stream(&mut stream)?;
     result["endpoint"] = json!(endpoint);
     if result.get("current").is_none() {
         crate::process::diagnostic(&format!("Remote upgrade: {result}"));
@@ -108,9 +119,7 @@ fn connect(arguments: &[OsString], report: &mut Option<File>) -> io::Result<i32>
     stream.flush()?;
     stream.set_read_timeout(None)?;
     stream.set_write_timeout(None)?;
-    let mut history = crate::master_history::Observer::new(endpoint);
-    crate::cli::relay_observed(stream, |bytes| history.observe(bytes))?;
-    Ok(0)
+    Ok((stream, child))
 }
 
 /// posix_spawn has no parent-death action. Set it here before exec, without GUI fork callbacks.

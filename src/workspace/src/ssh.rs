@@ -40,6 +40,20 @@ pub fn connect_python(master: &OsStr, code: &str) -> io::Result<(UnixStream, Chi
     connect_python_with_guard(master, code, None)
 }
 
+/// Fall back to the installed daemon on a clean SSH stream after optional synchronization fails.
+pub fn connect_bridge_guarded(
+    master: &OsStr,
+    existing: bool,
+    guard: &OsStr,
+) -> io::Result<(UnixStream, Child)> {
+    let bridge: &[u8] = if existing {
+        b"--bridge-existing"
+    } else {
+        b"--bridge"
+    };
+    connect_program_with_guard(master, b"/usr/local/bin/worminald", &[bridge], Some(guard))
+}
+
 /// A proxy owns this SSH child; its death must also close the authenticated remote connection.
 pub fn connect_python_guarded(
     master: &OsStr,
@@ -58,7 +72,7 @@ fn connect_python_with_guard(
     connect_program_with_guard(master, b"python3", &[b"-c", quoted.as_bytes()], guard)
 }
 
-/// `worminald --connect-master` writes a failed version sync to this descriptor, when present,
+/// `worminald --connect-master` writes a connection diagnostic to this descriptor, when present,
 /// so the view can tell the user why the link closed. The helper owns the authoritative name.
 pub const CONNECT_REPORT_FD: i32 = 3;
 /// Opens a report about a peer that never answered. That is a network condition the status bar

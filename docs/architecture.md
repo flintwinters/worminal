@@ -74,7 +74,8 @@ block the daemon on probes. `worminald install-on-remote` bootstraps new compati
 installations/workspaces and preserve state. Version sync is also exposed as `worminald upgrade-remote`. Every GUI
 master connection first runs the shared
 update bootstrap immediately after SSH authentication, before config sync or any bridge/workspace operation.
-The same authenticated stream becomes the bridge only after synchronization succeeds; failures disconnect the view.
+On success the same authenticated stream becomes the bridge. If synchronization fails, the view tries the
+installed daemon on a fresh SSH stream. The bridge still requires compatible Worp commands and events.
 It updates whichever side has the older Cargo version, pushing or pulling the
 daemon with atomic replacement so the running daemon's watch hands live shells to the new file. It needs the same
 CPU, sudo and /usr/local on both sides. It compares only the Cargo version, so

@@ -76,10 +76,10 @@ pub(crate) struct Master {
 struct Link {
     socket: UnixStream,
     _child: worminal_workspace::spawn::Child,
-    report: io::PipeReader,
+    report: Option<io::PipeReader>,
     decoder: Decoder,
     output: Queue,
-    /// The master's first catalog arrived: SSH authentication and version sync finished.
+    /// The master's first catalog arrived on the authenticated bridge.
     live: bool,
 }
 
@@ -124,7 +124,7 @@ impl Master {
         let mut link = Link {
             socket,
             _child: child,
-            report,
+            report: Some(report),
             decoder: Decoder::default(),
             output: Queue::new(CLIENT_QUEUE),
             live: false,
@@ -699,8 +699,11 @@ impl Service {
     fn merge_catalog(&mut self, serial: u64, catalog: Catalog, now: i64) -> io::Result<()> {
         let position = self.master_position(serial).unwrap();
         let master = &mut self.masters[position];
-        let first = !master.link.as_ref().unwrap().live;
-        master.link.as_mut().unwrap().live = true;
+        let link = master.link.as_mut().unwrap();
+        let first = !link.live;
+        link.live = true;
+        // The catalog proves the bridge succeeded. A setup failure no longer explains a later loss.
+        link.report.take();
         master.retry_delay = RETRY_INITIAL_NS;
         master.alerted = None;
         let mut changed = false;
@@ -768,15 +771,15 @@ impl Service {
             return;
         };
         let master = &mut self.masters[position];
-        let report = master.link.take().and_then(|mut link| {
+        let report = master.link.take().and_then(|link| {
             let mut text = Vec::new();
-            let _ = (&mut link.report).take(4096).read_to_end(&mut text);
+            let _ = link.report?.take(4096).read_to_end(&mut text);
             let text = String::from_utf8_lossy(&text).trim().to_owned();
             (!text.is_empty()).then_some(text)
         });
         let message = report.unwrap_or_else(|| error.to_owned());
         let host = String::from_utf8_lossy(&master.host).into_owned();
-        // An unreachable host is retried quietly; anything else (a failed sync) is told once.
+        // An unreachable host is retried quietly; other connection failures are told once.
         let alert = !message.starts_with(worminal_workspace::ssh::UNREACHABLE_REPORT)
             && master.alerted.as_deref() != Some(&message);
         if alert {
