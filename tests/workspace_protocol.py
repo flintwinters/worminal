@@ -89,6 +89,23 @@ def service_pid(connection, version=2):
     return struct.unpack("!I", wait_kind(connection, 30, version=version)[1])[0]
 
 
+def master_scope(scope):
+    """The socket scope of the private daemon a fixture's fake SSH master runs, apart from the viewer's own."""
+    return f'{scope}-master'
+
+
+def scoped_service_pid(scope, version=2):
+    """The pid of the daemon serving `scope`, or None when no daemon listens there."""
+    endpoint = 'worminal-workspace-v2' if version == 2 else 'worminal-workspace'
+    with socket.socket(socket.AF_UNIX) as peer:
+        peer.settimeout(5)
+        try:
+            peer.connect(f'\0{endpoint}-{os.getuid()}-{scope}')
+        except ConnectionRefusedError:
+            return None
+        return service_pid(peer, version)
+
+
 def stop_workspace(env, version=2, timeout=5):
     """Stop only an explicitly scoped fixture and wait until its current owner releases mapped files."""
     scope = env.get('WORMINAL_SHARED_SOCKET_SCOPE')

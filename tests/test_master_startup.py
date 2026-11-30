@@ -13,6 +13,7 @@ import subprocess
 import time
 import unittest
 
+from workspace_protocol import master_scope, scoped_service_pid
 from x11 import isolated_display
 
 
@@ -23,7 +24,8 @@ class MasterStartupTest(unittest.TestCase):
     def test_master_launcher_accepts_keyboard_input(self):
         executable = Path(os.environ.get("WORMINAL_TEST_EXECUTABLE", runtime_binary("worminal")))
         with isolated_display() as env:
-            if master := env.get("WORMINAL_TEST_REAL_MASTER"):
+            master = env.get("WORMINAL_TEST_REAL_MASTER")
+            if master:
                 self.addCleanup(subprocess.run,
                     ["/usr/bin/ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=5", master,
                      f"env WORMINAL_SHARED_SOCKET_SCOPE={env['WORMINAL_SHARED_SOCKET_SCOPE']} worminald --stop"],
@@ -53,10 +55,22 @@ class MasterStartupTest(unittest.TestCase):
                             if not chunk:
                                 break
                             output += chunk
-                    self.assertIn(marker, output, f"See {log_path}; status={process.poll()}")
+                    if marker not in output:
+                        tail = log_path.read_bytes()[-2000:].decode(errors="replace")
+                        self.fail(f"{marker!r} not in launcher output {output!r}; status={process.poll()}; "
+                                  f"state={env.get('XDG_STATE_HOME')}; log {log_path} tail:\n{tail}")
 
                 try:
                     expect(b"MASTER_READY")
+                    if not master:
+                        # Regression: the fake SSH master must run its own daemon. Served by the viewer's
+                        # daemon, its shell was also a local tab; the window claimed it from the bridge and
+                        # the master released the mirror before its first output, losing `-o -` output
+                        # whenever the window won the race (reliably on tmpfs state, rarely elsewhere).
+                        scope = env["WORMINAL_SHARED_SOCKET_SCOPE"]
+                        viewer, remote = (scoped_service_pid(s) for s in (scope, master_scope(scope)))
+                        self.assertTrue(viewer and remote and viewer != remote,
+                                        f"viewer daemon {viewer} and master daemon {remote} must be distinct")
                     window = subprocess.check_output(
                         ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(process.pid)],
                         env=env, text=True, timeout=10).splitlines()[0]

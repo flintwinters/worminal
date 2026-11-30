@@ -12,7 +12,7 @@ from pathlib import Path
 from runtime import CHECKS
 import uuid
 
-from workspace_protocol import stop_workspace
+from workspace_protocol import master_scope, stop_workspace
 
 
 def close_window(env, title=None, timeout=5, wm_class=None):
@@ -113,8 +113,12 @@ def isolated_display():
             # fixture deletion: NFS retains mapped/unlinked executables as .nfs files until then.
             with ExitStack() as cleanup:
                 if workspace_env is not None:
+                    # A fixture's fake SSH master runs its own private daemon.
+                    master_env = {**workspace_env, "WORMINAL_SHARED_SOCKET_SCOPE":
+                                  master_scope(workspace_env["WORMINAL_SHARED_SOCKET_SCOPE"])}
                     for version in (1, 2):
                         cleanup.callback(stop_workspace, workspace_env, version=version)
+                        cleanup.callback(stop_workspace, master_env, version=version)
         finally:
             os.close(read_fd)
             if write_fd != -1:

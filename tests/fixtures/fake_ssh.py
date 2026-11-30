@@ -3,6 +3,10 @@ import os
 import re
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from workspace_protocol import master_scope  # noqa: E402
 
 
 def run(daemon, hosts):
@@ -21,6 +25,13 @@ def run(daemon, hosts):
     delay = os.environ.get("WORMINAL_TEST_BRIDGE_DELAY")
     if delay:
         time.sleep(float(delay))
+    # A real master is a different machine: its daemon shares neither sockets nor saved state with the
+    # viewer's. Served by the viewer's own daemon, the master's shell is also listed as a local tab, the
+    # window claims it, and that takes it from the bridge; the master then releases the mirrored tab
+    # before its first output, so the launch's printer stream (`-o -`) loses it.
+    os.environ["WORMINAL_SHARED_SOCKET_SCOPE"] = master_scope(os.environ["WORMINAL_SHARED_SOCKET_SCOPE"])
+    if state := os.environ.get("XDG_STATE_HOME"):
+        os.environ["XDG_STATE_HOME"] = os.path.join(state, "master-host")
     test_daemon = os.environ["WORMINAL_TEST_DAEMON"]
     from master_ssh import run as authenticated
     authenticated(test_daemon)
