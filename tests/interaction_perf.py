@@ -21,8 +21,7 @@ from rich.table import Table
 
 from perf_metrics import cpu_time, descendants, main_cpu_time, memory
 from visible_latency import capture_failure, launch, ready, stop, summarize, wait_for
-from window_perf import keypress
-from x11 import isolated_display
+from x11 import isolated_display, keypress
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = 0x112233
