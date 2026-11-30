@@ -133,7 +133,7 @@ impl App {
         }
     }
 }
-pub(super) fn outline(window: &gtk::Window, content: &gtk::Box) {
+pub(super) fn outline(window: &gtk::Window, content: &impl IsA<gtk::Widget>) {
     let overlay = gtk::Overlay::new();
     overlay.add(content);
     // Decorative widgets intercept GTK drag hit testing even with pointer pass-through.

@@ -384,7 +384,6 @@ impl App {
         let window = Self::replacement_window(&config);
         let fonts = Rc::new(RefCell::new(Fonts::new(config.font.clone(), config.zoom)));
         let status = crate::status_strip::label();
-        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let panes = split::Panes::new();
         let panel = crate::panel::SidePanel::new();
         let body = gtk::Overlay::new();
@@ -392,13 +391,12 @@ impl App {
         body.add_overlay(panel.widget());
         let browser_hover = crate::status_strip::label();
         browser_hover.set_halign(gtk::Align::Start);
-        browser_hover.set_valign(gtk::Align::End);
         browser_hover.set_max_width_chars(80);
-        body.add_overlay(&browser_hover);
-        body.set_overlay_pass_through(&browser_hover, true);
-        container.pack_start(&body, true, true, 0);
-        container.pack_end(&status, false, false, 0);
-        chrome::outline(&window, &container);
+        // Every bottom message floats over the panes: showing one never resizes or reflows them.
+        let ribbon = crate::status_strip::ribbon(&[&status, &browser_hover]);
+        body.add_overlay(&ribbon);
+        body.set_overlay_pass_through(&ribbon, true);
+        chrome::outline(&window, &body);
         let app = Rc::new(Self {
             state_id: window_state::next_id()?,
             fonts,
