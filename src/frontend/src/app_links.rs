@@ -99,6 +99,9 @@ impl App {
         );
         if launch && self.config.browser_url.is_some() {
             self.open_browser(self.config.browser_url.as_deref().unwrap());
+        } else if launch && self.config.command.is_empty() && self.config.line.is_empty() {
+            link.open_if_empty.set(true);
+            self.send(0, CommandKind::Subscribe);
         } else if launch {
             self.send(
                 0,

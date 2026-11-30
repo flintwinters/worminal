@@ -211,7 +211,7 @@ class LayoutRestoreTest(unittest.TestCase):
                 self.assertLess(time.monotonic(), deadline, 'the second window did not open')
                 time.sleep(.05)
             root = server.create_resource_object('window', int(next(w for w in found if w != wid)))
-            # The new shell joins the first pane, so both panes are blue; pane borders mark the split.
+            # Both existing tabs stay in their panes: the source terminal is red and the shell is blue.
             deadline = time.monotonic() + 8
             while True:
                 geometry = root.get_geometry()
@@ -220,8 +220,7 @@ class LayoutRestoreTest(unittest.TestCase):
                 color = lambda x: tuple(row[x * 4:x * 4 + 3][::-1])
                 columns = [x for x in range(int(geometry.width * .3), int(geometry.width * .7))
                            if color(x) != BLUE]
-                # Both sides painted blue first: an unpainted window has no blue at all.
-                if columns and color(int(geometry.width * .2)) == color(int(geometry.width * .8)) == BLUE:
+                if columns and color(int(geometry.width * .2)) == RED and color(int(geometry.width * .8)) == BLUE:
                     break
                 self.assertLess(time.monotonic(), deadline, 'the new window opened without the split')
                 time.sleep(.1)

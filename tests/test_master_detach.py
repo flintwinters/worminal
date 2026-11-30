@@ -172,19 +172,22 @@ class MasterDetachTest(unittest.TestCase):
                                                        env=env, check=True)),
                                lambda: subprocess.Popen([executable], env=env, stdout=log, stderr=log).wait(10))
                     for count, opener in enumerate(openers, 2):
+                        # The first opener focuses the master source; the second uses the first new
+                        # window, which the preceding iteration switched back to the local tab.
+                        selected = 'joined-master' if count == 2 else ''
+                        other = '' if selected else 'joined-master'
                         opener()
                         new = self.wait(lambda: len(windows()) == count and next(
-                            (row[0] for row in windows() if row[1] and row[4] == ''), None), 'new local window')
-                        # The new window's own master link lands after its local tab is shown and typed in.
-                        # Its catalog once took the selection, so keys went to a master tab.
+                            (row[0] for row in windows() if row[1] and row[4] == selected), None),
+                            'new window selecting the source tab')
                         time.sleep(2.5)
-                        self.assertTrue(any(row[0] == new and row[1] and row[4] == '' for row in windows()),
-                                        f'window {count}: the master link took the selection: {windows()}')
-                        def cycled_to_master():
+                        self.assertTrue(any(row[0] == new and row[1] and row[4] == selected for row in windows()),
+                                        f'window {count}: selection changed: {windows()}')
+                        def cycled_to_other():
                             subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+Tab'], env=env, check=True)
                             time.sleep(.1)
-                            return any(row[0] == new and row[4] == 'joined-master' for row in windows())
-                        self.wait(cycled_to_master, f'window {count} shows the connected master tabs')
+                            return any(row[0] == new and row[4] == other for row in windows())
+                        self.wait(cycled_to_other, f'window {count} shows the other host')
                     self.assertEqual([tab['shell_pid'] for tab in remote_tabs()],
                                      [tab['shell_pid'] for tab in shared], 'Joining launched remote shells')
                     # The daemon holds the one master link: windows once each connected their own, so a new

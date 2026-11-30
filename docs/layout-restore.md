@@ -46,7 +46,7 @@ recovery restores tabs in order. When the saved layout is applied it is fitted t
 
 - positions that no longer exist are dropped, and a pane left with no tabs collapses into its sibling;
 - a tab listed twice stays in the first pane that lists it;
-- tabs the layout never mentioned (for example the fresh shell a new window opens) join the first pane;
+- tabs the layout never mentioned join the first pane;
 - if nothing fits, the window is the ordinary single pane.
 
 A file that cannot be read as a layout (damaged, unknown version, out of bounds) is reported once and **kept**: the

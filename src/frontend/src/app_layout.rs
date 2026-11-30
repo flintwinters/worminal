@@ -118,9 +118,6 @@ impl App {
     /// from, holding the same tabs: windows are views of one daemon's tabs, master tabs included, so tab ids
     /// mean the same in every window. The saved file is only for the first window of a process.
     pub(super) fn copy_split(self: &Rc<Self>) {
-        if !worminal_config::get().restore_layout || self.panes.persist.pending.borrow().is_some() {
-            return;
-        }
         let source = WINDOWS.with(|windows| {
             let windows = windows.borrow();
             let others = || {
@@ -134,6 +131,12 @@ impl App {
                 .cloned()
         });
         let Some(source) = source else { return };
+        if self.config.attach {
+            self.primary.requested.set(source.active.get());
+        }
+        if !worminal_config::get().restore_layout || self.panes.persist.pending.borrow().is_some() {
+            return;
+        }
         match source.arrangement() {
             Ok(bytes) => *self.panes.persist.copied.borrow_mut() = bytes,
             Err(error) => eprintln!("worminal: cannot copy the split: {error}"),

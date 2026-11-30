@@ -56,8 +56,8 @@ with one link, to the local daemon, and own no tabs. The local daemon owns attac
 it holds each master link, lists the master's tabs in its own catalog under local ids with their host, relays
 frames and input, shows on the master exactly what local views show, persists the set and the records beside the
 recovery recipes, and reconnects with backoff, prompting for a password only on an explicit attach. So a new window
-knows master tabs at once, and they never move the selection unless the user asked for that master. A new window
-starts with the split of the window it opened from. Frontend replicas import
+knows master tabs at once, and they never move the selection unless the user asked for that master. An ordinary new
+window selects the source window's current tab and starts with its split. Frontend replicas import
 one viewport; they never parse terminal output or recompute history/reflow. Browser records have no PTY. `worminald
 api` is the headless agent interface over Worp; see `docs/automation.md` and `docs/worp.md`. The executable alone
 must teach an agent everything: `worminald --help` indexes `api help [schema|session]`, `config`,

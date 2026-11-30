@@ -198,6 +198,7 @@ struct Link {
     reconnect: RefCell<Option<glib::SourceId>>,
     retry_delay: Cell<Duration>,
     initial_claim: Cell<bool>,
+    open_if_empty: Cell<bool>,
     update_fences: RefCell<update_fences::Fences>,
     catalog_tabs: RefCell<Vec<u32>>,
     pending_tabs: Cell<u32>,
@@ -213,6 +214,7 @@ impl Link {
             reconnect: RefCell::new(None),
             retry_delay: Cell::new(links::RETRY_INITIAL),
             initial_claim: Cell::new(true),
+            open_if_empty: Cell::new(false),
             update_fences: RefCell::new(update_fences::Fences::default()),
             catalog_tabs: RefCell::new(Vec::new()),
             pending_tabs: Cell::new(0),
@@ -338,6 +340,16 @@ impl App {
                 return Ok(target);
             }
             // The window is for the master's tabs; it starts no local shell.
+            config.attach = true;
+        }
+        // Ordinary windows are additional views of the existing workspace. Explicit launches still
+        // create their requested terminal or browser.
+        if master.is_none()
+            && config.command.is_empty()
+            && config.line.is_empty()
+            && config.browser_url.is_none()
+            && WINDOWS.with(|windows| windows.borrow().iter().any(|app| !app.closing.get()))
+        {
             config.attach = true;
         }
         let app = Self::open(config)?;
@@ -768,6 +780,10 @@ impl App {
         let reconnected = link.down();
         link.retry_delay.set(links::RETRY_INITIAL);
         let initial_claim = link.initial_claim.replace(false);
+        if initial_claim && link.open_if_empty.replace(false) && records.is_empty() {
+            // A daemon can outlive every window. Inspect its catalog before creating the first shell.
+            self.open_terminal(0, None, Vec::new());
+        }
         let mut replaced_active = false;
         self.syncing.set(true);
         let obsolete: Vec<_> = self

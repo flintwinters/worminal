@@ -220,13 +220,37 @@ class RustApplicationTest(unittest.TestCase):
                     wait_title(env, wid, expected)
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+shift+n'], env=env, check=True)
                 deadline = time.monotonic() + 5
-                while len(catalog_records(wait_kind(observer, 7, version=2)[1])) != 3:
-                    self.assertLess(time.monotonic(), deadline, 'new Rust window did not create a tab')
-                close_window(env, 'Worminal Rust')
+                while True:
+                    found = subprocess.run(['xdotool', 'search', '--onlyvisible', '--pid', str(app.pid)],
+                                           env=env, capture_output=True, text=True).stdout.split()
+                    if len(found) == 2:
+                        break
+                    self.assertLess(time.monotonic(), deadline, 'new Rust window did not open')
+                    time.sleep(.01)
+                new_window = next(item for item in found if item != wid)
+                wait_title(env, new_window, 'Rust vertical')
+                tabs = json.loads(subprocess.check_output([str(runtime_binary('worminald')), 'api', 'list'],
+                                                          env=env, text=True))['tabs']
+                self.assertEqual(len(tabs), 2, 'opening a window created another tab')
+                close_window(env, 'Rust vertical')
+                deadline = time.monotonic() + 5
+                while len(subprocess.run(['xdotool', 'search', '--onlyvisible', '--pid', str(app.pid)],
+                                         env=env, capture_output=True, text=True).stdout.split()) != 1:
+                    self.assertLess(time.monotonic(), deadline, 'window did not close')
+                    time.sleep(.01)
                 self.assertIsNone(app.poll(), 'closing one window terminated its sibling')
                 close_window(env, 'Rust vertical')
                 self.assertEqual(app.wait(timeout=5), 0, app.stderr.read().decode(errors='replace'))
                 self.assertEqual(os.readlink(f'/proc/{shell}/fd/0'), tty)
+                reopened = subprocess.Popen([executable], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.addCleanup(lambda: self.stop(reopened))
+                reopened_window = window(env, reopened)
+                wait_title(env, reopened_window, 'Rust vertical')
+                tabs = json.loads(subprocess.check_output([str(runtime_binary('worminald')), 'api', 'list'],
+                                                          env=env, text=True))['tabs']
+                self.assertEqual(len(tabs), 2, 'reopening a workspace created another tab')
+                close_window(env, 'Rust vertical')
+                self.assertEqual(reopened.wait(timeout=5), 0, reopened.stderr.read().decode(errors='replace'))
                 attached = subprocess.Popen([executable, '--attach', '-T', 'Rust attach'], env=env,
                                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.addCleanup(lambda: self.stop(attached))
