@@ -20,7 +20,12 @@ pub(super) fn release_unused_profile() {
     }
 }
 impl App {
+    pub(super) fn clear_browser_hover(&self) {
+        self.browser_hover_id.set(None);
+        self.browser_hover.hide();
+    }
     pub(super) fn release_browsers(self: &Rc<Self>) {
+        self.clear_browser_hover();
         let ids: Vec<_> = self
             .pages
             .borrow()
@@ -153,6 +158,14 @@ impl App {
             });
             let is_new = peer.is_none();
             let view = if let Some(peer) = peer {
+                WINDOWS.with(|windows| {
+                    for owner in windows.borrow().iter() {
+                        if owner.browser_hover_id.get() == Some(id) && owner.config.master == master
+                        {
+                            owner.clear_browser_hover();
+                        }
+                    }
+                });
                 let view = peer.view.borrow_mut().take().unwrap();
                 if let Some(parent) = view
                     .widget()
@@ -262,7 +275,17 @@ fn event(master: &Option<OsString>, id: u32, kind: u32, value: &str) {
             app.refresh_tabs();
         }
     } else if let Some(app) = owner {
-        if kind == WORMINAL_BROWSER_OPEN {
+        if kind == WORMINAL_BROWSER_HOVER {
+            if value.is_empty() {
+                if app.browser_hover_id.get() == Some(id) {
+                    app.clear_browser_hover();
+                }
+            } else if app.visible().contains(&id) {
+                app.browser_hover_id.set(Some(id));
+                app.browser_hover.set_text(value);
+                app.browser_hover.show();
+            }
+        } else if kind == WORMINAL_BROWSER_OPEN {
             app.open_browser(value);
         } else if kind == WORMINAL_BROWSER_CLOSE {
             app.send(id, CommandKind::Close { receipt: false });

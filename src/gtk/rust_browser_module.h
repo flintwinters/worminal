@@ -10,7 +10,7 @@
 #define WORMINAL_RUST_BROWSER_ABI 3
 #define WORMINAL_RUST_BROWSER_FILE "browser-rust-v3.so"
 enum { WORMINAL_BROWSER_TITLE = 1, WORMINAL_BROWSER_NAVIGATE,
-       WORMINAL_BROWSER_OPEN, WORMINAL_BROWSER_CLOSE };
+       WORMINAL_BROWSER_OPEN, WORMINAL_BROWSER_CLOSE, WORMINAL_BROWSER_HOVER };
 typedef void (*WorminalBrowserEvent)(void *, uint32_t, const char *);
 typedef struct {
     void *(*profile)(const char *, const char *); /* returns a full GObject reference */

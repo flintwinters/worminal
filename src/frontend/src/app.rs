@@ -281,6 +281,8 @@ struct App {
     notifications: RefCell<notifications::Notifications>,
     notification_desktop: Rc<notifications::Desktop>,
     status: gtk::Label,
+    browser_hover: gtk::Label,
+    browser_hover_id: Cell<Option<u32>>,
     status_deadline: Cell<Option<Instant>>,
     config: Config,
     fonts: Rc<RefCell<Fonts>>,
@@ -376,6 +378,12 @@ impl App {
         let body = gtk::Overlay::new();
         body.add(panes.widget());
         body.add_overlay(panel.widget());
+        let browser_hover = crate::status_strip::label();
+        browser_hover.set_halign(gtk::Align::Start);
+        browser_hover.set_valign(gtk::Align::End);
+        browser_hover.set_max_width_chars(80);
+        body.add_overlay(&browser_hover);
+        body.set_overlay_pass_through(&browser_hover, true);
         container.pack_start(&body, true, true, 0);
         container.pack_end(&status, false, false, 0);
         chrome::outline(&window, &container);
@@ -388,6 +396,8 @@ impl App {
             window,
             panes,
             status,
+            browser_hover,
+            browser_hover_id: Cell::new(None),
             status_deadline: Cell::new(None),
             pages: RefCell::new(Vec::new()),
             active: Cell::new(0),
@@ -482,6 +492,7 @@ impl App {
             .and_then(|page| page.terminal.clone())
     }
     fn activate(self: &Rc<Self>, id: u32) {
+        self.clear_browser_hover();
         self.active.set(id);
         self.show_page(id);
         let title = self

@@ -56,6 +56,23 @@ fn search(browser: &Browser) {
     }
 }
 pub(crate) fn connect(browser: &Rc<Browser>) {
+    browser.view.connect_mouse_target_changed(glib::clone!(@weak browser => move |_, hit, _| {
+        let uri = hit.link_uri();
+        browser.hovering_link.set(uri.is_some());
+        browser.emit(worminal_browser_api::WORMINAL_BROWSER_HOVER, uri.as_deref().unwrap_or(""));
+    }));
+    browser.view.connect_query_tooltip(
+        glib::clone!(@weak browser => @default-return false, move |_, _, _, _, _| {
+            browser.hovering_link.get()
+        }),
+    );
+    browser.view.connect_leave_notify_event(
+        glib::clone!(@weak browser => @default-return glib::Propagation::Proceed, move |_, _| {
+            browser.hovering_link.set(false);
+            browser.emit(worminal_browser_api::WORMINAL_BROWSER_HOVER, "");
+            glib::Propagation::Proceed
+        }),
+    );
     browser
         .location
         .connect_activate(glib::clone!(@weak browser => move |entry| {
@@ -93,7 +110,11 @@ pub(crate) fn connect(browser: &Rc<Browser>) {
     browser
         .view
         .connect_load_changed(glib::clone!(@weak browser => move |_, event| {
-            if event == LoadEvent::Started { browser.notice(None); close(&browser); }
+            if event == LoadEvent::Started {
+                browser.hovering_link.set(false);
+                browser.emit(worminal_browser_api::WORMINAL_BROWSER_HOVER, "");
+                browser.notice(None); close(&browser);
+            }
             browser.changed(false);
         }));
     browser.view.connect_load_failed(glib::clone!(@weak browser => @default-return true, move |view, _, url, error| {
