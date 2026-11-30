@@ -146,6 +146,9 @@ impl Viewport {
     pub fn live(&self) -> bool {
         self.live
     }
+    pub fn frame_pending(&self) -> bool {
+        self.pending.is_some()
+    }
     pub fn cells(&self) -> &[Cell] {
         &self.cells
     }

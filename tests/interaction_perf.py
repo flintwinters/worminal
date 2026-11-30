@@ -123,6 +123,19 @@ def sample(executable, samples, log, pace_ms):
             paints = painted_since(log, paint_start)
             usage = {**memory(descendants(owner.pid)), "cpu_seconds": cpu_seconds,
                      "paint_calls": paints, "first_claim": claim_usage}
+            started_cpu = cpu_time(owner.pid)
+            log.flush()
+            paint_start = log.tell()
+            started = time.monotonic_ns()
+            for index in range(100):
+                select(2 if index % 2 == 0 else 1)
+                time.sleep(.002)
+            wait_for(lambda: ready(window, LIVE))
+            time.sleep(.05)
+            usage["tab_burst"] = {
+                "events": 100, "requested_interval_ms": 2, "wall_ms": (time.monotonic_ns() - started) / 1e6,
+                "cpu_seconds": cpu_time(owner.pid) - started_cpu,
+                "paint_calls": painted_since(log, paint_start)}
             # Rapid input is independent of observation speed. An early first
             # response must not turn every wheel event into a rendered frame.
             started_cpu = cpu_time(owner.pid)
@@ -210,6 +223,9 @@ def main():
                       "ms CPU; "
                       f"{1000 * statistics.median(value['first_claim']['main_cpu_seconds'] for value in values):.2f} "
                       "ms main-thread runtime")
+        console.print("  100-event tab burst: "
+                      f"{statistics.median(value['tab_burst']['paint_calls'] for value in values):.0f} paints / "
+                      f"{1000 * statistics.median(value['tab_burst']['cpu_seconds'] for value in values):.0f} ms CPU")
     console.print(report["notes"])
     console.print(f"Raw measurements: {path.relative_to(ROOT)}")
 

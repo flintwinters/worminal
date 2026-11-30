@@ -292,6 +292,30 @@ impl Terminal {
             && frame.rows == state.rows as i32
         {
             state.selection_pending = false;
+            let weak = Rc::downgrade(&self.0);
+            let generation = self.0.fonts.borrow().selection_generation();
+            // Notebook mapping queues damage after its switch handler. A short delay lets
+            // mapping settle and coalesces rapid switches before processing existing damage.
+            glib::timeout_add_local_once(Duration::from_millis(2), move || {
+                let Some(inner) = weak.upgrade() else { return };
+                if inner.fonts.borrow().selection_generation() != generation {
+                    return;
+                }
+                let ready = {
+                    let state = inner.state.borrow();
+                    let frame = state.viewport.frame();
+                    !state.destroyed
+                        && state.viewport.live()
+                        && !state.viewport.frame_pending()
+                        && frame.columns == state.columns as i32
+                        && frame.rows == state.rows as i32
+                };
+                if ready && inner.widget.is_mapped() {
+                    if let Some(window) = inner.widget.window() {
+                        crate::graphics_ffi::process_updates(&window);
+                    }
+                }
+            });
         } else if allowed {
             state.selection_pending = true;
         }

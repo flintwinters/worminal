@@ -30,6 +30,24 @@ CPU/memory and validate visual/input/session invariants before accepting changes
 
 Earlier checkpoint evidence is preserved in docs/latency-history.txt.
 
+Cached tab presentation
+-----------------------
+The interaction benchmark's stale keypress import was repaired and it now
+includes a fixed-input 100-switch burst at a requested 2 ms interval. After a
+cached terminal is selected, GTK's existing damage is processed after a 2 ms
+coalescing delay, provided the tab is still mapped and its committed viewport
+is live, complete and correctly sized. A newer selection cancels early work;
+normal GTK scheduling remains in place for incomplete or resized viewports.
+
+Five alternating private-Xvfb pairs (100 cached switches per version) measured
+4.23 ms candidate versus 16.89 ms baseline median, and 4.47 versus 17.34 ms
+p95. Both made a median 60 paints in the interaction loop and 15 during the
+100-switch burst; burst CPU was 110 versus 100 ms, with 10 ms counter resolution.
+A 1 ms delay measured 3.09 ms median but increased burst paints from 15 to 86,
+so it was rejected. Other switch rates and real compositor/display behavior
+are not represented by that burst. These measurements do not establish a typing
+or remote-SSH improvement. The complete latency audit remains open.
+
 First-content presentation experiment (rejected)
 -------------------------------------------------
 A one-shot allowance was evaluated for newly created terminals: retain it over

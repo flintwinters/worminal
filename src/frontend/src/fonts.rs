@@ -6,6 +6,7 @@ pub struct Fonts {
     zoom: f64,
     cached: Option<Font>,
     last_selection: i64,
+    selection_generation: u64,
 }
 impl Fonts {
     pub fn new(pattern: Option<String>, zoom: f64) -> Self {
@@ -14,6 +15,7 @@ impl Fonts {
             zoom,
             cached: None,
             last_selection: 0,
+            selection_generation: 0,
         }
     }
     pub fn resolve(&mut self, layout: &pango::Layout) -> Font {
@@ -31,8 +33,12 @@ impl Fonts {
         self.zoom
     }
     pub fn selection_allowance(&mut self, now: i64, interval: i64) -> bool {
+        self.selection_generation = self.selection_generation.wrapping_add(1);
         let allowed = self.last_selection == 0 || now - self.last_selection >= interval;
         self.last_selection = now;
         allowed
+    }
+    pub fn selection_generation(&self) -> u64 {
+        self.selection_generation
     }
 }

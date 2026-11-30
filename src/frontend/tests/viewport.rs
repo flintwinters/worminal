@@ -43,21 +43,26 @@ fn text(view: &Viewport, row: usize) -> String {
 fn frames_publish_only_on_finish_and_malformed_or_interrupted_deltas_preserve_the_visible_frame() {
     let mut view = Viewport::new(4, 2).unwrap();
     assert!(view.cells().is_empty());
+    assert!(!view.frame_pending());
     header(&mut view, 4, 2);
+    assert!(view.frame_pending());
     row(&mut view, 0, "old!", 0);
     assert!(view.cells().is_empty());
     assert!(finish(&mut view).full);
+    assert!(!view.frame_pending());
     let visible = view.frame();
     header(&mut view, 3, 1);
     row(&mut view, 0, "new", 0);
     assert_eq!(view.frame(), visible);
     assert_eq!(text(&view, 0), "old!");
     assert!(view.packet(&packet(WIRE_COPY_ROWS, &[0, 0, 3])).is_err());
+    assert!(!view.frame_pending());
     assert_eq!(text(&view, 0), "old!");
     assert!(view.packet(&packet(WIRE_FRAME_FINISH, &[])).is_err());
     header(&mut view, 4, 2);
     row(&mut view, 0, "lost", 0);
     view.release();
+    assert!(!view.frame_pending());
     assert_eq!(text(&view, 0), "old!");
     assert!(!view.live());
     header(&mut view, 4, 2);
