@@ -7,7 +7,7 @@ use std::{
     os::{linux::net::SocketAddrExt, unix::net::SocketAddr},
     process::ExitCode,
 };
-use worminal_workspace::{broker::Forward, cli_schema::Launcher};
+use worminal_workspace::{broker::Forward, cli_schema::Window};
 
 fn forward(args: &[OsString], candidate: bool) -> io::Result<Forward> {
     let key = worminal_workspace::broker::display_key(candidate);
@@ -30,28 +30,24 @@ fn forward(args: &[OsString], candidate: bool) -> io::Result<Forward> {
 fn run(candidate: bool) -> io::Result<()> {
     native::timing("main");
     let args: Vec<_> = std::env::args_os().collect();
-    worminal_workspace::browser_target::command(&args)?;
-    let owner_action = worminal_workspace::broker::owner_action(&args)?;
-    if let Some(action) = owner_action {
-        if worminal_workspace::broker::master_action(action)? {
-            return Ok(());
-        }
+    // Only window commands run here; the daemon owns every other command.
+    if !worminal_workspace::ssh::is_askpass(&args) {
+        worminal_workspace::command_host::proxy_to_daemon(&args)?;
     }
-    let owner_action = owner_action.is_some();
+    let bookmark = worminal_workspace::broker::is_bookmark(&args)?;
     let option = args
         .get(1)
         .and_then(|value| value.to_str())
-        .and_then(Launcher::parse);
-    let local = args.len() == 2 && matches!(option, Some(Launcher::Help | Launcher::Version));
-    let replacing = args.len() == 3 && option == Some(Launcher::ReplaceOwner);
-    let listener = if local || replacing || worminal_workspace::ssh::is_askpass(&args) {
+        .and_then(Window::parse);
+    let replacing = args.len() == 3 && option == Some(Window::ReplaceOwner);
+    let listener = if replacing || worminal_workspace::ssh::is_askpass(&args) {
         None
     } else {
         let outcome = forward(&args, candidate);
         native::timing("broker");
         match outcome? {
             Forward::Complete => return Ok(()),
-            Forward::Owner(_) if owner_action => {
+            Forward::Owner(_) if bookmark => {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
                     "No connected GUI owner",

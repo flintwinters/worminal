@@ -964,12 +964,9 @@ pub(crate) fn run_with_listener(
     if arguments.len() == 3 && arguments[1] == "--replace-owner" {
         return upgrade::receive(&arguments[2], candidate);
     }
-    worminal_workspace::browser_target::command(&arguments)?;
+    worminal_workspace::command_host::proxy_to_daemon(&arguments)?;
     let request = worminal_workspace::broker::Request::capture(arguments)?;
-    if let Some(action) = worminal_workspace::broker::owner_action(&request.args)? {
-        if worminal_workspace::broker::master_action(action)? {
-            return Ok(());
-        }
+    if worminal_workspace::broker::is_bookmark(&request.args)? {
         return match broker::forward(&request)? {
             None => Ok(()),
             Some(_) => Err(io::Error::new(
@@ -978,9 +975,7 @@ pub(crate) fn run_with_listener(
             )),
         };
     }
-    let Some(config) = Config::parse(&request, candidate)? else {
-        return Ok(());
-    };
+    let config = Config::parse(&request, candidate)?;
     crate::browser::configure_profile(candidate)?;
     let listener = match listener {
         Some(listener) => listener,

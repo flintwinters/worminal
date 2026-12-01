@@ -111,14 +111,14 @@ mod tests {
     #[test]
     fn finds_native_master_commands_and_their_actual_help_entrypoints() {
         for (query, command, fragment) in [
-            ("--close-master", "worminal --help", "--close-master HOST"),
-            ("close master", "worminal --help", "--close-master HOST"),
+            ("--close-master", "worminald --help", "--close-master HOST"),
+            ("close master", "worminald --help", "--close-master HOST"),
             (
                 "close connecttion",
-                "worminal --help",
+                "worminald --help",
                 "--close-master HOST",
             ),
-            ("detach master", "worminal --help", "--detach-master HOST"),
+            ("detach master", "worminald --help", "--detach-master HOST"),
             (
                 "--list-masters",
                 "worminald --list-masters --help",

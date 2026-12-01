@@ -41,7 +41,9 @@ broker identities, including names containing `preview`. Release Rust borrows be
 
 `src/config` is the only runtime configuration resolver. Native executables must teach agents their public CLI,
 API and configuration contracts without repository access. `src/workspace/src/cli_schema.rs` defines CLI spellings
-once for parsers, help and search.
+once for parsers, help and search. `worminald` owns the whole command set; `worminal` owns none: it
+execs `worminald` (`command_host`) for everything except window commands, which `worminald` hands to the
+sibling GUI host, so either name accepts every command. Add commands only to the schema.
 `manage.py` is internal development tooling only.
 Master views finish version sync immediately after SSH authentication, before workspace access.
 Remote version sync compares Cargo versions: bump the version when remote daemons need a runtime change; equal

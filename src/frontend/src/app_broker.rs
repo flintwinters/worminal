@@ -91,16 +91,10 @@ pub(super) fn serve(listener: UnixListener, candidate: bool) -> io::Result<Rc<Se
                             result => {
                                 let result = result.and_then(|request| {
                                     let request = request.expect("complete launch");
-                                    if let Some(action) = broker::owner_action(&request.args)? {
-                                        return match action {
-                                            broker::OwnerAction::DetachMaster(_) | broker::OwnerAction::CloseMaster(_) =>
-                                                broker::master_action(action).map(|_| ()),
-                                            broker::OwnerAction::Bookmark => App::bookmark_directory(&request.directory),
-                                        };
+                                    if broker::is_bookmark(&request.args)? {
+                                        return App::bookmark_directory(&request.directory);
                                     }
-                                    match Config::parse(&request, candidate)? {
-                                        Some(config) => App::launch(config).map(|_| ()), None => Ok(()),
-                                    }
+                                    App::launch(Config::parse(&request, candidate)?).map(|_| ())
                                 });
                                 if let Err(error) = &result { eprintln!("worminal-rust: forwarded launch: {error}"); }
                                 let _ = peer.socket.borrow_mut().write_all(&broker::reply(&result));

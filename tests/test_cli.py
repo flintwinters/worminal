@@ -41,8 +41,10 @@ class CommandLineTest(unittest.TestCase):
         daemon = str(runtime_binary('worminald'))
         references = [subprocess.check_output([str(runtime_binary(binary)), '--help'], env=env, text=True)
                       for binary in ('worminal', 'worminald')]
-        # Discover commands from generated help, not a test-owned command/option list.
-        commands = set(re.findall(r'^  worminald (\S+)', references[1], re.MULTILINE))
+        self.assertEqual(references[0], references[1], 'worminal must proxy the one command set')
+        # Discover commands from generated help, not a test-owned command/option list. Window options
+        # follow the command list and start a GUI, so they are only searched, not run.
+        commands = set(re.findall(r'^  worminald (\S+)', references[1].split('\nWindows ')[0], re.MULTILINE))
         for command in sorted(commands):
             result = subprocess.run([daemon, command, '--help'], env=env,
                                     capture_output=True, text=True, timeout=5)
@@ -158,7 +160,7 @@ class CommandLineTest(unittest.TestCase):
             result = subprocess.run([str(path / "worminal"), "--new-browser-tab", "about:blank"],
                                     env=env, capture_output=True, text=True, timeout=5)
             self.assertEqual(result.returncode, 1)
-            self.assertIn("No preview workspace service is running", result.stderr)
+            self.assertIn("No workspace service is running", result.stderr)
             invalid = subprocess.run([str(path / "worminal"), "--new-browser-tab", "one", "two"],
                                      env=env, capture_output=True, text=True, timeout=5)
             self.assertEqual(invalid.returncode, 2)
@@ -168,7 +170,7 @@ class CommandLineTest(unittest.TestCase):
                 default = subprocess.run([str(path / name), "--new-browser-tab"],
                                          env=env, capture_output=True, text=True, timeout=5)
                 self.assertEqual(default.returncode, 1)
-                self.assertIn("No preview workspace service is running", default.stderr)
+                self.assertIn("No workspace service is running", default.stderr)
 
 
     def test_launcher_does_not_link_graphics_libraries(self):
@@ -191,12 +193,12 @@ class CommandLineTest(unittest.TestCase):
         for option in ("-h", "--help"):
             with self.subTest(option=option):
                 output = self.invoke(option)
-                self.assertEqual(output.splitlines()[0], f"worminal {VERSION}")
-                self.assertIn("usage: worminal", output)
+                self.assertTrue(output.startswith("worminald: "), output)
                 self.assertIn("--help", output)
                 self.assertIn("--version", output)
+                self.assertIn("Ctrl+Shift+T: tab", output)
 
     def test_version_without_a_display(self):
         for option in ("-v", "--version"):
             with self.subTest(option=option):
-                self.assertEqual(self.invoke(option), f"worminal {VERSION}\n")
+                self.assertEqual(self.invoke(option), f"worminald {VERSION}\n")

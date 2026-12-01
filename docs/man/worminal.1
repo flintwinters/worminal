@@ -1,6 +1,6 @@
 .TH WORMINAL 1 worminal\-VERSION
 .SH NAME
-worminal \- simple terminal based on st
+worminal, worminald \- persistent terminal workspace with an agent API to open and drive terminals, browsers and tabs, locally or over SSH
 .SH SYNOPSIS
 .B worminal
 .RB [ --master
@@ -49,6 +49,11 @@ worminal \- simple terminal based on st
 .SH DESCRIPTION
 .B worminal
 is a GTK terminal emulator with WebKitGTK browser tabs on Wayland and X11.
+.B worminal
+and
+.B worminald
+accept one command set, defined by the daemon: worminal runs every non-window command as worminald would,
+and worminald hands window commands to the installed worminal GUI host. Run worminald --help for all of them.
 Use --surf URL to open a browser tab or --attach to open existing tabs without a new shell.
 The geometry option accepts COLSxROWS; X11 position offsets and embedding (-w) are unsupported.
 The Rust application uses a shared C terminal engine and the v2 workspace.

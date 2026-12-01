@@ -19,7 +19,7 @@ use worminal_protocol::worp::{
 use worminal_protocol::*;
 use worminal_workspace::{
     browser_target, cli_output,
-    cli_schema::{AttachOption, Daemon},
+    cli_schema::{AttachOption, Daemon, Window},
     socket,
 };
 
@@ -228,6 +228,77 @@ fn recover(scope: &[u8], arguments: &[OsString]) -> io::Result<i32> {
     }
 }
 
+/// Only the browser target is optional; resolve() supplies the shared browser home.
+fn browser_command(scope: &[u8], command: Daemon, operands: &[OsString]) -> io::Result<i32> {
+    let kind = match (command, operands) {
+        (Daemon::SshWebProxy, [endpoint]) => {
+            let endpoint = endpoint.to_str().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "SSH endpoint must be UTF-8")
+            })?;
+            let recipe =
+                browser_target::ssh_proxy(endpoint, worminal_workspace::WORKSPACE_BROWSER_HOME)?;
+            CommandKind::ReplaceBrowser(recipe.into_bytes())
+        }
+        (Daemon::NewBrowser, [] | [_]) => {
+            let target = browser_target::resolve(operands.first().map(OsString::as_os_str))?;
+            CommandKind::ReplaceBrowser(target)
+        }
+        _ => return Ok(usage(command)),
+    };
+    process::ignore_hangup();
+    request(scope, kind)
+}
+
+/// `worminald OPTION --help` for a window option, without starting a GUI. `-e --help` runs a
+/// program named --help, as it always has.
+fn window_option_help(arguments: &[OsString]) -> Option<String> {
+    let [_, option, help] = arguments else {
+        return None;
+    };
+    let option = option.to_str().and_then(Window::parse)?;
+    if !Daemon::Help.matches(help) || option == Window::Execute {
+        return None;
+    }
+    let entry = option.entry();
+    Some(format!(
+        "worminald {} {}\n{}",
+        entry.names.join(" | "),
+        entry.arguments,
+        entry.summary
+    ))
+}
+
+/// Master links belong to this daemon's workspace; exactly one SSH endpoint names the link.
+fn master(command: Daemon, operands: &[OsString]) -> io::Result<i32> {
+    use worminal_protocol::worp::commands::MasterOperation;
+    let [host] = operands else {
+        return Ok(usage(command));
+    };
+    if host.is_empty() || host.as_bytes()[0] == b'-' {
+        return Ok(usage(command));
+    }
+    let operation = if command == Daemon::DetachMaster {
+        MasterOperation::Detach
+    } else {
+        MasterOperation::Close
+    };
+    worminal_workspace::broker::master_action(operation, host)?;
+    Ok(0)
+}
+
+fn usage(command: Daemon) -> i32 {
+    let entry = command.entry();
+    eprintln!(
+        "{}",
+        cli_output::error(format!(
+            "usage: worminald {} {}",
+            command.name(),
+            entry.arguments
+        ))
+    );
+    2
+}
+
 fn request(scope: &[u8], kind: CommandKind) -> io::Result<i32> {
     let socket = connect(scope)
         .map_err(|_| io::Error::other("No workspace service is running in this scope."))?;
@@ -256,7 +327,11 @@ fn request(scope: &[u8], kind: CommandKind) -> io::Result<i32> {
 /// The same detail providers serve native help and the dynamically enumerated search corpus.
 fn detail(command: Daemon) -> Option<String> {
     match command {
-        Daemon::Help => Some(crate::api_help::overview()),
+        Daemon::Help => Some(format!(
+            "{}{}",
+            crate::api_help::overview(),
+            worminal_workspace::cli_help::window()
+        )),
         Daemon::Api => Some(format!(
             "{}{}",
             crate::api::help(),
@@ -287,10 +362,6 @@ pub(crate) fn reference(command: Daemon) -> String {
 
 pub(crate) fn help_documents() -> Vec<(String, String)> {
     let mut documents = worminal_workspace::cli_schema::documents();
-    documents.push((
-        "worminal --help".to_owned(),
-        worminal_workspace::cli_help::launcher("worminal", env!("CARGO_PKG_VERSION")),
-    ));
     documents.extend(Daemon::ALL.iter().filter_map(|command| {
         detail(*command).map(|text| {
             let help = if *command == Daemon::Help {
@@ -352,7 +423,19 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
         Some(Daemon::Config) => return crate::config_cli::run(&arguments[2..]),
         Some(Daemon::ListMasters) => return crate::master_history::run(&arguments[2..]),
         Some(Daemon::Recover) => return recover(scope, &arguments[2..]),
+        Some(Daemon::DetachMaster | Daemon::CloseMaster) => {
+            return master(command.unwrap(), &arguments[2..])
+        }
         _ => {}
+    }
+    if let Some(text) = window_option_help(arguments) {
+        println!("{}", cli_output::text(text));
+        return Ok(0);
+    }
+    if worminal_workspace::cli_schema::is_window(arguments) {
+        return Err(worminal_workspace::command_host::exec_window_host(
+            arguments,
+        ));
     }
     if arguments.len() == 2 && command == Some(Daemon::Version) {
         println!(
@@ -373,19 +456,8 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
             return Ok(status);
         }
     }
-    if arguments.len() == 3 && command == Some(Daemon::SshWebProxy) {
-        let endpoint = arguments[2].to_str().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "SSH endpoint must be UTF-8")
-        })?;
-        let recipe =
-            browser_target::ssh_proxy(endpoint, worminal_workspace::WORKSPACE_BROWSER_HOME)?;
-        process::ignore_hangup();
-        return request(scope, CommandKind::ReplaceBrowser(recipe.into_bytes()));
-    }
-    if arguments.len() <= 3 && command == Some(Daemon::NewBrowser) {
-        process::ignore_hangup();
-        let target = browser_target::resolve(arguments.get(2).map(OsString::as_os_str))?;
-        return request(scope, CommandKind::ReplaceBrowser(target));
+    if let Some(browser @ (Daemon::NewBrowser | Daemon::SshWebProxy)) = command {
+        return browser_command(scope, browser, &arguments[2..]);
     }
     if arguments.len() == 3 {
         let outbound = match command {
@@ -404,14 +476,6 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
             return result;
         }
     }
-    if let Some(hint) = arguments
-        .get(1)
-        .and_then(|value| value.to_str())
-        .and_then(|value| worminal_workspace::cli_schema::misplaced(value, "worminald"))
-    {
-        eprintln!("{}", cli_output::error(hint));
-        return Ok(2);
-    }
     eprintln!(
         "{}",
         cli_output::error(
@@ -419,7 +483,9 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
                worminald attach [--master HOST] [--existing]\n       \
                worminald terminal | --serve | --bridge | --stop\n\
                worminald --handin NAME | --handoff NAME\n       \
-               worminald --new-browser-tab [URL|FILE]"
+               worminald --new-browser-tab [URL|FILE]\n       \
+               worminald --detach-master HOST | --close-master HOST\n       \
+               worminald [OPTIONS] [PROGRAM ARG...]  (window; run worminald --help)"
         )
     );
     Ok(2)

@@ -131,9 +131,7 @@ impl Candidate {
     }
 }
 fn open(state: &Window, candidate: bool) -> io::Result<Rc<App>> {
-    let Some(mut config) = Config::parse(&state.request, candidate)? else {
-        return Err(io::Error::other("Invalid update launch"));
-    };
+    let mut config = Config::parse(&state.request, candidate)?;
     config.attach = true;
     config.command.clear();
     config.browser_url = None;
@@ -142,7 +140,7 @@ fn open(state: &Window, candidate: bool) -> io::Result<Rc<App>> {
     // `links`. Hand those masters to the daemon, which owns master links now, without prompting.
     let mut masters: Vec<_> = config.master.take().into_iter().collect();
     for link in &state.links {
-        if let Some(master) = Config::parse(&link.request, candidate)?.and_then(|c| c.master) {
+        if let Some(master) = Config::parse(&link.request, candidate)?.master {
             masters.push(master);
         }
     }

@@ -441,7 +441,7 @@ class AgentApiTest(unittest.TestCase):
                                (('detach', 'master'), '--detach-master')]:
             result = search(*terms)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('worminal --help\n', result.stdout)
+            self.assertIn('worminald --help\n', result.stdout)
             self.assertIn(command + ' HOST', result.stdout)
         result = search('zzzzzzzzzz')
         self.assertEqual(result.returncode, 0, result.stderr)

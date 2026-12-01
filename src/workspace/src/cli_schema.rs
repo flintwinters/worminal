@@ -60,9 +60,7 @@ macro_rules! commands {
 }
 
 commands! {
-    Launcher("worminal --help", "worminal") {
-        Help ["--help", "-h"] "" => "Show the launcher reference without starting a GUI.";
-        Version ["--version", "-v"] "" => "Print the installed version.";
+    Window("worminald window options", "worminald") {
         Attach ["--attach"] "" => "Attach to existing tabs without opening a shell.";
         Alternate ["-a"] "" => "Disable the alternate screen.";
         Fixed ["-i"] "" => "Use fixed window geometry.";
@@ -76,16 +74,12 @@ commands! {
         Geometry ["-g"] "COLSxROWS" => "Set terminal columns and rows.";
         Output ["-o"] "FILE|-" => "Set printer output; - transfers the caller's stdout.";
         Line ["-l"] "LINE" => "Set the terminal line setting.";
-        DetachMaster ["--detach-master"] "HOST" => "Detach this master connection; remote shells keep running.";
-        CloseMaster ["--close-master"] "HOST" => "Close this master connection's tabs; terminates their programs.";
         Bookmark ["--bookmark"] "" => "Bookmark the directory of the tab this command runs in.";
-        NewBrowser ["--new-browser-tab"] "[URL|FILE]" => "Replace the calling terminal tab with a browser; blank without a target.";
-        SshWebProxy ["--ssh-web-proxy"] "SSH_ENDPOINT" => "Replace the calling terminal tab with an SSH-proxied browser. Use Ctrl+K to enter a URL.";
         ReplaceOwner ["--replace-owner"] "TOKEN" => "Internal GUI ownership receiver; not a manual update trigger.";
     }
     Daemon("worminald --help", "worminald") {
         Help ["--help", "-h"] "" => "Show native command discovery without starting a daemon.";
-        Version ["--version"] "" => "Print the installed version.";
+        Version ["--version", "-v"] "" => "Print the installed version.";
         Api ["api"] "COMMAND" => "Headless workspace commands; use api help for reference topics.";
         Attach ["attach"] "[--master HOST] [--existing]" => "Frontend Worp session on stdin/stdout; see attach --help.";
         Terminal ["terminal"] "" => "Open a terminal-only workspace view; see terminal --help.";
@@ -93,6 +87,8 @@ commands! {
         InstallRemote ["install-on-remote"] "SSH_ENDPOINT" => "Bootstrap a new headless node over SSH.";
         UpgradeRemote ["upgrade-remote"] "SSH_ENDPOINT" => "Sync an older node with a newer peer.";
         ListMasters ["--list-masters"] "" => "List current and previous master connections as JSON.";
+        DetachMaster ["--detach-master"] "HOST" => "Detach this master connection; remote shells keep running.";
+        CloseMaster ["--close-master"] "HOST" => "Close this master connection's tabs; terminates their programs.";
         Recover ["recover"] "list | restore ID" => "List saved tab checkpoints or reopen one alongside live tabs.";
         Serve ["--serve"] "" => "Run the persistent workspace service.";
         Bridge ["--bridge"] "" => "Bridge stdin/stdout to a workspace, starting it if absent.";
@@ -172,30 +168,18 @@ commands! {
     }
 }
 
-/// Names the other executable for a top-level spelling tried on the wrong one, e.g.
-/// `worminald --detach-master`; the two command sets overlap only in help/version/browser.
-pub fn misplaced(value: &str, executable: &str) -> Option<String> {
-    let [here, there] = if executable == Launcher::GROUP.prefix {
-        [Launcher::GROUP, Daemon::GROUP]
-    } else {
-        [Daemon::GROUP, Launcher::GROUP]
+/// Window commands need a display and live in the GUI host; every other spelling belongs to the
+/// daemon. Both executables ask this one predicate, so neither can own a command the other lacks.
+/// Unknown options are neither, so typos reach the daemon's usage error instead of a GUI.
+pub fn is_window(arguments: &[impl AsRef<OsStr>]) -> bool {
+    let Some(first) = arguments.get(1) else {
+        return true;
     };
-    let owns = |group: &Group| {
-        group
-            .entries
-            .iter()
-            .find(|entry| entry.names.contains(&value))
-    };
-    if owns(&here).is_some() {
-        return None;
+    match first.as_ref().to_str() {
+        None => true,
+        Some(text) if Window::parse(text).is_some() => true,
+        Some(text) => !text.starts_with('-') && Daemon::parse(text).is_none(),
     }
-    let entry = owns(&there)?;
-    Some(format!(
-        "{value} belongs to {prefix}: {prefix} {value} {arguments}  ({summary})",
-        prefix = there.prefix,
-        arguments = entry.arguments,
-        summary = entry.summary,
-    ))
 }
 
 pub fn documents() -> Vec<(String, String)> {
@@ -223,17 +207,23 @@ mod tests {
                 }
             }
         }
-        assert!(misplaced("--detach-master", "worminald")
-            .unwrap()
-            .starts_with("--detach-master belongs to worminal: worminal --detach-master HOST"));
-        assert!(misplaced("--list-masters", "worminal")
-            .unwrap()
-            .starts_with("--list-masters belongs to worminald"));
-        assert_eq!(misplaced("--help", "worminald"), None);
-        assert_eq!(misplaced("--bogus", "worminal"), None);
-        for command in Launcher::ALL {
+        assert!(is_window(&["worminal"]));
+        assert!(is_window(&["worminal", "-e", "htop"]));
+        assert!(is_window(&["worminal", "htop"]));
+        assert!(is_window(&["worminal", "--bookmark"]));
+        assert!(!is_window(&["worminal", "api", "list"]));
+        assert!(!is_window(&["worminal", "--help"]));
+        assert!(!is_window(&["worminal", "-v"]));
+        assert!(!is_window(&["worminal", "--bogus"]));
+        for command in Window::ALL {
+            assert!(is_window(&["worminal", command.name()]));
+        }
+        for command in Daemon::ALL {
+            assert!(!is_window(&["worminal", command.name()]));
+        }
+        for command in Window::ALL {
             for name in command.entry().names {
-                assert_eq!(Launcher::parse(name), Some(*command));
+                assert_eq!(Window::parse(name), Some(*command));
             }
         }
     }

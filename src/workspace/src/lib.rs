@@ -5,6 +5,7 @@ pub mod browser_target;
 pub mod cli_help;
 pub mod cli_output;
 pub mod cli_schema;
+pub mod command_host;
 pub mod devices;
 pub mod diagnostics;
 pub mod gui_handoff;

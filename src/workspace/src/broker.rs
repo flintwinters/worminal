@@ -1,5 +1,5 @@
 //! Shared launch forwarding envelope. The owner receives caller state without mutating its own process environment.
-use crate::{cli_schema::Launcher, rights};
+use crate::{cli_schema::Window, rights};
 use std::{
     ffi::OsString,
     fs::File,
@@ -16,63 +16,31 @@ use std::{
 };
 use worminal_protocol::{Buffer, Decoder, Packet, Payload, WIRE_HELLO};
 
-/// Commands only a running GUI owner can perform; they never open a window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OwnerAction<'a> {
-    DetachMaster(&'a std::ffi::OsStr),
-    CloseMaster(&'a std::ffi::OsStr),
-    /// Bookmark the caller's tab: its shell's directory is the request's directory.
-    Bookmark,
-}
-
-/// Owner-only commands take no launch options or shell command; master commands take one exact host.
-pub fn owner_action(arguments: &[OsString]) -> io::Result<Option<OwnerAction<'_>>> {
-    let command = match arguments
+/// `--bookmark` is the one command only a running GUI owner can perform; it never opens a window.
+/// It takes no launch options or shell command, and its directory is the request's directory.
+pub fn is_bookmark(arguments: &[OsString]) -> io::Result<bool> {
+    let bookmark = arguments
         .get(1)
         .and_then(|arg| arg.to_str())
-        .and_then(Launcher::parse)
-    {
-        Some(command @ (Launcher::DetachMaster | Launcher::CloseMaster | Launcher::Bookmark)) => {
-            command
-        }
-        _ => return Ok(None),
-    };
-    let usage = |operand: &str| {
-        io::Error::new(
+        .is_some_and(|arg| Window::Bookmark.matches(arg));
+    if bookmark && arguments.len() != 2 {
+        return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("usage: worminal {}{operand}", command.name()),
-        )
-    };
-    if command == Launcher::Bookmark {
-        return if arguments.len() == 2 {
-            Ok(Some(OwnerAction::Bookmark))
-        } else {
-            Err(usage(""))
-        };
+            format!("usage: worminal {}", Window::Bookmark.name()),
+        ));
     }
-    if arguments.len() != 3 || arguments[2].is_empty() || arguments[2].as_bytes()[0] == b'-' {
-        return Err(usage(" user@host"));
-    }
-    let host = arguments[2].as_os_str();
-    Ok(Some(if command == Launcher::DetachMaster {
-        OwnerAction::DetachMaster(host)
-    } else {
-        OwnerAction::CloseMaster(host)
-    }))
+    Ok(bookmark)
 }
 
 /// Detach or close a master through the daemon that owns master links; no window needs to exist.
-/// Returns `Ok(false)` for actions that only a GUI owner performs.
-pub fn master_action(action: OwnerAction<'_>) -> io::Result<bool> {
+pub fn master_action(
+    operation: worminal_protocol::worp::commands::MasterOperation,
+    host: &std::ffi::OsStr,
+) -> io::Result<()> {
     use worminal_protocol::worp::{
-        commands::{Command, CommandKind, MasterOperation},
+        commands::{Command, CommandKind},
         events::EventKind,
         session::Session,
-    };
-    let (operation, host) = match action {
-        OwnerAction::DetachMaster(host) => (MasterOperation::Detach, host),
-        OwnerAction::CloseMaster(host) => (MasterOperation::Close, host),
-        OwnerAction::Bookmark => return Ok(false),
     };
     let scope = std::env::var_os("WORMINAL_SHARED_SOCKET_SCOPE").unwrap_or_default();
     let socket = crate::socket::connect(unsafe { libc::getuid() }, scope.as_bytes())
@@ -89,7 +57,7 @@ pub fn master_action(action: OwnerAction<'_>) -> io::Result<bool> {
     })?;
     loop {
         match session.receive()?.kind {
-            EventKind::CommandDone => return Ok(true),
+            EventKind::CommandDone => return Ok(()),
             EventKind::Error(text) => {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
@@ -296,13 +264,9 @@ mod tests {
 
     #[test]
     fn rejected_launches_carry_the_owners_error_text() {
-        let usage =
-            owner_action(&["worminal".into(), "--bookmark".into(), "x".into()]).unwrap_err();
+        let usage = is_bookmark(&["worminal".into(), "--bookmark".into(), "x".into()]).unwrap_err();
         assert_eq!(usage.to_string(), "usage: worminal --bookmark");
-        assert_eq!(
-            owner_action(&["worminal".into(), "--bookmark".into()]).unwrap(),
-            Some(OwnerAction::Bookmark)
-        );
+        assert!(is_bookmark(&["worminal".into(), "--bookmark".into()]).unwrap());
         let reply = reply(&Err(io::Error::other("Master felix is not connected")));
         let Err(error) = verdict(&mut reply.as_slice()) else {
             panic!("failure reply accepted");

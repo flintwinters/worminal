@@ -111,7 +111,8 @@ empty recovery recipes. Failed upgrades retain healthy owners; never restart liv
 
 ## GUI and browser lifetime
 
-The lightweight launcher links GLib only and forwards before loading graphics. Frontend and browser use distinct,
+The lightweight launcher links GLib only. It execs `worminald` for every non-window command (the command set
+has one owner, `cli_schema`) and forwards window commands before loading graphics. Frontend and browser use distinct,
 versioned C module ABIs with opaque handles and explicit callbacks; no Rust containers cross modules. Each browser
 view pins its creating generation; generations share one profile manager per owner, held only while the owner has
 browser tabs: its network process keeps its heap until the manager finalizes, so closing the last browser tab

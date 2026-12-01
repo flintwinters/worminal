@@ -7,7 +7,7 @@ use std::{
     rc::Rc,
 };
 use worminal_protocol::*;
-use worminal_workspace::{cli_help, cli_output, cli_schema::Launcher as Flag};
+use worminal_workspace::cli_schema::Window as Flag;
 #[derive(Clone)]
 pub(super) struct Config {
     pub(super) candidate: bool,
@@ -38,13 +38,7 @@ impl Config {
     pub(super) fn parse(
         request: &worminal_workspace::broker::Request,
         candidate: bool,
-    ) -> io::Result<Option<Self>> {
-        let product = if candidate {
-            "worminal-rust"
-        } else {
-            "worminal"
-        };
-        let version = env!("CARGO_PKG_VERSION");
+    ) -> io::Result<Self> {
         let mut config = Self {
             candidate,
             columns: 80,
@@ -89,14 +83,6 @@ impl Config {
         let mut args = request.args.iter().skip(1).cloned();
         while let Some(arg) = args.next() {
             match arg.to_str().and_then(Flag::parse) {
-                Some(Flag::Help) => {
-                    println!("{}", cli_output::text(cli_help::launcher(product, version)));
-                    return Ok(None);
-                }
-                Some(Flag::Version) => {
-                    println!("{}", cli_output::text(format!("{product} {version}")));
-                    return Ok(None);
-                }
                 Some(Flag::Attach) => config.attach = true,
                 Some(Flag::Alternate) => config.alternate = false,
                 Some(Flag::Fixed) => config.fixed = true,
@@ -157,12 +143,9 @@ impl Config {
                 }
                 _ if arg.to_str().is_some_and(|value| value.starts_with('-')) => {
                     let text = arg.to_string_lossy();
-                    return Err(argument(
-                        worminal_workspace::cli_schema::misplaced(&text, "worminal")
-                            .unwrap_or_else(|| {
-                                format!("unsupported option {text}; see worminal --help")
-                            }),
-                    ));
+                    return Err(argument(format!(
+                        "unsupported option {text}; see worminald --help"
+                    )));
                 }
                 _ => {
                     config.command.push(arg);
@@ -177,7 +160,7 @@ impl Config {
         if config.output == "-" {
             config.stream = Rc::new(request.output.try_clone()?);
         }
-        Ok(Some(config))
+        Ok(config)
     }
     pub(super) fn launch(&self) -> io::Result<Vec<u8>> {
         // Remote shells inherit the remote service's environment, never local PATH/HOME or restore markers.

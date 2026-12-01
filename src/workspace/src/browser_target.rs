@@ -1,47 +1,8 @@
 //! Resolve targets in the caller's directory before the service receives them.
-use std::{
-    ffi::{OsStr, OsString},
-    fs, io,
-    net::Ipv6Addr,
-    os::unix::ffi::OsStrExt,
-    path::Path,
-};
+use std::{ffi::OsStr, fs, io, net::Ipv6Addr, os::unix::ffi::OsStrExt, path::Path};
 
 pub const WORKSPACE_BROWSER_SCHEME: &str = "worminal";
 pub const WORKSPACE_BROWSER_HOME: &str = "about:blank";
-
-/// Native CLI conversion replaces this process with the service client before GUI initialization.
-pub fn command(arguments: &[OsString]) -> io::Result<()> {
-    use crate::cli_schema::{Daemon, Launcher};
-    let Some(argument) = arguments.get(1) else {
-        return Ok(());
-    };
-    let command = if Launcher::NewBrowser.matches(argument) {
-        Daemon::NewBrowser
-    } else if Launcher::SshWebProxy.matches(argument) {
-        Daemon::SshWebProxy
-    } else {
-        return Ok(());
-    };
-    // Only the browser target is optional; resolve() supplies the shared browser home.
-    if arguments.len() != 3 && !(command == Daemon::NewBrowser && arguments.len() == 2) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!(
-                "usage: worminal {} {}",
-                command.name(),
-                command.entry().arguments
-            ),
-        ));
-    }
-    use std::{os::unix::process::CommandExt, process::Command};
-    let daemon = worminal_protocol::WORKSPACE_DAEMON;
-    let daemon = std::env::current_exe()?.with_file_name(OsStr::from_bytes(daemon.to_bytes()));
-    Err(Command::new(daemon)
-        .arg(command.name())
-        .args(&arguments[2..])
-        .exec())
-}
 
 // Browser recipes already travel through the catalog, restore and live handoff as one URL.
 const SSH_PROXY_PREFIX: &str = "worminal-ssh-proxy:";
