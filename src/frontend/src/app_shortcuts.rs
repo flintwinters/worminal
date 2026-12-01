@@ -69,6 +69,7 @@ impl App {
                     self.send(self.active.get(), CommandKind::Close { receipt: false })
                 }
                 Action::Bookmark => self.toggle_bookmark(self.active.get()),
+                Action::Select(index) => self.select_index(index as u32),
                 Action::Cycle {
                     previous,
                     tinted_only,

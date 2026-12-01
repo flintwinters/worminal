@@ -62,6 +62,15 @@ impl Input {
             if self.pending() {
                 if byte != 0x1b {
                     self.escape.push(byte);
+                    // Alt+digit arrives as ESC and the digit; any other ESC pair belongs to the application.
+                    if let [0x1b, digit @ b'1'..=b'9'] = self.escape[..] {
+                        if let Some(action) = tab_controls::shortcut(char::from(digit), MOD_ALT) {
+                            self.literal_prefix(&mut bytes);
+                            self.escape.clear();
+                            append(&mut actions, &mut bytes, Action::Tab(action));
+                            continue;
+                        }
+                    }
                     if self.escape == PASTE_START {
                         self.paste = Some(0);
                     } else if self.escape == b"\x1b["
@@ -217,4 +226,27 @@ fn key(code: u32, parameter: u32) -> Option<Action> {
         modifiers,
         numlock: true,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alt_digits_and_ctrl_tab_switch_tabs_while_other_escapes_reach_the_shell() {
+        let mut input = Input::default();
+        let actions = input.feed(b"a\x1b3\x1b[9;5ub");
+        assert!(matches!(
+            actions.as_slice(),
+            [
+                Action::Bytes(first),
+                Action::Tab(TabAction::Select(2)),
+                Action::Tab(TabAction::Cycle { previous: false, tinted_only: false }),
+                Action::Bytes(last),
+            ] if first == b"a" && last == b"b"
+        ));
+        // Alt+x and Alt+0 are application keys.
+        let actions = input.feed(b"\x1bx\x1b0");
+        assert!(matches!(actions.as_slice(), [Action::Bytes(bytes)] if bytes == b"\x1bx\x1b0"));
+    }
 }

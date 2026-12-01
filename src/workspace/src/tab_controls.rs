@@ -6,7 +6,12 @@ pub enum Action {
     New,
     Close,
     Bookmark,
-    Cycle { previous: bool, tinted_only: bool },
+    /// Select the tab at this zero-based position (Alt+1..9).
+    Select(usize),
+    Cycle {
+        previous: bool,
+        tinted_only: bool,
+    },
 }
 
 pub fn shortcut(key: char, modifiers: u32) -> Option<Action> {
@@ -15,10 +20,14 @@ pub fn shortcut(key: char, modifiers: u32) -> Option<Action> {
         ('t', MOD_CONTROL) if !shift => Some(Action::New),
         ('w', MOD_CONTROL) if !shift => Some(Action::Close),
         ('d', MOD_CONTROL) if shift => Some(Action::Bookmark),
+        // `|` alternates here: Ctrl+Tab visits every tab and Alt+Tab only tabs with unread activity.
         ('\t', MOD_CONTROL | MOD_ALT) => Some(Action::Cycle {
             previous: shift,
             tinted_only: modifiers & MOD_ALT != 0,
         }),
+        (digit @ '1'..='9', MOD_ALT) if !shift => {
+            Some(Action::Select(usize::from(digit as u8 - b'1')))
+        }
         _ => None,
     }
 }
@@ -41,4 +50,43 @@ pub fn cycle(
 /// The daemon expects the destination index after removing the moved tab.
 pub fn move_position(from: usize, to: usize, after: bool) -> u32 {
     (to + usize::from(after) - usize::from(from < to)) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ctrl_tab_cycles_every_tab_and_alt_tab_only_tinted_ones() {
+        assert!(matches!(
+            shortcut('\t', MOD_CONTROL),
+            Some(Action::Cycle {
+                previous: false,
+                tinted_only: false
+            })
+        ));
+        assert!(matches!(
+            shortcut('\t', MOD_CONTROL | MOD_SHIFT),
+            Some(Action::Cycle {
+                previous: true,
+                tinted_only: false
+            })
+        ));
+        assert!(matches!(
+            shortcut('\t', MOD_ALT),
+            Some(Action::Cycle {
+                previous: false,
+                tinted_only: true
+            })
+        ));
+    }
+
+    #[test]
+    fn alt_digits_select_tabs_by_position() {
+        assert!(matches!(shortcut('1', MOD_ALT), Some(Action::Select(0))));
+        assert!(matches!(shortcut('9', MOD_ALT), Some(Action::Select(8))));
+        assert!(shortcut('0', MOD_ALT).is_none());
+        assert!(shortcut('1', MOD_CONTROL).is_none());
+        assert!(shortcut('1', MOD_ALT | MOD_SHIFT).is_none());
+    }
 }
