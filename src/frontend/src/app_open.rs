@@ -1,10 +1,18 @@
 //! Opening tabs: a new terminal beside the one being viewed, or one a bookmark names.
-use super::App;
+use super::{App, Record};
 use std::{ffi::OsString, path::PathBuf, rc::Rc};
 use worminal_protocol::worp::{
     commands::{CommandKind, OpenMode},
     launch::Launch,
 };
+
+/// A new window owes the user a local shell only when the daemon has none; tabs of masters
+/// do not count, or a window showing only remote tabs could never reach this machine.
+pub(super) fn needs_local_tab(records: &[Record]) -> bool {
+    !records
+        .iter()
+        .any(|record| record.host.is_none() && !record.browser)
+}
 
 impl App {
     pub(super) fn new_tab(self: &Rc<Self>) {
@@ -116,7 +124,34 @@ fn ssh_command(endpoint: &str, port: Option<u16>) -> Vec<OsString> {
 
 #[cfg(test)]
 mod tests {
-    use super::ssh_command;
+    use super::{needs_local_tab, ssh_command};
+    use crate::app::Record;
+
+    fn record(host: Option<&str>, browser: bool) -> Record {
+        Record {
+            id: 1,
+            browser,
+            url: String::new(),
+            mode: 0,
+            cursor: 0,
+            title: String::new(),
+            directory: Default::default(),
+            ssh_user: None,
+            host: host.map(str::to_owned),
+            colors: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn remote_tabs_alone_do_not_spare_a_window_its_local_tab() {
+        assert!(needs_local_tab(&[]));
+        assert!(needs_local_tab(&[record(Some("build"), false)]));
+        assert!(needs_local_tab(&[record(None, true)]));
+        assert!(!needs_local_tab(&[
+            record(Some("build"), false),
+            record(None, false)
+        ]));
+    }
 
     #[test]
     fn the_endpoint_is_an_argument_of_the_script_never_part_of_it() {

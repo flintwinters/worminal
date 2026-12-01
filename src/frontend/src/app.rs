@@ -778,7 +778,7 @@ impl App {
         let reconnected = link.down();
         link.retry_delay.set(links::RETRY_INITIAL);
         let initial_claim = link.initial_claim.replace(false);
-        if initial_claim && link.open_if_empty.replace(false) && records.is_empty() {
+        if initial_claim && link.open_if_empty.replace(false) && open::needs_local_tab(&records) {
             // A daemon can outlive every window. Inspect its catalog before creating the first shell.
             self.open_terminal(0, None, Vec::new());
         }
