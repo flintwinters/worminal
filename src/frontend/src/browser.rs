@@ -73,7 +73,7 @@ struct Inner {
     handle: *mut c_void,
     widget: gtk::Widget,
     _callback: Box<Callback>,
-    _proxy: Option<crate::web_proxy::WebProxy>,
+    proxy: RefCell<Option<crate::web_proxy::WebProxy>>,
 }
 impl Drop for Inner {
     fn drop(&mut self) {
@@ -312,7 +312,7 @@ impl Browser {
             handle,
             widget,
             _callback: callback,
-            _proxy: proxy,
+            proxy: RefCell::new(proxy),
         });
         LIVE.with(|live| live.borrow_mut().push(Rc::downgrade(&inner)));
         Ok(Self(inner))
@@ -333,6 +333,15 @@ impl Browser {
         }
     }
     pub fn shortcut(&self, event: &gtk::gdk::EventKey) -> bool {
+        if worminal_browser_api::is_hard_reload(*event.keyval().to_lower(), event.state().bits()) {
+            // A hard refresh is the user's recovery gesture for a dead or stalled SSH connection: replace it
+            // before the module reloads, so the page cannot be fetched through the old tunnel.
+            if let Some(proxy) = self.0.proxy.borrow_mut().as_mut() {
+                if let Err(error) = proxy.restart() {
+                    eprintln!("worminal: SSH proxy not restarted: {error}");
+                }
+            }
+        }
         unsafe {
             self.0.module.api.shortcut.unwrap()(
                 self.0.handle,

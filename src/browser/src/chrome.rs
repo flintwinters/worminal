@@ -213,7 +213,8 @@ pub(crate) fn shortcut(browser: &Browser, value: u32, modifiers: u32) -> bool {
         } else {
             browser.view.go_forward();
         }
-    } else if (mods == Mod::CONTROL_MASK && value == key::r)
+    } else if worminal_browser_api::is_hard_reload(*value, modifiers)
+        || (mods == Mod::CONTROL_MASK && value == key::r)
         || (mods.is_empty() && value == key::F5)
     {
         browser.notice(None);
@@ -222,6 +223,8 @@ pub(crate) fn shortcut(browser: &Browser, value: u32, modifiers: u32) -> bool {
             // load_uri synchronously emits URI notifications: release the borrow before entering WebKit.
             let url = browser.url.borrow().clone();
             browser.view.load_uri(&url);
+        } else if worminal_browser_api::is_hard_reload(*value, modifiers) {
+            browser.view.reload_bypass_cache();
         } else {
             browser.view.reload();
         }
