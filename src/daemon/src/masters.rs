@@ -113,7 +113,10 @@ impl Master {
         .map_err(|error| {
             io::Error::new(
                 error.kind(),
-                format!("cannot start the link helper beside {}: {error}", askpass.display()),
+                format!(
+                    "cannot start the link helper beside {}: {error}",
+                    askpass.display()
+                ),
             )
         })?;
         socket.set_nonblocking(true)?;

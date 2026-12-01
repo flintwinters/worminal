@@ -69,7 +69,10 @@ mod tests {
             overlay.size_allocate(&area);
             assert_eq!(content.allocation(), before);
             assert!(ribbon.allocation().y() + ribbon.allocation().height() <= before.height());
-            assert!(ribbon.allocation().height() > 0, "the message is laid out over the content");
+            assert!(
+                ribbon.allocation().height() > 0,
+                "the message is laid out over the content"
+            );
         });
     }
 }
