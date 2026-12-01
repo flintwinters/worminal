@@ -29,7 +29,7 @@
       "informational_metrics": []
     },
     "network": {
-      "workload_sha256": "7c626dd0409abec5dd297bb09ee2f8daac0fdf0195294b3086fb5ec17c056d03",
+      "workload_sha256": "054d869e662996b7ed7ff55442244f78f2835b3f25c739b04373c0e9d46468a2",
       "unit": "metric suffix (bytes, ms, frames)",
       "trials": 3,
       "metrics": {
