@@ -210,6 +210,11 @@ fn key(code: u32, parameter: u32) -> Option<Action> {
         // Kitty reports the physical key and modifier instead of the legacy control byte.
         return Some(Action::Prefix);
     }
+    if code == 27 && modifiers & !MOD_ALT == 0 {
+        // The engine's key table has no Escape entry, so Kitty's `CSI 27 u` would be dropped as a keysym.
+        let alt = (modifiers & MOD_ALT != 0).then_some(0x1b);
+        return Some(Action::Bytes(alt.into_iter().chain([0x1b]).collect()));
+    }
     let character = char::from_u32(code)?;
     let keysym = match code {
         9 => 0xff09,
@@ -231,6 +236,15 @@ fn key(code: u32, parameter: u32) -> Option<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kitty_escape_reaches_the_shell_as_an_escape_byte() {
+        let mut input = Input::default();
+        assert!(matches!(&input.feed(b"\x1b[27u")[..], [Action::Bytes(bytes)] if bytes == b"\x1b"));
+        assert!(
+            matches!(&input.feed(b"\x1b[27;3u")[..], [Action::Bytes(bytes)] if bytes == b"\x1b\x1b")
+        );
+    }
 
     #[test]
     fn alt_digits_and_ctrl_tab_switch_tabs_while_other_escapes_reach_the_shell() {
