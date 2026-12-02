@@ -286,7 +286,16 @@ fn event(master: &Option<OsString>, id: u32, kind: u32, value: &str) {
                 app.browser_hover.show();
             }
         } else if kind == WORMINAL_BROWSER_OPEN {
-            app.open_browser(value);
+            // A popup inherits its opener's tunnel; opening the bare URI would bypass SSH.
+            let recipe = app
+                .pages
+                .borrow()
+                .iter()
+                .find(|page| page.id == id)
+                .and_then(|page| navigate(page.url.as_bytes(), value.as_bytes().to_vec()));
+            if let Some(recipe) = recipe.and_then(|recipe| String::from_utf8(recipe).ok()) {
+                app.open_browser(&recipe);
+            }
         } else if kind == WORMINAL_BROWSER_CLOSE {
             app.send(id, CommandKind::Close { receipt: false });
         } else if kind == WORMINAL_BROWSER_NAVIGATE && !value.is_empty() {

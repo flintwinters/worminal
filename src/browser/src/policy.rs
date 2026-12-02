@@ -17,8 +17,7 @@ pub(crate) fn connect(browser: &Rc<Browser>) {
                     let uri = action.request().and_then(|request| request.uri()).unwrap_or_default();
                     if kind == PolicyDecisionType::NewWindowAction {
                         if action.is_user_gesture() {
-                            if browser.proxied { browser.view.load_uri(&uri); }
-                            else { browser.emit(WORMINAL_BROWSER_OPEN, &uri); }
+                            browser.emit(WORMINAL_BROWSER_OPEN, &uri);
                         }
                         decision.ignore(); return true;
                     }
@@ -40,11 +39,7 @@ pub(crate) fn connect(browser: &Rc<Browser>) {
         glib::clone!(@weak browser => @default-return None, move |_, action| {
             if action.is_user_gesture() {
                 if let Some(uri) = action.request().and_then(|request| request.uri()) {
-                    if browser.proxied {
-                        browser.view.load_uri(&uri);
-                    } else {
-                        browser.emit(WORMINAL_BROWSER_OPEN, &uri);
-                    }
+                    browser.emit(WORMINAL_BROWSER_OPEN, &uri);
                 }
             }
             None

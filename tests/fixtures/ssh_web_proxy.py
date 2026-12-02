@@ -27,7 +27,8 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
                 _, target, _ = request.split()
                 while stream.readline().strip():
                     pass
-                body = b"<title>Via SSH " + target + b"</title>"
+                body = (b"<title>Via SSH " + target + b"</title>"
+                        b'<a href="/popup" target="_blank">Open popup</a>')
                 connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n"
                                    + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
             except (BrokenPipeError, ConnectionResetError, TimeoutError):

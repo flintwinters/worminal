@@ -291,6 +291,13 @@ class RustBrowserTest(unittest.TestCase):
                     subprocess.run(['xdotool', 'key', '--clearmodifiers', 'Return'], env=env, check=True)
                     self.assertEqual(title(env, 'Via SSH ' + path, app), window)
                 self.assertEqual(len(list(runtime.glob('worminal-web-*/socks'))), 1)
+                subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+f'], env=env, check=True)
+                subprocess.run(['xdotool', 'type', '--clearmodifiers', 'Open popup'], env=env, check=True)
+                subprocess.run(['xdotool', 'key', '--clearmodifiers', 'Escape', 'Return'], env=env, check=True)
+                title(env, 'Via SSH /popup', app)
+                wait_for(lambda: len(list(runtime.glob('worminal-web-*/socks'))) == 2)
+                subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+d'], env=env, check=True)
+                title(env, 'Via SSH /next', app)
 
     def test_browser_conversion_preserves_terminal_background(self):
         from Xlib import X, display
