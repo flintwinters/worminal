@@ -1034,6 +1034,7 @@ dependencies = [
  "soup3",
  "webkit2gtk",
  "worminal-browser-api",
+ "worminal-config",
  "worminal-protocol",
  "worminal-workspace",
 ]

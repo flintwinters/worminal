@@ -162,8 +162,9 @@ Browser URL resolution preserves explicit URLs, prefers existing paths and other
 `--new-browser-tab [URL|FILE]` opens a blank page without a target; `./` and `../` disambiguate missing local files. Selected local
 documents have bounded, read-only file/directory APIs through a private per-view credential held by a top-frame-only
 script. Subframes and other navigated documents have no capability. Native error/find chrome is Rust; its shared
-scripts/templates remain under `src/gtk`. Renderer recovery retains the last valid URI because WebKit can clear it
-after termination. Release Rust borrows before entering reentrant GTK/WebKit operations. Local HTML tools open through the native
+scripts/templates remain under `src/gtk`. Browser location/find rails and frontend status ribbons share configured
+colors and compact typography through `src/gtk/theme.rs`. Renderer recovery retains the last valid URI because
+WebKit can clear it after termination. Release Rust borrows before entering reentrant GTK/WebKit operations. Local HTML tools open through the native
 browser CLI; their changes take effect only on explicit reload/reopen, and native builds embed none of them.
 Invalid TLS certificates are blocked until the user chooses Trust (Alt+T); that exception is permanent, saved per
 host in the profile's `trusted-certificates` and replayed into every new context. Proxied views stay ephemeral.

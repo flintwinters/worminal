@@ -16,6 +16,7 @@ mod startup;
 mod status_strip;
 pub mod tabs;
 pub mod terminal;
+#[path = "../../gtk/theme.rs"]
 mod theme;
 pub mod viewport;
 mod web_proxy;

@@ -8,6 +8,29 @@ use gtk::{
 use std::rc::Rc;
 use webkit2gtk::*;
 
+/// Location and find are the same compact rail as the window's status ribbon.
+/// Scope every state to our entries so neither page content nor the inspector inherits it.
+pub(crate) fn style_entries(location: &gtk::Entry, find: &gtk::SearchEntry) {
+    const CLASS: &str = "worminal-browser-input";
+    let (background, foreground) = crate::theme::colors();
+    let rail = crate::theme::rail_css(&format!("entry.{CLASS}"), &background, &foreground);
+    let error = worminal_config::get().colors[9]
+        .as_deref()
+        .unwrap_or("#fb4934");
+    let css = format!(
+        "{rail}
+entry.{CLASS} {{ border-bottom: 1px solid alpha({foreground}, 0.25);
+  caret-color: {foreground}; outline: none; transition: none; }}
+entry.{CLASS}:focus {{ border-bottom-color: {foreground}; box-shadow: none; }}
+entry.{CLASS} selection {{ background: {foreground}; color: {background}; }}
+entry.{CLASS} image {{ color: alpha({foreground}, 0.65); -gtk-icon-shadow: none; }}
+entry.{CLASS}.error {{ color: {error}; border-bottom-color: {error}; }}"
+    );
+    crate::theme::install(CLASS, &css);
+    location.style_context().add_class(CLASS);
+    find.style_context().add_class(CLASS);
+}
+
 fn present(browser: &Browser, action: &str) {
     let script = format!(
         "{}\nWorminalFind.update('{action}');",

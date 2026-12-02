@@ -6,11 +6,8 @@ use gtk::prelude::*;
 const CLASS: &str = "worminal-status";
 
 fn css(background: &str, foreground: &str) -> String {
-    format!(
-        ".{CLASS} {{ background: {background}; color: {foreground}; border: none;
-  border-top: 1px solid alpha({foreground}, 0.25); border-radius: 0; box-shadow: none;
-  padding: 2px 8px; font-family: monospace; font-size: 9pt; }}"
-    )
+    let rail = theme::rail_css(&format!(".{CLASS}"), background, foreground);
+    format!("{rail}\n.{CLASS} {{ border-top: 1px solid alpha({foreground}, 0.25); }}")
 }
 
 /// An ellipsized, initially hidden label styled as the status rail.

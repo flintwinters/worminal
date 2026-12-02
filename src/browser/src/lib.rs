@@ -4,6 +4,8 @@ mod chrome;
 mod local;
 mod policy;
 mod profile_transfer;
+#[path = "../../gtk/theme.rs"]
+mod theme;
 mod trust;
 
 use gtk::{gio, prelude::*};
@@ -88,6 +90,7 @@ impl Browser {
         location.set_placeholder_text(Some("URL"));
         let find = gtk::SearchEntry::new();
         find.set_placeholder_text(Some("Find in page"));
+        chrome::style_entries(&location, &find);
         let notice = gtk::Label::new(None);
         notice.set_line_wrap(true);
         let trust_certificate = gtk::Button::with_mnemonic("_Trust this certificate");

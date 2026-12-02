@@ -8,3 +8,11 @@ workspaces repeatable. Evidence: `build/checks/switch-two-tabs.json` and
 and equal 110 ms CPU for 100-event tab bursts. These samples exclude compositor and physical display
 latency; concurrent source edits during the investigation limit reproducibility. Profile frame scheduling
 and GTK mapping before pursuing further strip abstractions.
+
+# Browser proxy verification
+
+`manage.py check-rust-browser --match ssh_web_proxy_uses_socks` timed out twice on 2026-12-02
+waiting for `worminal-web-*/socks`, including a serial retry. It fails before URL/find input; the
+dedicated find and local-document URL navigation checks pass. Investigate proxy fixture startup
+before relying on this broader check for browser chrome verification. Cause remains unverified;
+browser diagnostics are retained in `build/checks/rust-browser-ui.log`.
