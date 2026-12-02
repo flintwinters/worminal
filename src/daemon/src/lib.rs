@@ -13,6 +13,7 @@ mod device_probes;
 mod frames;
 mod handoff;
 mod handoff_io;
+mod inotify;
 mod jobs;
 mod master_history;
 mod masters;

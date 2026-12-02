@@ -1,11 +1,11 @@
 //! Watch executable replacements, receive file descriptors and start replacement daemons.
 use crate::handoff_io::{self, CommitSent, Listener};
+use crate::inotify::Inotify;
 use std::os::unix::fs::FileExt;
 use std::{
     ffi::{CString, OsString},
     fs::{self, File},
-    io::{self, Read},
-    mem,
+    io, mem,
     os::{
         fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd},
         unix::{
@@ -51,7 +51,7 @@ pub(crate) struct Replacement {
     pub inode: u64,
 }
 pub(crate) struct Watch {
-    file: File,
+    inotify: Inotify,
     path: PathBuf,
     loaded: Identity,
     attempted: Option<Identity>,
@@ -73,18 +73,13 @@ impl Watch {
         let directory = path
             .parent()
             .ok_or_else(|| io::Error::other("executable has no directory"))?;
-        let name = CString::new(directory.as_os_str().as_bytes())?;
-        let fd = checked(unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) })?;
-        let file = File::from(unsafe { OwnedFd::from_raw_fd(fd) });
-        checked(unsafe {
-            libc::inotify_add_watch(
-                fd,
-                name.as_ptr(),
-                libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_ATTRIB,
-            )
-        })?;
+        let inotify = Inotify::new()?;
+        inotify.add(
+            directory,
+            libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_ATTRIB,
+        )?;
         Ok(Self {
-            file,
+            inotify,
             path,
             loaded,
             attempted: None,
@@ -94,44 +89,10 @@ impl Watch {
 
     pub fn replacement(&mut self, allowed: bool) -> io::Result<Option<Replacement>> {
         let mut changed = mem::take(&mut self.refresh_needed);
-        let mut bytes = [0u8; 8192];
-        // Directory activity cannot starve existing clients. Unread events retain readiness for the next turn.
-        for _ in 0..64 {
-            let count = match self.file.read(&mut bytes) {
-                Ok(0) => break,
-                Ok(count) => count,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
-            };
-            let mut offset = 0;
-            let header = mem::size_of::<libc::inotify_event>();
-            while count - offset >= header {
-                // Kernel events need not begin at a Rust byte array's natural alignment.
-                let event = unsafe {
-                    bytes
-                        .as_ptr()
-                        .add(offset)
-                        .cast::<libc::inotify_event>()
-                        .read_unaligned()
-                };
-                let end = offset
-                    .checked_add(header)
-                    .and_then(|start| start.checked_add(event.len as usize))
-                    .filter(|end| *end <= count)
-                    .ok_or_else(|| io::Error::other("invalid executable-watch event"))?;
-                let name = bytes[offset + header..end]
-                    .split(|byte| *byte == 0)
-                    .next()
-                    .unwrap();
-                changed |= event.mask & libc::IN_Q_OVERFLOW != 0
-                    || self
-                        .path
-                        .file_name()
-                        .is_some_and(|filename| filename.as_bytes() == name);
-                offset = end;
-            }
-        }
+        let filename = self.path.file_name().map(|name| name.as_bytes());
+        self.inotify.drain(|event| {
+            changed |= event.mask & libc::IN_Q_OVERFLOW != 0 || filename == Some(event.name);
+        })?;
         if !allowed {
             self.refresh_needed = changed;
             return Ok(None);
@@ -159,7 +120,7 @@ impl Watch {
 }
 impl AsRawFd for Watch {
     fn as_raw_fd(&self) -> RawFd {
-        self.file.as_raw_fd()
+        self.inotify.as_raw_fd()
     }
 }
 
