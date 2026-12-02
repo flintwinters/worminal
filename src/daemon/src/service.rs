@@ -52,6 +52,8 @@ pub(crate) struct Service {
     last_frame: i64,
     next_directory: i64,
     pub upgrade_watch: Option<crate::upgrade_io::Watch>,
+    /// Present while this daemon's `worminal.file_sidebar` is on.
+    pub files: Option<crate::files::Files>,
     pub masters: Vec<crate::masters::Master>,
     pub next_master: u64,
     pub masters_path: Option<PathBuf>,
@@ -65,6 +67,7 @@ enum Source {
     Terminal(u32),
     Handin(u64),
     Upgrade,
+    Files,
     Master(u64),
 }
 
@@ -588,6 +591,14 @@ impl Service {
             });
             sources.push(Source::Upgrade);
         }
+        if let Some(files) = &self.files {
+            interests.push(Interest {
+                fd: files.fd(),
+                read: true,
+                write: false,
+            });
+            sources.push(Source::Files);
+        }
         if let Some((id, listener)) = &self.handin {
             interests.push(Interest {
                 fd: listener.as_raw_fd(),
@@ -666,6 +677,7 @@ impl Service {
             }
             self.next_directory = now + WORKSPACE_DIRECTORY_INTERVAL_NS as i64;
         }
+        self.refresh_files()?;
         let mut index = 0;
         while index < self.tabs.len() {
             if self.tabs[index]
@@ -723,6 +735,12 @@ impl Service {
                 process::diagnostic(&format!("Automatic upgrade watch unavailable: {error}"))
             }
         }
+        if worminal_config::get().file_sidebar {
+            match crate::files::Files::new() {
+                Ok(files) => self.files = Some(files),
+                Err(error) => process::diagnostic(&format!("File sidebar unavailable: {error}")),
+            }
+        }
         while self.running {
             if signals.stopping() {
                 break;
@@ -745,6 +763,11 @@ impl Service {
                     Source::Terminal(id) => self.terminal_ready(id, ready.read, ready.write)?,
                     Source::Handin(id) => self.receive_handoff(id, &signals),
                     Source::Upgrade => {} // The next loop drains the watch before any state publication.
+                    Source::Files => {
+                        if let Some(files) = &mut self.files {
+                            files.ready = true;
+                        }
+                    }
                     Source::Master(serial) => {
                         let now = self.now();
                         self.master_ready(serial, ready.read, ready.write, now)?;
@@ -801,6 +824,7 @@ fn create(scope: &[u8], listener: UnixListener) -> io::Result<(Service, io::Resu
         last_frame: 0,
         next_directory: 0,
         upgrade_watch: None,
+        files: None,
         masters: Vec::new(),
         next_master: 0,
         masters_path: Some(masters_path),

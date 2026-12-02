@@ -167,6 +167,8 @@ pub(crate) struct Tab {
     pub frame_reply: bool,
     /// A master daemon's tab shown here; it has no terminal of its own (see `masters`).
     pub remote: Option<crate::masters::RemoteTab>,
+    /// The `WIRE_FILES` body views last received for the tab (`files`), sent again to views that subscribe.
+    pub files: Option<Vec<u8>>,
 }
 
 pub(crate) enum Notice {
@@ -251,6 +253,7 @@ impl Tab {
             shown: false,
             frame_reply: false,
             remote: None,
+            files: None,
         }
     }
 

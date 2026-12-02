@@ -10,6 +10,7 @@ mod commands;
 mod config_cli;
 mod config_sync;
 mod device_probes;
+mod files;
 mod frames;
 mod handoff;
 mod handoff_io;

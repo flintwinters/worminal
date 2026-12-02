@@ -38,6 +38,7 @@ const FEATURES: u32 = WIRE_FEATURE_COPY_ROWS
     | WIRE_FEATURE_ROW_LINKS
     | WIRE_FEATURE_PANES
     | WIRE_FEATURE_INPUT
+    | WIRE_FEATURE_FILES
     | WIRE_FEATURE_SELECT_ALL
     // Names the master's own master tabs, which are never imported: chains of masters (or a daemon
     // attached to itself) would otherwise mirror mirrors.
@@ -606,6 +607,16 @@ impl Service {
                         let id = self.tabs[index].id;
                         self.queue(client, WIRE_RELEASE, id, []);
                     }
+                }
+            }
+            WIRE_FILES => {
+                // The master's own configuration decides; every subscribed view receives the listing.
+                if let Some(index) = index {
+                    // Validated before caching: views that subscribe later receive it again.
+                    let body = packet.body.clone();
+                    v2_events::decode(packet)?;
+                    self.tabs[index].files = Some(body);
+                    self.send_files(index, None);
                 }
             }
             WIRE_FRAME | WIRE_ROW | WIRE_ROW_SPAN | WIRE_COPY_ROWS | WIRE_ROW_LINKS

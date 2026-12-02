@@ -1,0 +1,91 @@
+use super::*;
+use std::os::unix::fs::symlink;
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../build/checks")
+        .join(format!("files-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+fn names(list: &FileList) -> Vec<(bool, &str)> {
+    list.entries
+        .iter()
+        .map(|entry| (entry.directory, std::str::from_utf8(&entry.name).unwrap()))
+        .collect()
+}
+
+#[test]
+fn listings_put_folders_first_hide_dotfiles_and_follow_folder_links() {
+    let directory = scratch("order");
+    for folder in ["src", "Build", ".git"] {
+        fs::create_dir(directory.join(folder)).unwrap();
+    }
+    for file in ["b.txt", "A.md", ".env"] {
+        fs::write(directory.join(file), b"").unwrap();
+    }
+    symlink(directory.join("src"), directory.join("link")).unwrap();
+    symlink(directory.join("missing"), directory.join("dangling")).unwrap();
+    let list = list(directory.as_os_str().as_bytes());
+    assert_eq!(list.flags, 0);
+    assert_eq!(list.directory, directory.as_os_str().as_bytes());
+    assert_eq!(
+        names(&list),
+        [
+            (true, "Build"),
+            (true, "link"),
+            (true, "src"),
+            (false, "A.md"),
+            (false, "b.txt"),
+            (false, "dangling"),
+        ]
+    );
+    // The listing must satisfy the wire's own validation.
+    v2_events::encode(&Event {
+        tab: 1,
+        kind: EventKind::Files(list),
+    })
+    .unwrap();
+    fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn unreadable_and_oversized_directories_are_flagged() {
+    let directory = scratch("bounds");
+    let missing = list(directory.join("missing").as_os_str().as_bytes());
+    assert_eq!(missing.flags, FILES_UNREADABLE);
+    assert!(missing.entries.is_empty());
+    for index in 0..=MAX_FILE_ENTRIES {
+        fs::write(directory.join(format!("{index:05}")), b"").unwrap();
+    }
+    let list = list(directory.as_os_str().as_bytes());
+    assert_eq!(list.flags, FILES_TRUNCATED);
+    assert_eq!(list.entries.len(), MAX_FILE_ENTRIES);
+    fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn watches_report_entries_added_to_displayed_directories_only() {
+    let directory = scratch("watch");
+    let shown = directory.join("shown");
+    let hidden = directory.join("hidden");
+    fs::create_dir(&shown).unwrap();
+    fs::create_dir(&hidden).unwrap();
+    let key = shown.as_os_str().as_bytes().to_vec();
+    let mut files = Files::new().unwrap();
+    files.reconcile(&BTreeSet::from([key.clone()]));
+    assert!(matches!(files.watches.get(&key), Some(Some(_))));
+    fs::write(hidden.join("ignored"), b"").unwrap();
+    files.ready = true;
+    files.drain().unwrap();
+    assert!(files.stale.is_empty(), "unwatched directories cost nothing");
+    fs::write(shown.join("new"), b"").unwrap();
+    files.ready = true;
+    files.drain().unwrap();
+    assert!(files.stale.contains(&key));
+    files.reconcile(&BTreeSet::new());
+    assert!(files.watches.is_empty() && files.stale.is_empty());
+    fs::remove_dir_all(&directory).unwrap();
+}

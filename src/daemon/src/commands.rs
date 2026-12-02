@@ -152,7 +152,8 @@ impl Service {
                             | WIRE_FEATURE_NOTIFICATIONS
                             | WIRE_FEATURE_ATTENTION
                             | WIRE_FEATURE_ROW_LINKS
-                            | WIRE_FEATURE_HOSTS);
+                            | WIRE_FEATURE_HOSTS
+                            | WIRE_FEATURE_FILES);
                     self.emit(
                         client,
                         Event {
@@ -166,7 +167,8 @@ impl Service {
                                     | WIRE_FEATURE_PANES
                                     | WIRE_FEATURE_ROW_LINKS
                                     | WIRE_FEATURE_INPUT
-                                    | WIRE_FEATURE_HOSTS,
+                                    | WIRE_FEATURE_HOSTS
+                                    | WIRE_FEATURE_FILES,
                             ),
                         },
                     );
@@ -233,7 +235,11 @@ impl Service {
             CommandKind::Subscribe => {
                 self.restored_launch = false;
                 self.clients.get_mut(&client).unwrap().ready = true;
-                return self.send_catalog(client, now);
+                self.send_catalog(client, now)?;
+                for index in 0..self.tabs.len() {
+                    self.send_files(index, Some(client));
+                }
+                return Ok(());
             }
             CommandKind::Browser { url, subscribe } => {
                 if url.is_empty() || url.len() > 65536 {
