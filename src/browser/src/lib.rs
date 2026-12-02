@@ -1,4 +1,5 @@
 //! WebKit objects and browser policy stay inside this lazy module.
+mod appearance;
 mod boundary;
 mod chrome;
 mod local;
@@ -71,7 +72,6 @@ impl Browser {
         if !proxied {
             local::authorize(&view, &content, url);
         }
-        view.set_background_color(&gtk::gdk::RGBA::new(0.094, 0.094, 0.094, 1.0));
         view.set_settings(
             &Settings::builder()
                 .enable_javascript(true)
@@ -90,7 +90,6 @@ impl Browser {
         location.set_placeholder_text(Some("URL"));
         let find = gtk::SearchEntry::new();
         find.set_placeholder_text(Some("Find in page"));
-        chrome::style_entries(&location, &find);
         let notice = gtk::Label::new(None);
         notice.set_line_wrap(true);
         let trust_certificate = gtk::Button::with_mnemonic("_Trust this certificate");
@@ -119,6 +118,7 @@ impl Browser {
             proxied,
             profile: profile.clone(),
         });
+        appearance::style(&browser);
         chrome::connect(&browser);
         policy::connect(&browser);
         VIEWS.with(|views| views.borrow_mut().push(Rc::downgrade(&browser)));

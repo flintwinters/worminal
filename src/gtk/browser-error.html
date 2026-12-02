@@ -1,3 +1,21 @@
-<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="dark">
-<style>html { background: #181818; color: #d8d8d8; }</style>
-{{message}}
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html { background: {{background}}; color: {{foreground}}; font: 9pt/1.5 monospace; }
+body { margin: 0; overflow-wrap: anywhere; }
+header { padding: 2px 8px; border-bottom: 1px solid {{foreground}}40; }
+h1 { margin: 0; font: inherit; }
+main { padding: 8px; }
+p { margin: 0 0 8px; white-space: pre-wrap; }
+.secondary { opacity: .65; }
+::selection { background: {{foreground}}; color: {{background}}; }
+</style>
+<header><h1>Page unavailable</h1></header>
+<main>
+<p class="secondary">{{url}}</p>
+<p role="alert">{{message}}</p>
+<p class="secondary">Ctrl+R to retry · Ctrl+K to enter another URL</p>
+</main>
+</html>

@@ -231,6 +231,10 @@ impl App {
 pub(super) fn placeholder(claim: impl Fn() + 'static) -> gtk::Box {
     let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let button = gtk::Button::with_label("Show browser here");
+    crate::theme::surface(&container);
+    crate::theme::command(&button);
+    button.set_halign(gtk::Align::Center);
+    button.set_valign(gtk::Align::Center);
     button.connect_clicked(move |_| claim());
     // Split changes `show_all` the pane tree; an ancestor must not reveal the button beside a hosted view,
     // where it takes an equal share of the page. Only `host` and a peer's release change its visibility.

@@ -63,6 +63,12 @@ pub(crate) fn connect(browser: &Rc<Browser>) {
             gtk::MessageType::Question, gtk::ButtonsType::None,
             &format!("Allow {} to access {what}?", view.uri().unwrap_or_default()));
         dialog.add_buttons(&[("Deny", gtk::ResponseType::Cancel), ("Allow", gtk::ResponseType::Accept)]);
+        crate::theme::surface(&dialog);
+        for response in [gtk::ResponseType::Cancel, gtk::ResponseType::Accept] {
+            if let Some(button) = dialog.widget_for_response(response) {
+                crate::theme::command(&button);
+            }
+        }
         dialog.set_default_response(gtk::ResponseType::Cancel);
         // A response or parent destruction answers this request exactly once.
         let answered = Rc::new(std::cell::Cell::new(false));

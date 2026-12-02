@@ -36,6 +36,36 @@ pub(crate) fn rail_css(selector: &str, background: &str, foreground: &str) -> St
     )
 }
 
+/// Native browser surfaces and their commands share the same material in either GUI module.
+fn install_controls() {
+    let (background, foreground) = colors();
+    let css = format!(
+        ".worminal-surface {{ background: {background}; color: {foreground};
+  font-family: monospace; font-size: 9pt; }}
+button.worminal-command {{ color: {foreground}; font-family: monospace; font-size: 9pt;
+  background: linear-gradient(to bottom, shade({background}, 1.15), {background});
+  border: 1px solid alpha({foreground}, 0.25); border-radius: 0;
+  min-height: 0; min-width: 0; padding: 2px 8px; transition: none;
+  box-shadow: inset 0 1px alpha({foreground}, 0.08), 0 1px 2px alpha(black, 0.25);
+  -gtk-icon-shadow: none; text-shadow: none; }}
+button.worminal-command:hover {{ background: shade({background}, 1.2); }}
+button.worminal-command:focus {{ border-color: {foreground}; outline: none; }}
+button.worminal-command:active {{ padding-top: 3px; padding-bottom: 1px;
+  background: {background}; box-shadow: inset 0 1px 2px alpha(black, 0.35); }}"
+    );
+    install("worminal-controls", &css);
+}
+
+pub(crate) fn surface(widget: &impl IsA<gtk::Widget>) {
+    install_controls();
+    widget.style_context().add_class("worminal-surface");
+}
+
+pub(crate) fn command(widget: &impl IsA<gtk::Widget>) {
+    install_controls();
+    widget.style_context().add_class("worminal-command");
+}
+
 /// Installs `css` for the whole screen once per `name`; returns whether it is in effect.
 pub(crate) fn install(name: &'static str, css: &str) -> bool {
     if INSTALLED.with(|done| done.borrow().contains(name)) {
