@@ -9,6 +9,10 @@ and equal 110 ms CPU for 100-event tab bursts. These samples exclude compositor 
 latency; concurrent source edits during the investigation limit reproducibility. Profile frame scheduling
 and GTK mapping before pursuing further strip abstractions.
 
+Link detection now rejects separator cells before logical-line construction and trims unmatched
+bracket suffixes with running balances. This removes allocations for blank-cell hover checks and
+quadratic work for bracket-heavy URL suffixes; end-to-end presentation gains remain unmeasured.
+
 # Browser proxy verification
 
 `manage.py check-rust-browser --match ssh_web_proxy_uses_socks` timed out twice on 2026-12-02

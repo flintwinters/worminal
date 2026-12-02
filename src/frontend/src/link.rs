@@ -22,26 +22,44 @@ fn url_prefix(text: &[char]) -> bool {
     .iter()
     .any(|prefix| text.len() > prefix.len() && text.starts_with(prefix))
 }
-fn unmatched_closer(text: &[char], open: char, close: char) -> bool {
-    text.iter().fold(0i32, |balance, character| {
-        balance + i32::from(*character == open) - i32::from(*character == close)
-    }) < 0
-}
-
 /// Length of a URL candidate after dropping sentence punctuation and unmatched closing brackets.
 fn without_trailing_punctuation(text: &[char]) -> usize {
     let mut end = text.len();
+    while end > 0 && matches!(text[end - 1], '.' | ',' | ';' | ':' | '!' | '?') {
+        end -= 1;
+    }
+    if end == 0 || !matches!(text[end - 1], ')' | ']' | '}') {
+        return end;
+    }
+    // Maintain balances while trimming: rescanning for each closer makes long suffixes quadratic.
+    let mut balances = [0i32; 3];
+    for character in &text[..end] {
+        match character {
+            '(' => balances[0] += 1,
+            ')' => balances[0] -= 1,
+            '[' => balances[1] += 1,
+            ']' => balances[1] -= 1,
+            '{' => balances[2] += 1,
+            '}' => balances[2] -= 1,
+            _ => {}
+        }
+    }
     while end > 0 {
-        let span = &text[..end];
         let closes = match text[end - 1] {
             '.' | ',' | ';' | ':' | '!' | '?' => true,
-            ')' => unmatched_closer(span, '(', ')'),
-            ']' => unmatched_closer(span, '[', ']'),
-            '}' => unmatched_closer(span, '{', '}'),
+            ')' => balances[0] < 0,
+            ']' => balances[1] < 0,
+            '}' => balances[2] < 0,
             _ => false,
         };
         if !closes {
             break;
+        }
+        match text[end - 1] {
+            ')' => balances[0] += 1,
+            ']' => balances[1] += 1,
+            '}' => balances[2] += 1,
+            _ => {}
         }
         end -= 1;
     }
@@ -204,6 +222,12 @@ pub fn at(
     if column >= columns || row >= rows {
         return None;
     }
+    // A separator cannot belong to a link. Avoid walking/allocating a logical line on every
+    // output frame while the pointer rests over blank space. Wide dummy cells still use span().
+    let cell = &cells[row * columns + column];
+    if cell.attributes & ATTR_WDUMMY == 0 && link_char(cell.rune).is_none() {
+        return None;
+    }
     let span = Grid {
         cells,
         columns,
@@ -221,6 +245,47 @@ pub fn at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trimming_balances_matches_the_scalar_rule() {
+        fn scalar(text: &[char]) -> usize {
+            let mut end = text.len();
+            while end > 0 {
+                let trim = match text[end - 1] {
+                    '.' | ',' | ';' | ':' | '!' | '?' => true,
+                    close @ (')' | ']' | '}') => {
+                        let open = match close {
+                            ')' => '(',
+                            ']' => '[',
+                            _ => '{',
+                        };
+                        text[..end].iter().fold(0i32, |n, c| {
+                            n + i32::from(*c == open) - i32::from(*c == close)
+                        }) < 0
+                    }
+                    _ => false,
+                };
+                if !trim {
+                    break;
+                }
+                end -= 1;
+            }
+            end
+        }
+        let alphabet = ['x', '(', ')', '[', ']', '{', '}', '.'];
+        for encoded in 0..8usize.pow(5) {
+            let text: Vec<_> = (0..5).map(|n| alphabet[(encoded >> (3 * n)) & 7]).collect();
+            assert_eq!(
+                without_trailing_punctuation(&text),
+                scalar(&text),
+                "{text:?}"
+            );
+        }
+        let text: Vec<_> = "http://example/x"
+            .chars()
+            .chain(std::iter::repeat_n(')', 8000))
+            .collect();
+        assert_eq!(without_trailing_punctuation(&text), 16);
+    }
     fn grid(rows: &[&str], columns: usize, wrap: &[usize]) -> Vec<Cell> {
         let mut cells = Vec::new();
         for (index, row) in rows.iter().enumerate() {
@@ -244,6 +309,27 @@ mod tests {
     }
     fn url(cells: &[Cell], columns: usize, column: usize, row: usize) -> Option<String> {
         at(cells, columns, column, row).map(|(url, _)| url)
+    }
+
+    #[test]
+    fn separators_are_rejected_but_wide_dummy_cells_keep_their_link() {
+        let mut cells = grid(&["http://a/界x"], 20, &[]);
+        cells.insert(
+            10,
+            Cell {
+                rune: 0,
+                attributes: ATTR_WDUMMY,
+                foreground: 0,
+                background: 0,
+            },
+        );
+        cells.truncate(20);
+        assert_eq!(url(&cells, 20, 10, 0).as_deref(), Some("http://a/界x"));
+        for separator in [' ', '\t', '\0', '<', '>', '"', '\'', '`'] {
+            cells[10].attributes = 0;
+            cells[10].rune = separator as u32;
+            assert_eq!(at(&cells, 20, 10, 0), None, "{separator:?}");
+        }
     }
 
     #[test]
