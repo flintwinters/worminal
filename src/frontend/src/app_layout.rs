@@ -355,7 +355,15 @@ impl App {
             .then_some(requested)
             .or_else(|| focus.and_then(|pane| self.active_of(&pane)));
         if let Some(tab) = tab {
-            self.select_id(tab);
+            if self.hosted_elsewhere(tab) {
+                // Each window restores its layout after a daemon replacement; selecting would claim the live
+                // DOM from the window using it, and that window's keyboard input would then go nowhere.
+                self.active.set(tab);
+                self.show_page(tab);
+                self.show_title(tab);
+            } else {
+                self.select_id(tab);
+            }
         }
         if !self.replacing.get() {
             self.present(true);

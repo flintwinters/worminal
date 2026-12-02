@@ -501,10 +501,7 @@ impl App {
             .find(|page| page.id == id)
             .and_then(|page| page.terminal.clone())
     }
-    fn activate(self: &Rc<Self>, id: u32) {
-        self.clear_browser_hover();
-        self.active.set(id);
-        self.show_page(id);
+    fn show_title(&self, id: u32) {
         let title = self
             .pages
             .borrow()
@@ -514,6 +511,12 @@ impl App {
         if let Some(title) = title {
             self.window.set_title(&title);
         }
+    }
+    fn activate(self: &Rc<Self>, id: u32) {
+        self.clear_browser_hover();
+        self.active.set(id);
+        self.show_page(id);
+        self.show_title(id);
         if self.replacing.get() {
             self.refresh_tabs();
             window_state::changed();

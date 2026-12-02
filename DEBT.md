@@ -15,7 +15,12 @@ quadratic work for bracket-heavy URL suffixes; end-to-end presentation gains rem
 
 # Browser proxy verification
 
-On 2026-12-02 the full `check-rust-browser` run also fails identically with and without the browser
-ribbon overlay change: private PulseAudio cannot canonicalize its binary path (media tests), the owner
-forwarding broker window `Edited:shared-state!` never appears, and the file-explorer history test sees
-the `file://.../index.html?path=` title instead of the directory path. Causes unverified.
+On 2026-12-02 the full `check-rust-browser` run failed in three places. The owner-forwarding case is fixed:
+reconnect layout restoration claimed a live DOM away from the window using it. Remaining:
+
+- Private PulseAudio fails with `Failed to create secure directory (.../build/sockets/*/pulse): Operation not
+  permitted`; the "canonicalize binary path" line is only a warning. The checkout is on NFS, which assigns new
+  files to another uid, and PulseAudio requires its runtime directory to be owned by the running user.
+- The file-explorer history test needs `file-explorer/dist/index.html`. 82b6d63 moved the explorer off main,
+  but merge f4b7d81 brought back the gitlink and `tools/explorer.py` without `.gitmodules`, so the submodule
+  cannot initialize. Restoring `.gitmodules` or removing the explorer from main again is an owner decision.

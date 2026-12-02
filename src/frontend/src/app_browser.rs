@@ -7,6 +7,17 @@ use worminal_browser_api::*;
 use worminal_protocol::worp::commands::CommandKind;
 use worminal_workspace::browser_target::{navigate, split_ssh_proxy};
 
+/// Whether any window hosts the tab's live view.
+fn hosted(id: u32) -> bool {
+    WINDOWS.with(|windows| {
+        windows.borrow().iter().any(|app| {
+            app.pages
+                .borrow()
+                .iter()
+                .any(|page| page.id == id && page.view.borrow().is_some())
+        })
+    })
+}
 /// Browser tabs are the only reason to keep the profile's network process.
 pub(super) fn release_unused_profile() {
     let browsing = WINDOWS.with(|windows| {
@@ -104,23 +115,19 @@ impl App {
             return;
         }
         for id in self.visible() {
-            let hosted = WINDOWS.with(|windows| {
-                windows.borrow().iter().any(|app| {
-                    app.pages
-                        .borrow()
-                        .iter()
-                        .any(|page| page.id == id && page.view.borrow().is_some())
-                })
-            });
             let browser = self
                 .pages
                 .borrow()
                 .iter()
                 .any(|page| page.id == id && page.browser);
-            if browser && !hosted {
+            if browser && !hosted(id) {
                 self.host_browser(id);
             }
         }
+    }
+    /// A browser tab whose live view another window hosts.
+    pub(super) fn hosted_elsewhere(&self, id: u32) -> bool {
+        self.browser(id).is_none() && hosted(id)
     }
     fn host_browser(self: &Rc<Self>, id: u32) -> Option<Browser> {
         let page = self

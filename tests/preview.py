@@ -214,7 +214,10 @@ def broker_check(env, url, log, daemon):
                                  env=env, capture_output=True, text=True).stdout.splitlines()
         names = [subprocess.run(["xdotool", "getwindowname", window], env=env, capture_output=True,
                                 text=True).stdout.strip() for window in windows]
-        raise RuntimeError(f"Missing broker window: {name}; visible owner titles: {names!r}")
+        focused = subprocess.run(["xdotool", "getwindowfocus", "getwindowname"], env=env, capture_output=True,
+                                 text=True).stdout.strip()
+        raise RuntimeError(f"Missing broker window: {name}; visible owner titles: {names!r}; "
+                           f"focused: {focused!r}")
 
     def key(*args):
         subprocess.run(["xdotool", *args], env=env, check=True, stdout=subprocess.DEVNULL, stderr=log)
