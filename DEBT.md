@@ -23,3 +23,11 @@ reconnect layout restoration claimed a live DOM away from the window using it. R
   but merge f4b7d81 brought back the gitlink and `tools/explorer.py` without `.gitmodules`, so the submodule
   cannot initialize. Restoring `.gitmodules` or removing the explorer from main again is an owner decision.
 - The palette conversion test timed out once in the full run under load and passes alone; unexplained.
+
+# Per-device settings under config sync
+
+`worminal.file_sidebar` is decided by the daemon that owns each tab, so a remote master's own `worminal.yaml`
+governs its tabs. Config sync merges `worminal.yaml` on every master connection, so a value changed on one
+device propagates to the other on the next connect; differing values survive only as an unresolved conflict.
+Deferred (2026-12-02): decide how keys that are meant to differ per device (this one, likely others) are
+excluded from or scoped within sync, rather than special-casing one key.
