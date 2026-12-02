@@ -297,7 +297,7 @@ class RustBrowserTest(unittest.TestCase):
                 window = title(env, 'SSH terminal', app)
                 subprocess.run(['xdotool', 'windowfocus', '--sync', window, 'key', 'Return'], env=env, check=True)
                 runtime = Path(env['XDG_RUNTIME_DIR'])
-                wait_for(lambda: list(runtime.glob('worminal-web-*/socks')))
+                wait_for(lambda: list(runtime.glob('worminal-web-*/socks-*')))
                 # The socket is ready before entering the first URL, independently of GTK publication.
                 title(env, 'about:blank', app)
                 for address, path in (('http://proxy-test.invalid/first', '/first'),
@@ -307,12 +307,12 @@ class RustBrowserTest(unittest.TestCase):
                                    env=env, check=True)
                     subprocess.run(['xdotool', 'key', '--clearmodifiers', 'Return'], env=env, check=True)
                     self.assertEqual(title(env, 'Via SSH ' + path, app), window)
-                self.assertEqual(len(list(runtime.glob('worminal-web-*/socks'))), 1)
+                self.assertEqual(len(list(runtime.glob('worminal-web-*/socks-*'))), 1)
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+f'], env=env, check=True)
                 subprocess.run(['xdotool', 'type', '--clearmodifiers', 'Open popup'], env=env, check=True)
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'Escape', 'Return'], env=env, check=True)
                 title(env, 'Via SSH /popup', app)
-                wait_for(lambda: len(list(runtime.glob('worminal-web-*/socks'))) == 2)
+                wait_for(lambda: len(list(runtime.glob('worminal-web-*/socks-*'))) == 2)
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+d'], env=env, check=True)
                 title(env, 'Via SSH /next', app)
 

@@ -15,12 +15,6 @@ quadratic work for bracket-heavy URL suffixes; end-to-end presentation gains rem
 
 # Browser proxy verification
 
-`manage.py check-rust-browser --match ssh_web_proxy_uses_socks` timed out twice on 2026-12-02
-waiting for `worminal-web-*/socks`, including a serial retry. It fails before URL/find input; the
-dedicated find and local-document URL navigation checks pass. Investigate proxy fixture startup
-before relying on this broader check for browser chrome verification. Cause remains unverified;
-browser diagnostics are retained in `build/checks/rust-browser-ui.log`.
-
 On 2026-12-02 the full `check-rust-browser` run also fails identically with and without the browser
 ribbon overlay change: private PulseAudio cannot canonicalize its binary path (media tests), the owner
 forwarding broker window `Edited:shared-state!` never appears, and the file-explorer history test sees
