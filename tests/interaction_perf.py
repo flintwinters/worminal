@@ -21,7 +21,7 @@ from rich.table import Table
 
 from perf_metrics import cpu_time, descendants, main_cpu_time, memory
 from visible_latency import capture_failure, launch, ready, stop, summarize, wait_for
-from x11 import isolated_display, keypress
+from x11 import close_window, isolated_display, keypress
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = 0x112233
@@ -50,7 +50,7 @@ def painted_since(log, offset):
                for line in Path(log.name).read_bytes()[offset:].splitlines())
 
 
-def sample(executable, samples, log, pace_ms):
+def sample(executable, samples, log, pace_ms, tabs):
     with isolated_display() as env:
         env.update(GDK_BACKEND="x11", WORMINAL_FRONTEND=str(executable), WORMINAL_TRACE_TIMING="1")
         connection = display.Display(env["DISPLAY"])
@@ -58,6 +58,11 @@ def sample(executable, samples, log, pace_ms):
         try:
             owner, window, _ = launch(env, connection, "Interaction history", log, history=True)
             child, _, _ = launch(env, connection, "Interaction second", log, color=OTHER)
+            for index in range(tabs - 2):
+                title = f"Interaction retained {index}"
+                extra, _, _ = launch(env, connection, title, log, color=OTHER)
+                close_window(env, title)
+                stop(extra)
             # XGetImage on an obscured window is undefined. Raise the measured
             # window and focus it; no desktop session or window manager is used.
             window.configure(stack_mode=X.Above)
@@ -166,9 +171,10 @@ def main():
     parser.add_argument("--samples", type=int, default=20)
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--pace-ms", type=float, default=0)
+    parser.add_argument("--tabs", type=int, default=2)
     args = parser.parse_args()
-    if args.trials < 1 or args.samples < 1 or args.pace_ms < 0:
-        parser.error("--trials and --samples must be positive; --pace-ms must be nonnegative")
+    if args.trials < 1 or args.samples < 1 or args.pace_ms < 0 or args.tabs < 2:
+        parser.error("--trials and --samples must be positive; --tabs >= 2; --pace-ms nonnegative")
     variants = {"candidate": runtime_binary("worminal")}
     if args.compare:
         variants["baseline"] = runtime_binary("worminal", prefix=args.compare.resolve())
@@ -182,17 +188,18 @@ def main():
         logs = {label: stack.enter_context((checks / f"interaction-{label}.log").open("wb")) for label in variants}
         for trial in range(args.trials):
             for label in list(variants)[::1 if trial % 2 == 0 else -1]:
-                result, usage = sample(variants[label], args.samples, logs[label], args.pace_ms)
+                result, usage = sample(variants[label], args.samples, logs[label], args.pace_ms, args.tabs)
                 resources[label].append(usage)
                 for name, values in result.items():
                     samples[label].setdefault(name, []).extend(values)
     report = {"revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-              "trials": args.trials, "samples_per_trial": args.samples, "pace_ms": args.pace_ms,
+              "trials": args.trials, "samples_per_trial": args.samples, "pace_ms": args.pace_ms, "tabs": args.tabs,
               "resources": resources,
               "variants": {label: {"samples_ms": values, "summary_ms": summarize(values)}
                            for label, values in samples.items()},
               "notes": "Private Xvfb, warm filesystem caches, one fresh workspace per trial. "
-                       "First claim includes view ownership transfer; cached switching follows three warm-up pairs. "
+                       "With two tabs, first claim includes view ownership transfer; extra-tab setup can warm it. "
+                       "Cached switching follows three warm-up pairs. "
                        "Wheel/page scrolling waits for expected history/live pixels at the first canvas row. "
                        "Pacing delays precede requests and are excluded from their latency. Paint tracing is enabled. "
                        "CPU uses process ticks plus nanosecond scheduled runtime for the claim's main thread. "

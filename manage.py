@@ -776,13 +776,14 @@ def browser_perf(trials: int = typer.Option(5, min=1),
 
 @app.command("interaction-perf")
 def interaction_perf(trials: int = typer.Option(10, min=1), samples: int = typer.Option(20, min=1),
+                     tabs: int = typer.Option(2, min=2, help="Retained tabs in each private workspace."),
                      pace_ms: float = typer.Option(0, min=0, help="Idle time before each measured interaction."),
                      compare: Path = typer.Option(None, help="Saved latency-visible baseline directory.")):
     """Measure tab ownership, cached switching, and wheel/page scrolling to visible pixels."""
     native_build.build_targets("worminal", "worminald", "build/latency_echo")
     options = ["--compare", str(compare)] if compare else []
     raise typer.Exit(run([sys.executable, "tests/interaction_perf.py", "--trials", str(trials),
-                          "--samples", str(samples), "--pace-ms", str(pace_ms), *options]))
+                          "--samples", str(samples), "--pace-ms", str(pace_ms), "--tabs", str(tabs), *options]))
 
 
 @app.command("frame-perf")
