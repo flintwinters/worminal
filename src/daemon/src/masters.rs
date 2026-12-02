@@ -703,11 +703,13 @@ impl Service {
             let (index, created) = self.remote_record(serial, record.id, &record.title)?;
             changed |= created;
             let tab = &mut self.tabs[index];
+            let previous_label = tab.label();
             let (directory, user) = split_directory_field(&record.directory);
             tab.title.clone_from(&record.title);
             tab.directory = directory.to_vec();
             tab.ssh_user = user.map(<[u8]>::to_vec);
             tab.url = (record.kind == TabKind::Browser).then(|| record.url.clone());
+            tab.regroup |= !created && tab.label() != previous_label;
             tab.mode = record.mode;
             tab.cursor = record.cursor;
             tab.colors = Some(

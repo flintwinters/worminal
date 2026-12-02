@@ -550,5 +550,6 @@ impl Service {
         tab.directory.clear();
         tab.url = Some(url);
         tab.catalog_dirty = true;
+        tab.regroup = true;
     }
 }

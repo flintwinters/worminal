@@ -850,6 +850,9 @@ fn osc99_only_reaches_capable_controllers() {
 #[test]
 fn a_new_tab_opens_beside_the_tab_its_window_shows() {
     let mut fixture = Fixture::sized(9, 80, 24, 3);
+    for (tab, name) in fixture.service.tabs.iter_mut().zip(["one", "two", "three"]) {
+        tab.directory = format!("/work/{name}").into();
+    }
     fixture.service.tabs[1].shown = true;
     let mut launch = Launch::restore(Vec::new());
     launch.arguments = vec!["/bin/cat".into()];
@@ -859,4 +862,35 @@ fn a_new_tab_opens_beside_the_tab_its_window_shows() {
     assert_eq!((others[0], others[1], others[3]), (1, 2, 3));
     let index = fixture.service.open_terminal(&launch, None).unwrap();
     assert_eq!(index, 4, "headless opens still append");
+}
+
+#[test]
+fn new_and_renamed_tabs_do_not_split_a_label_group() {
+    let mut fixture = Fixture::sized(9, 80, 24, 4);
+    for tab in &mut fixture.service.tabs {
+        tab.directory = b"/work/shared".to_vec();
+    }
+    fixture.service.tabs[1].shown = true;
+    let mut launch = Launch::restore(Vec::new());
+    launch.arguments = vec!["/bin/cat".into()];
+    assert_eq!(fixture.service.open_terminal(&launch, Some(1)).unwrap(), 4);
+    fixture.service.tabs[1].directory = b"/work/other".to_vec();
+    fixture.service.tabs[1].regroup = true;
+    fixture.service.group_by_title();
+    let ids: Vec<_> = fixture.service.tabs.iter().map(|tab| tab.id).collect();
+    assert_eq!(&ids[..4], &[1, 3, 4, 2]);
+}
+
+#[test]
+fn multiple_simultaneous_label_changes_are_all_processed() {
+    let mut fixture = Fixture::sized(9, 80, 24, 4);
+    for (tab, label) in fixture.service.tabs.iter_mut().zip(["a", "b", "b", "a"]) {
+        tab.directory = format!("/work/{label}").into();
+    }
+    fixture.service.tabs[0].regroup = true;
+    fixture.service.tabs[2].regroup = true;
+    fixture.service.group_by_title();
+    let ids: Vec<_> = fixture.service.tabs.iter().map(|tab| tab.id).collect();
+    assert_eq!(ids, [2, 3, 4, 1]);
+    assert!(fixture.service.tabs.iter().all(|tab| !tab.regroup));
 }

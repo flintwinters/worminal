@@ -194,7 +194,22 @@ impl Service {
                 .iter()
                 .position(|tab| tab.shown && tab.controller == Some(client))
         });
-        let position = active.map_or(self.tabs.len(), |index| index + 1);
+        let position = active.map_or(self.tabs.len(), |index| {
+            let mut position = index + 1;
+            if worminal_config::get().group_tabs_by_title {
+                let label = self.tabs[index].label();
+                if !label.is_empty() {
+                    while self
+                        .tabs
+                        .get(position)
+                        .is_some_and(|next| next.label() == label)
+                    {
+                        position += 1;
+                    }
+                }
+            }
+            position
+        });
         self.tabs.insert(position, tab);
         self.restored_launch = false;
         Ok(position)
@@ -272,16 +287,38 @@ impl Service {
     fn group_position(&self, index: usize) -> Option<usize> {
         let label = self.tabs[index].label();
         let same = |i: &usize| *i != index && self.tabs[*i].label() == label;
-        if label.is_empty()
-            || [index.wrapping_sub(1), index + 1]
+        if !label.is_empty()
+            && [index.wrapping_sub(1), index + 1]
                 .iter()
                 .any(|i| self.tabs.get(*i).is_some_and(|tab| tab.label() == label))
         {
             return None;
         }
-        let nearest = (0..self.tabs.len())
-            .filter(same)
-            .min_by_key(|i| i.abs_diff(index))?;
+        let nearest = (!label.is_empty())
+            .then(|| {
+                (0..self.tabs.len())
+                    .filter(same)
+                    .min_by_key(|i| i.abs_diff(index))
+            })
+            .flatten();
+        let Some(nearest) = nearest else {
+            // A renamed member can split its former group even when its new label has no match.
+            let before = index.checked_sub(1).and_then(|i| self.tabs.get(i))?;
+            let after = self.tabs.get(index + 1)?;
+            let previous = before.label();
+            if previous.is_empty() || previous != after.label() {
+                return None;
+            }
+            let mut end = index + 1;
+            while self
+                .tabs
+                .get(end + 1)
+                .is_some_and(|tab| tab.label() == previous)
+            {
+                end += 1;
+            }
+            return Some(end);
+        };
         // After removal, tabs past `index` shift down one.
         Some(if nearest < index {
             nearest + 1
@@ -293,10 +330,18 @@ impl Service {
     /// Labels follow the working directory (or SSH user); tabs showing the same one stay together.
     pub fn group_by_title(&mut self) {
         let grouping = worminal_config::get().group_tabs_by_title;
-        for index in 0..self.tabs.len() {
-            if !std::mem::take(&mut self.tabs[index].regroup) || !grouping {
+        let pending: Vec<u32> = self
+            .tabs
+            .iter_mut()
+            .filter_map(|tab| std::mem::take(&mut tab.regroup).then_some(tab.id))
+            .collect();
+        for id in pending {
+            if !grouping {
                 continue;
             }
+            let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
+                continue;
+            };
             if let Some(position) = self.group_position(index) {
                 self.reorder(index, position);
             }
