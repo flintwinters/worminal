@@ -5,6 +5,8 @@ use std::{fmt, io};
 
 pub const MAX_CATALOG_TABS: usize = 4096;
 pub const MAX_CATALOG_COLORS: usize = 270;
+/// Listings stop at this many entries and set `FILES_TRUNCATED`; the sidebar never shows more.
+pub const MAX_FILE_ENTRIES: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Event {
@@ -49,6 +51,23 @@ pub enum EventKind {
         text: Vec<u8>,
     },
     Reply(Reply),
+    Files(FileList),
+}
+
+/// A directory listing for the file sidebar (`WIRE_FILES`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileList {
+    pub directory: Vec<u8>,
+    /// `FILES_TRUNCATED` and `FILES_UNREADABLE`.
+    pub flags: u32,
+    pub entries: Vec<FileEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileEntry {
+    pub directory: bool,
+    /// One path component: nonempty, without `/` or NUL.
+    pub name: Vec<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -87,6 +87,25 @@ fn every_event_roundtrips_and_catalog_keeps_filename_bytes() {
             done: false,
             text: vec![255, 0],
         },
+        EventKind::Files(FileList {
+            directory: vec![b'/', 0xff],
+            flags: FILES_TRUNCATED,
+            entries: vec![
+                FileEntry {
+                    directory: true,
+                    name: b"src".to_vec(),
+                },
+                FileEntry {
+                    directory: false,
+                    name: vec![0xff, b' '],
+                },
+            ],
+        }),
+        EventKind::Files(FileList {
+            directory: b"/gone".to_vec(),
+            flags: FILES_UNREADABLE,
+            entries: vec![],
+        }),
     ];
     for variant in variants {
         roundtrip(variant);
@@ -254,4 +273,51 @@ fn link_events_keep_runs_and_match_borrowed_frame_bytes() {
         })
         .is_err());
     }
+}
+#[test]
+fn file_listings_reject_paths_unknown_flags_and_oversized_counts() {
+    let entry = |name: &[u8]| FileEntry {
+        directory: false,
+        name: name.to_vec(),
+    };
+    for list in [
+        FileList {
+            entries: vec![entry(b"")],
+            ..FileList::default()
+        },
+        FileList {
+            entries: vec![entry(b"a/b")],
+            ..FileList::default()
+        },
+        FileList {
+            entries: vec![entry(b"a\0b")],
+            ..FileList::default()
+        },
+        FileList {
+            flags: 1 << 5,
+            ..FileList::default()
+        },
+        FileList {
+            entries: vec![entry(b"a"); MAX_FILE_ENTRIES + 1],
+            ..FileList::default()
+        },
+    ] {
+        let event = Event {
+            tab: 1,
+            kind: EventKind::Files(list),
+        };
+        assert!(encode(&event).is_err());
+    }
+    let mut body = Buffer::default();
+    body.put_string(b"/").unwrap();
+    body.put_u32(0).unwrap();
+    body.put_u32(1).unwrap();
+    body.put_u32(2).unwrap();
+    body.put_string(b"a").unwrap();
+    let packet = Packet {
+        kind: WIRE_FILES,
+        tab: 1,
+        body: body.into_bytes(),
+    };
+    assert!(decode(packet).is_err(), "unknown entry kinds are rejected");
 }

@@ -110,6 +110,61 @@ pub fn encode_tab_record(tab: &TabRecord, output: &mut Buffer) -> io::Result<()>
     Ok(())
 }
 
+fn valid_file_list(list: &FileList) -> io::Result<()> {
+    let names = list.entries.iter().all(|entry| {
+        !entry.name.is_empty() && !entry.name.iter().any(|byte| matches!(byte, 0 | b'/'))
+    });
+    if list.entries.len() > MAX_FILE_ENTRIES
+        || list.flags & !(FILES_TRUNCATED | FILES_UNREADABLE) != 0
+        || !names
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn file_list(mut body: Payload<'_>) -> io::Result<FileList> {
+    let directory = string(&mut body)?;
+    let flags = body.u32()?;
+    let count = body.u32()? as usize;
+    if count > MAX_FILE_ENTRIES {
+        return Err(invalid());
+    }
+    let entries = (0..count)
+        .map(|_| {
+            let directory = match body.u32()? {
+                0 => false,
+                1 => true,
+                _ => return Err(invalid()),
+            };
+            Ok(FileEntry {
+                directory,
+                name: string(&mut body)?,
+            })
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    body.finish()?;
+    let list = FileList {
+        directory,
+        flags,
+        entries,
+    };
+    valid_file_list(&list)?;
+    Ok(list)
+}
+
+fn encode_file_list(list: &FileList, body: &mut Buffer) -> io::Result<u32> {
+    valid_file_list(list)?;
+    body.put_string(&list.directory)?;
+    body.put_u32(list.flags)?;
+    body.put_u32(list.entries.len() as u32)?;
+    for entry in &list.entries {
+        body.put_u32(u32::from(entry.directory))?;
+        body.put_string(&entry.name)?;
+    }
+    Ok(WIRE_FILES)
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "One exhaustive binding table keeps event validation beside each wire variant."
@@ -258,6 +313,7 @@ pub fn decode(packet: Packet) -> io::Result<Option<Event>> {
             }
         }
         WIRE_WORP => EventKind::Reply(v2::decode_reply(packet.tab, packet)?),
+        WIRE_FILES => EventKind::Files(file_list(body)?),
         _ => return Ok(None),
     };
     Ok(Some(Event { tab, kind }))
@@ -378,6 +434,7 @@ pub fn encode(event: &Event) -> io::Result<Packet> {
             body.put_bytes(text)?;
             WIRE_SELECT_ALL
         }
+        EventKind::Files(list) => encode_file_list(list, &mut body)?,
         EventKind::Reply(_) => unreachable!(),
     };
     Ok(Packet {
