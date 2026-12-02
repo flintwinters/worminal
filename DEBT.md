@@ -20,7 +20,8 @@ reconnect layout restoration claimed a live DOM away from the window using it. R
 
 - Private PulseAudio fails with `Failed to create secure directory (.../build/sockets/*/pulse): Operation not
   permitted`; the "canonicalize binary path" line is only a warning. The checkout is on NFS, which assigns new
-  files to another uid, and PulseAudio requires its runtime directory to be owned by the running user.
+  files to another uid, and PulseAudio requires its runtime directory to be owned by the running user. `audio()` now
+  reports this directly; media tests need a checkout on a filesystem that preserves ownership.
 - The file-explorer history test needs `file-explorer/dist/index.html`. 82b6d63 moved the explorer off main,
   but merge f4b7d81 brought back the gitlink and `tools/explorer.py` without `.gitmodules`, so the submodule
   cannot initialize. Restoring `.gitmodules` or removing the explorer from main again is an owner decision.

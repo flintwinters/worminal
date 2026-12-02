@@ -94,6 +94,10 @@ def audio(env):
     executable = command(environment)
     runtime = Path(env["XDG_RUNTIME_DIR"]) / "pulse"
     runtime.mkdir(mode=0o700)
+    if (owner := runtime.stat().st_uid) != os.getuid():
+        # PulseAudio refuses a runtime directory it does not own; NFS can map new files to another uid.
+        raise RuntimeError(f"Private audio needs {runtime} owned by uid {os.getuid()}, "
+                           f"but the filesystem assigned uid {owner}")
     socket = runtime / "native"
     environment = {**environment, "PULSE_RUNTIME_PATH": str(runtime), "PULSE_SERVER": "unix:" + str(socket),
                    "PULSE_SINK": "worminal-tests",
