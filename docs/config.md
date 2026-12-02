@@ -23,6 +23,7 @@ worminal:
   unbookmarked_stars: false    # also show a hollow star on tabs that could be bookmarked; click it to bookmark
   restore_layout: true         # reopen windows with their last split layout, size and position (docs/layout-restore.md)
   wsl_window_frame: true       # under WSL, draw a title bar in the terminal colors instead of WSLg's
+  file_sidebar: false          # list each terminal tab's working directory in a column at its left edge
 ```
 
 Supported Alacritty keys: `font` (`size`, `normal.family`, `offset.y`, `glyph_offset.y`), `colors` (`primary`,
@@ -60,5 +61,8 @@ daemon log.
   (Windows itself draws no caption). With `worminal.wsl_window_frame` (default on) windows instead draw a compact
   GTK title bar in the terminal colors with a close button; Weston then leaves them undecorated. Drag the bar to
   move, double-click it to maximize, drag the edges to resize. Nothing changes outside WSL.
+- `worminal.file_sidebar` belongs to the daemon that owns each tab: it takes effect when that daemon restarts,
+  and a master's own `worminal.yaml` decides for its tabs in every window. Config sync spreads the key like any
+  other; per-device keys under sync are deferred (`DEBT.md`).
 - `src/config` is the only resolver. Python tooling calls
   `worminald config --json` instead of reimplementing the rules.

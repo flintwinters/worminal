@@ -68,6 +68,7 @@ const KEYS: &[(&str, &str, &str)] = &[
     ("worminal.unbookmarked_stars", "boolean", "false"),
     ("worminal.wsl_window_frame", "boolean", "true"),
     ("worminal.restore_layout", "boolean", "true"),
+    ("worminal.file_sidebar", "boolean", "false"),
     (
         "general.import",
         "list of file paths (Alacritty import)",
@@ -105,6 +106,7 @@ worminal:
   unbookmarked_stars: false
   wsl_window_frame: true
   restore_layout: true
+  file_sidebar: false
 ";
 
 fn matches(pattern: &str, path: &[String]) -> bool {
@@ -195,7 +197,8 @@ Invalid configuration never stops Worminal: it reports to stderr and runs with d
 
 When it applies: each process reads configuration once, at start. New windows pick up appearance and
 update_notifications, unbookmarked_stars, restore_layout (false starts every window fresh: one pane, default size) and wsl_window_frame (WSL only: windows draw their own title bar in the terminal
-colors; false keeps the WSLg frame). scrolling.history and worminal.group_tabs_by_title are the daemon's:
+colors; false keeps the WSLg frame). scrolling.history, worminal.group_tabs_by_title and worminal.file_sidebar
+(a column listing each terminal tab's directory; a master's own setting governs its tabs) are the daemon's:
 they take effect when the daemon next restarts (existing shells are preserved by the normal handoff). Running windows never change.
 Other devices: `worminald config sync` (views also sync after updating on each master connection).
 Only worminal.yaml syncs.",

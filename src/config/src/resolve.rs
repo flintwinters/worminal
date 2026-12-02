@@ -31,6 +31,9 @@ pub struct Settings {
     pub wsl_window_frame: bool,
     /// Windows reopen with the split layout, size and position they last had (`docs/layout-restore.md`).
     pub restore_layout: bool,
+    /// Terminal tabs show their working directory's contents in a column at their left edge. The daemon that
+    /// owns a tab decides, so a master's own configuration governs its tabs in every window.
+    pub file_sidebar: bool,
     /// `#rrggbb` per palette slot. Unset indexed slots stay `None`: renderers synthesize them.
     pub colors: Vec<Option<String>>,
 }
@@ -276,6 +279,7 @@ impl Settings {
                 true,
                 "worminal.restore_layout",
             )?,
+            file_sidebar: boolean(worminal.get("file_sidebar"), false, "worminal.file_sidebar")?,
             colors: palette(config)?,
         })
     }
@@ -295,6 +299,7 @@ impl Settings {
             "unbookmarked_stars": self.unbookmarked_stars,
             "wsl_window_frame": self.wsl_window_frame,
             "restore_layout": self.restore_layout,
+            "file_sidebar": self.file_sidebar,
             "colors": self.colors,
         })
     }
