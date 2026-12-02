@@ -20,3 +20,8 @@ waiting for `worminal-web-*/socks`, including a serial retry. It fails before UR
 dedicated find and local-document URL navigation checks pass. Investigate proxy fixture startup
 before relying on this broader check for browser chrome verification. Cause remains unverified;
 browser diagnostics are retained in `build/checks/rust-browser-ui.log`.
+
+On 2026-12-02 the full `check-rust-browser` run also fails identically with and without the browser
+ribbon overlay change: private PulseAudio cannot canonicalize its binary path (media tests), the owner
+forwarding broker window `Edited:shared-state!` never appears, and the file-explorer history test sees
+the `file://.../index.html?path=` title instead of the directory path. Causes unverified.

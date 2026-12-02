@@ -108,6 +108,23 @@ class RustBrowserTest(unittest.TestCase):
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+d'], env=env, check=True)
                 title(env, 'Selected:Popup', app)
 
+    def test_location_and_find_rails_cover_the_page_without_resizing_it(self):
+        # Chrome that takes height relayouts the document and loses the reader's scroll anchor.
+        class RailFixture(Fixture):
+            def do_GET(self):
+                self.html(b'<!doctype html><title>Rails</title><p>needle</p><script>let r=0;'
+                          b'addEventListener("resize",()=>r++);setInterval(()=>{let s=getSelection().toString();'
+                          b'if(s)document.title="Selected:"+s+":"+r},20)</script>')
+        with isolated_display() as private, profile(private) as env, fixture(handler=RailFixture) as url:
+            env.update(GDK_BACKEND='x11'); env.pop('WAYLAND_DISPLAY', None)
+            with application(env, '--browser', url) as app:
+                wid = title(env, 'Rails', app)
+                key = lambda *keys: subprocess.run(['xdotool', 'windowfocus', '--sync', wid, 'key',
+                                                    '--clearmodifiers', *keys], env=env, check=True)
+                key('ctrl+k', 'Escape', 'ctrl+f'); subprocess.run(['xdotool', 'type', 'needle'], env=env, check=True)
+                key('Escape')
+                title(env, 'Selected:needle:0', app)
+
     def test_alt_arrows_move_through_history(self):
         class HistoryFixture(Fixture):
             def do_GET(self):

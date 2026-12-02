@@ -25,7 +25,10 @@ thread_local! {
 }
 
 pub(crate) struct Browser {
-    container: gtk::Box,
+    container: gtk::Overlay,
+    /// Location, find and notice rails cover the top of the page instead of taking height from it:
+    /// resizing the view relayouts the document and loses the reader's scroll anchor.
+    ribbon: gtk::Box,
     view: WebView,
     location: gtk::Entry,
     find: gtk::SearchEntry,
@@ -85,7 +88,9 @@ impl Browser {
                 .javascript_can_open_windows_automatically(false)
                 .build(),
         );
-        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let container = gtk::Overlay::new();
+        let ribbon = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        ribbon.set_valign(gtk::Align::Start);
         let location = gtk::Entry::new();
         location.set_placeholder_text(Some("URL"));
         let find = gtk::SearchEntry::new();
@@ -100,11 +105,13 @@ impl Browser {
             trust_certificate.clone().upcast(),
         ] {
             widget.set_no_show_all(true);
-            container.pack_start(&widget, false, false, 0);
+            ribbon.pack_start(&widget, false, false, 0);
         }
-        container.pack_start(&view, true, true, 0);
+        container.add(&view);
+        container.add_overlay(&ribbon);
         let browser = Rc::new(Self {
             container,
+            ribbon,
             view,
             location,
             find,

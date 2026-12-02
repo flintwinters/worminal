@@ -30,6 +30,7 @@ entry.{CLASS}.error {{ color: {error}; border-bottom-color: {error}; }}"
     browser.notice.style_context().add_class(NOTICE);
     browser.notice.set_xalign(0.0);
     theme::surface(&browser.container);
+    theme::surface(&browser.ribbon);
     theme::command(&browser.trust_certificate);
     browser.trust_certificate.set_halign(gtk::Align::Start);
     browser.trust_certificate.set_margin_start(8);

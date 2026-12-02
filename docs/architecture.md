@@ -164,7 +164,9 @@ documents have bounded, read-only file/directory APIs through a private per-view
 script. Subframes and other navigated documents have no capability. Native error/find chrome is Rust; its shared
 scripts/templates remain under `src/gtk`. Browser controls, notices, permission prompts, placeholders and error
 documents share the status ribbon's configured colors and compact typography through `src/gtk/theme.rs`;
-`src/browser/src/appearance.rs` applies them to native chrome and the escaped error template. Blank views use the
+`src/browser/src/appearance.rs` applies them to native chrome and the escaped error template. Location, find, notice and
+certificate rails overlay the top of the page like the status ribbon overlays the bottom; showing them never resizes
+the view. Blank views use the
 configured background until a tab palette supplies its own. Renderer recovery retains the last valid URI because
 WebKit can clear it after termination. Release Rust borrows before entering reentrant GTK/WebKit operations. Local HTML tools open through the native
 browser CLI; their changes take effect only on explicit reload/reopen, and native builds embed none of them.
