@@ -1,17 +1,14 @@
 # Performance investigation
 
-Tab switching still needs a measured improvement. A selection-only strip refresh avoided rebuilding
-metadata and resolving font metrics but showed no benefit in paired private Xvfb runs with 2 and 24 tabs;
-the experiment was reverted. The retained `manage.py interaction-perf --tabs N` fixture makes larger
-workspaces repeatable. Evidence: `build/checks/switch-two-tabs.json` and
-`build/checks/switch-24-tabs.json`. The latter measured baseline/candidate cached medians 4.38/4.53 ms
-and equal 110 ms CPU for 100-event tab bursts. These samples exclude compositor and physical display
-latency; concurrent source edits during the investigation limit reproducibility. Profile frame scheduling
-and GTK mapping before pursuing further strip abstractions.
-
-Link detection now rejects separator cells before logical-line construction and trims unmatched
-bracket suffixes with running balances. This removes allocations for blank-cell hover checks and
-quadratic work for bracket-heavy URL suffixes; end-to-end presentation gains remain unmeasured.
+Tab switching still needs a measured improvement; two candidates showed none in paired private Xvfb runs.
+A selection-only strip refresh (evidence: `build/checks/switch-two-tabs.json`, `switch-24-tabs.json`) and,
+on 2026-12-02, flushing an isolated switch at 0 ms instead of the 2 ms coalescing timer from 240c270
+(`build/checks/tab-flush-paced-24.json`, 24 tabs, 20 ms pacing so every switch took the 0 ms path):
+cached medians 3.07/3.16 ms candidate/baseline, overlapping quartiles, equal 15-paint tab bursts. The timer
+is therefore not on the visible critical path; presumably frame-clock painting after mapping presents first.
+Both were reverted. Next step is attributing the ~3 ms between XTEST key and visible pixels (key dispatch,
+notebook map, frame clock, paint) with timestamps on input and switch handling, not further strip changes.
+Samples exclude compositor and physical display latency.
 
 # Browser proxy verification
 
@@ -25,3 +22,4 @@ reconnect layout restoration claimed a live DOM away from the window using it. R
 - The file-explorer history test needs `file-explorer/dist/index.html`. 82b6d63 moved the explorer off main,
   but merge f4b7d81 brought back the gitlink and `tools/explorer.py` without `.gitmodules`, so the submodule
   cannot initialize. Restoring `.gitmodules` or removing the explorer from main again is an owner decision.
+- The palette conversion test timed out once in the full run under load and passes alone; unexplained.
