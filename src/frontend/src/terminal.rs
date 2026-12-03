@@ -433,9 +433,9 @@ impl Inner {
             };
             let metrics = painter.font().metrics;
             let columns = ((width - 4) / metrics.width).clamp(1, WORKSPACE_MAX_COLS as i32) as u32;
-            // Round rows up: a row with any pixel visible below the 2px margin counts, so the window
-            // border clips the last line smoothly instead of the grid snapping a whole row at a time.
-            let rows = ((height - 2 + metrics.height - 1) / metrics.height)
+            // Round rows up: a partly visible row counts, so the window border clips a line smoothly
+            // instead of the grid snapping a whole row at a time. `Painter::shift` clips the top row.
+            let rows = ((height - 4 + metrics.height - 1) / metrics.height)
                 .clamp(1, WORKSPACE_MAX_ROWS as i32) as u32;
             state.columns = columns;
             state.rows = rows;
@@ -450,8 +450,9 @@ impl Inner {
         }
         let state = self.state.borrow();
         if let Some(painter) = &state.painter {
+            let shift = painter.shift(state.viewport.frame().rows, self.widget.allocated_height());
             for row in &damage.rows {
-                let (x, y, w, h) = painter.damage(*row, self.widget.allocated_width());
+                let (x, y, w, h) = painter.damage(*row, self.widget.allocated_width(), shift);
                 self.widget.queue_draw_area(x, y, w, h);
             }
         }
@@ -475,6 +476,8 @@ impl Inner {
             let Some(painter) = painter else {
                 return;
             };
+            let shift = painter.shift(viewport.frame().rows, self.widget.allocated_height());
+            cr.translate(0.0, f64::from(shift));
             let result = painter.paint(
                 viewport,
                 &Style {
@@ -495,7 +498,7 @@ impl Inner {
                 im.clone(),
                 gdk::Rectangle::new(
                     2 + frame.cursor_x * metrics.width,
-                    2 + frame.cursor_y * metrics.height,
+                    2 + shift + frame.cursor_y * metrics.height,
                     metrics.width,
                     metrics.height,
                 ),
@@ -727,10 +730,11 @@ impl Inner {
     fn pointer(&self, x: f64, y: f64) -> (i32, i32) {
         let state = self.state.borrow();
         let frame = state.viewport.frame();
-        let metrics = state.painter.as_ref().unwrap().font().metrics;
+        let painter = state.painter.as_ref().unwrap();
+        let metrics = painter.font().metrics;
         input::position(
             x,
-            y,
+            y - f64::from(painter.shift(frame.rows, self.widget.allocated_height())),
             metrics.width,
             metrics.height,
             frame.columns,
