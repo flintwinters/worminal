@@ -31,3 +31,9 @@ governs its tabs. Config sync merges `worminal.yaml` on every master connection,
 device propagates to the other on the next connect; differing values survive only as an unresolved conflict.
 Deferred (2026-12-02): decide how keys that are meant to differ per device (this one, likely others) are
 excluded from or scoped within sync, rather than special-casing one key.
+
+# Synchronous file sidebar listings
+
+The daemon lists and lstat's a shown tab's directory on its own event-loop thread (`src/daemon/src/files.rs`).
+A hung or slow filesystem (stale NFS, FUSE) stalls every tab and link the daemon serves until the call returns.
+Move listings to a bounded worker if this is ever observed; the entry cap bounds cost only on healthy filesystems.
