@@ -140,7 +140,7 @@ def run_headless_checks():
         return code
     patterns = ("test_build.py", "test_perf_metrics.py", "test_perf_check.py", "test_cli.py", "test_workspace.py",
                 "test_preview_workspace.py", "test_agent_api.py", "test_remote_install.py", "test_remote_upgrade.py", "test_theme.py", "test_config_sync.py", "test_running.py", "test_update_flow.py",
-                "test_handoff.py", "test_restore.py", "test_upgrade.py", TERMINAL_VIEW_TEST)
+                "test_handoff.py", "test_restore.py", "test_upgrade.py", "test_file_stalls.py", TERMINAL_VIEW_TEST)
     for pattern in patterns:
         code = run([sys.executable, "-m", "unittest", "discover", "-s", "tests",
                     "-p", pattern, "-q"])

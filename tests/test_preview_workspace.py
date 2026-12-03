@@ -121,10 +121,10 @@ class PreviewWorkspaceTest(unittest.TestCase):
         self.daemon.terminate()
         self.daemon.communicate(timeout=3)
 
-    def start_tab(self, command):
+    def start_tab(self, command, directory=ROOT):
         args = ["/bin/sh", "-c", command]
         launch = b"".join((number(40), number(4), number(1), number(len(args)), number(0),
-                           string("test"), string(str(ROOT)), string(""), string("-"), string(""),
+                           string("test"), string(str(directory)), string(""), string("-"), string(""),
                            *(string(arg) for arg in args)))
         send(self.peer, 1, payload=launch)
         tab, _ = wait_kind(self.peer, 20)

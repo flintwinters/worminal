@@ -17,7 +17,10 @@ def number_at(data, index):
     return int.from_bytes(data[4 * index:4 * index + 4], 'big')
 
 
-class AgentApiTest(unittest.TestCase):
+class AgentApiFixture:
+    """A private workspace answering `worminald api` commands; mixed into test cases."""
+    config = None  # The daemon's worminal.yaml text, when a test needs one.
+
     def setUp(self):
         state = tempfile.TemporaryDirectory(prefix='agent-state-', dir=workspace.CHECKS)
         self.addCleanup(state.cleanup)
@@ -26,6 +29,10 @@ class AgentApiTest(unittest.TestCase):
                                               'XDG_CONFIG_HOME': os.path.join(state.name, 'config')})
         environment.start()
         self.addCleanup(environment.stop)
+        if self.config:
+            config = Path(state.name, 'config/worminal/worminal.yaml')
+            config.parent.mkdir(parents=True)
+            config.write_text(self.config)
         self.fixture = workspace.PreviewWorkspaceTest(methodName='runTest')
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -47,6 +54,8 @@ class AgentApiTest(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline, value)
             time.sleep(.01)
 
+
+class AgentApiTest(AgentApiFixture, unittest.TestCase):
     def test_diagnostics_error_codes_and_self_operands(self):
         doctor = self.api('doctor', '--json')
         self.assertTrue(doctor['diagnostics']['compatible'])
@@ -366,11 +375,17 @@ class AgentApiTest(unittest.TestCase):
         self.assertTrue(self.api('list')['ok'])
 
     def test_invalid_open_has_no_orphan_tab_and_does_not_stop_service(self):
-        for args in [('open','--cwd','relative'),('open','--rows','0'),
-                     ('open','--','/no/such/worp-program'),('open','--cwd','/no/such/worp-directory'),
-                     ('open','--browser','relative.html')]:
+        for args in [('open','--cwd','relative'),('open','--rows','0'),('open','--browser','relative.html')]:
             self.api(*args,success=False)
             self.assertEqual(self.api('list')['tabs'],[])
+        # The daemon never enters the directory or program itself (either may be on a stalled mount), so
+        # these open, and the tab closes once its child fails to enter them.
+        for args in [('open','--','/no/such/worp-program'),('open','--cwd','/no/such/worp-directory')]:
+            self.api(*args)
+            deadline=time.monotonic()+3
+            while self.api('list')['tabs']:
+                self.assertLess(time.monotonic(),deadline,'A failed launch left an orphan tab')
+                time.sleep(.01)
         opened=self.api('open','--','/bin/cat')
         self.api('close',opened['id'])
 

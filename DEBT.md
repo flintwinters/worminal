@@ -32,11 +32,27 @@ device propagates to the other on the next connect; differing values survive onl
 Deferred (2026-12-02): decide how keys that are meant to differ per device (this one, likely others) are
 excluded from or scoped within sync, rather than special-casing one key.
 
-# Synchronous file sidebar listings
+# Asynchronous open failures
 
-The daemon lists and lstat's a shown tab's directory on its own event-loop thread (`src/daemon/src/files.rs`).
-A hung or slow filesystem (stale NFS, FUSE) stalls every tab and link the daemon serves until the call returns.
-Move listings to a bounded worker if this is ever observed; the entry cap bounds cost only on healthy filesystems.
+Tabs now enter their directory and exec their program in a `/bin/sh` trampoline, so a hung mount cannot stall
+the daemon. As a result, `open` no longer reports a missing cwd or program; the tab closes instead. A CLOEXEC
+error pipe read off the event loop could return such failures to the caller again without blocking.
+
+# Serial line launches still block
+
+`Pty::spawn`'s `launch.line` branch (`src/daemon/src/process.rs`) opens the line, uses `current_dir` and waits on
+`stty` via `Command::status`, all on the event loop. A hung filesystem under the line's directory stalls the
+daemon.
+
+# Unproved cmdline stall
+
+`ssh::foreground_user` reads `/proc/PID/comm` before `cmdline`, because a cmdline read takes the target's mmap
+lock, which a process faulting pages from a hung mount holds. No FUSE regression reproduces this stall yet.
+
+# Leaked upgrade receivers
+
+Python checks leave orphaned `build/bin/worminald --upgrade-receiver` processes (reparented to init) after
+otherwise passing runs. Find the fixture that fails to await them.
 
 # File sidebar opens paths on the viewing machine
 

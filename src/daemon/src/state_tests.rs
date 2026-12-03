@@ -16,7 +16,18 @@ impl Fixture {
         let reaper = ChildReaper::default();
         let mut launch = Launch::restore(Vec::new());
         launch.arguments = arguments;
-        let tab = Tab::shell(1, &launch, false, Some(7), reaper.clone()).unwrap();
+        let mut tab = Tab::shell(1, &launch, false, Some(7), reaper.clone()).unwrap();
+        // The child enters its launch directory itself, after the spawn returns.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let pty = &mut tab.terminal.as_mut().unwrap().pty;
+        let pid = pty.live_pid();
+        while pty.directory(pid).is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "the child never entered its directory"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
         Self { tab, reaper }
     }
 }
