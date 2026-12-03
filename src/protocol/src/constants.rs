@@ -152,7 +152,8 @@ pub const WORP_READ_OUTPUT: u32 = 17;
 
 /// The listing of a shown terminal tab's working directory, sent by the daemon that owns the tab when its own
 /// `worminal.file_sidebar` is on: string directory, u32 flags (`FILES_*`), u32 count, then per entry a u32 kind
-/// (1 directory, 0 other) and a string name. Hidden entries are omitted; folders precede files, each sorted.
+/// (1 directory, 0 other), its style as u32 attributes, foreground and background in the cell vocabulary, and a
+/// string name. Hidden entries are omitted; folders precede files, each sorted.
 /// Only views that negotiate the feature receive it, and a view shows the column only while it has a listing.
 pub const WIRE_FILES: u32 = 45;
 pub const FILES_TRUNCATED: u32 = 1 << 0;

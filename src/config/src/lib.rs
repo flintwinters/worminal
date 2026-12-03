@@ -3,6 +3,7 @@
 //! Configuration is read when a process first needs it, never at build time. `worminal.yaml` holds the
 //! Worminal-owned settings and may use any Alacritty key; an existing Alacritty config (TOML or legacy
 //! YAML, with imports) supplies everything it does not override, so current setups keep working.
+pub mod file_colors;
 mod reference;
 mod resolve;
 mod source;

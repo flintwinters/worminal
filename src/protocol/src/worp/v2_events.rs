@@ -112,7 +112,9 @@ pub fn encode_tab_record(tab: &TabRecord, output: &mut Buffer) -> io::Result<()>
 
 fn valid_file_list(list: &FileList) -> io::Result<()> {
     let names = list.entries.iter().all(|entry| {
-        !entry.name.is_empty() && !entry.name.iter().any(|byte| matches!(byte, 0 | b'/'))
+        !entry.name.is_empty()
+            && !entry.name.iter().any(|byte| matches!(byte, 0 | b'/'))
+            && entry.style.valid()
     });
     if list.entries.len() > MAX_FILE_ENTRIES
         || list.flags & !(FILES_TRUNCATED | FILES_UNREADABLE) != 0
@@ -139,6 +141,11 @@ fn file_list(mut body: Payload<'_>) -> io::Result<FileList> {
             };
             Ok(FileEntry {
                 directory,
+                style: FileStyle {
+                    attributes: body.u32()?,
+                    foreground: body.u32()?,
+                    background: body.u32()?,
+                },
                 name: string(&mut body)?,
             })
         })
@@ -160,6 +167,9 @@ fn encode_file_list(list: &FileList, body: &mut Buffer) -> io::Result<u32> {
     body.put_u32(list.entries.len() as u32)?;
     for entry in &list.entries {
         body.put_u32(u32::from(entry.directory))?;
+        body.put_u32(entry.style.attributes)?;
+        body.put_u32(entry.style.foreground)?;
+        body.put_u32(entry.style.background)?;
         body.put_string(&entry.name)?;
     }
     Ok(WIRE_FILES)

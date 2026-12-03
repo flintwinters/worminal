@@ -34,6 +34,8 @@ pub struct Settings {
     /// Terminal tabs show their working directory's contents in a column at their left edge. The daemon that
     /// owns a tab decides, so a master's own configuration governs its tabs in every window.
     pub file_sidebar: bool,
+    /// How the file sidebar styles names, resolved by the daemon that lists them.
+    pub file_colors: crate::file_colors::FileColors,
     /// `#rrggbb` per palette slot. Unset indexed slots stay `None`: renderers synthesize them.
     pub colors: Vec<Option<String>>,
 }
@@ -280,6 +282,11 @@ impl Settings {
                 "worminal.restore_layout",
             )?,
             file_sidebar: boolean(worminal.get("file_sidebar"), false, "worminal.file_sidebar")?,
+            file_colors: crate::file_colors::FileColors::resolve(table(
+                worminal,
+                "file_colors",
+                "worminal.file_colors",
+            )?)?,
             colors: palette(config)?,
         })
     }
@@ -300,6 +307,7 @@ impl Settings {
             "wsl_window_frame": self.wsl_window_frame,
             "restore_layout": self.restore_layout,
             "file_sidebar": self.file_sidebar,
+            "file_colors": self.file_colors.to_json(),
             "colors": self.colors,
         })
     }

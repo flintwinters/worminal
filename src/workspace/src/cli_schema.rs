@@ -148,6 +148,7 @@ commands! {
     Config("worminald config --help", "worminald config") {
         Sync ["sync"] "[--prefer local|remote] SSH_ENDPOINT" => "Merge configuration per key with an SSH peer.";
         Exchange ["exchange"] "" => "Internal configuration exchange over standard input/output.";
+        ImportLsColors ["import-ls-colors"] "" => "Write $LS_COLORS into worminal.yaml as file sidebar styles.";
     }
     ConfigOption("worminald config --help", "worminald config") {
         Help ["--help", "-h"] "" => "Show configuration commands, files and settings.";

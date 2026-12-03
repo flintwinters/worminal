@@ -66,8 +66,49 @@ pub struct FileList {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileEntry {
     pub directory: bool,
+    /// How the owning daemon's `worminal.file_colors` styles the name.
+    pub style: FileStyle,
     /// One path component: nonempty, without `/` or NUL.
     pub name: Vec<u8>,
+}
+
+/// A name's presentation in the cell vocabulary: text `ATTR_*` and `COLOR_*` values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileStyle {
+    pub attributes: u32,
+    pub foreground: u32,
+    pub background: u32,
+}
+
+impl Default for FileStyle {
+    fn default() -> Self {
+        Self {
+            attributes: 0,
+            foreground: crate::cell::COLOR_DEFAULT_FOREGROUND,
+            background: crate::cell::COLOR_DEFAULT_BACKGROUND,
+        }
+    }
+}
+
+/// Attributes a file name may carry; layout attributes such as `ATTR_WIDE` belong to cells only.
+pub const FILE_STYLE_ATTRIBUTES: u32 = crate::cell::ATTR_BOLD
+    | crate::cell::ATTR_FAINT
+    | crate::cell::ATTR_ITALIC
+    | crate::cell::ATTR_UNDERLINE
+    | crate::cell::ATTR_BLINK
+    | crate::cell::ATTR_REVERSE
+    | crate::cell::ATTR_INVISIBLE
+    | crate::cell::ATTR_STRUCK;
+
+impl FileStyle {
+    pub fn valid(&self) -> bool {
+        let color = |value: u32| {
+            value < crate::cell::COLOR_COUNT || value & !0xff_ffff == crate::cell::COLOR_TRUECOLOR
+        };
+        self.attributes & !FILE_STYLE_ATTRIBUTES == 0
+            && color(self.foreground)
+            && color(self.background)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

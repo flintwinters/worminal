@@ -329,7 +329,8 @@ fn unknown_keys_flag_typos_but_not_supported_spellings() {
     let config: Value = serde_yaml_ng::from_str(
         "font: {size: 10, nmal: {family: x}}\nwindow: {opacity: 0.9}\n\
          colors: {normal: {red: '#ff0000', pink: '#ffffff'}, indexed_colors: []}\n\
-         general: {import: [], live_config_reload: true}\nworminal: {group_tabs_by_title: false, tabs: 1}\n",
+         general: {import: [], live_config_reload: true}\nworminal: {group_tabs_by_title: false, tabs: 1, \
+         file_colors: {link: x, folder: y, suffixes: {.tar: z}}}\n",
     )
     .unwrap();
     assert_eq!(
@@ -339,6 +340,7 @@ fn unknown_keys_flag_typos_but_not_supported_spellings() {
             "font.nmal",
             "general.live_config_reload",
             "window",
+            "worminal.file_colors.folder",
             "worminal.tabs"
         ]
     );
@@ -359,6 +361,9 @@ fn the_reference_lists_every_command_and_setting() {
         "worminal.unbookmarked_stars",
         "worminal.restore_layout",
         "worminal.file_sidebar",
+        "worminal.file_colors.suffixes",
+        "import-ls-colors",
+        "sticky_other_writable",
         "WORMINAL_CONFIG",
         "bookmarks.yaml",
         "{directory: /abs/path",

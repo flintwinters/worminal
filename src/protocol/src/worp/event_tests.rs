@@ -1,4 +1,5 @@
 use super::*;
+use crate::cell::*;
 
 fn cells() -> Vec<u8> {
     [65u32, 0xffff0001, 0x01020304, 0xaabbccdd]
@@ -11,6 +12,7 @@ fn roundtrip(kind: EventKind) {
     assert_eq!(decode(encode(&event).unwrap()).unwrap(), Some(event));
 }
 #[test]
+#[expect(clippy::too_many_lines, reason = "one sample per event kind")]
 fn every_event_roundtrips_and_catalog_keeps_filename_bytes() {
     let variants = [
         EventKind::Catalog(Catalog {
@@ -93,10 +95,16 @@ fn every_event_roundtrips_and_catalog_keeps_filename_bytes() {
             entries: vec![
                 FileEntry {
                     directory: true,
+                    style: FileStyle {
+                        attributes: ATTR_BOLD,
+                        foreground: 4,
+                        background: COLOR_TRUECOLOR | 0x10_2030,
+                    },
                     name: b"src".to_vec(),
                 },
                 FileEntry {
                     directory: false,
+                    style: FileStyle::default(),
                     name: vec![0xff, b' '],
                 },
             ],
@@ -278,7 +286,15 @@ fn link_events_keep_runs_and_match_borrowed_frame_bytes() {
 fn file_listings_reject_paths_unknown_flags_and_oversized_counts() {
     let entry = |name: &[u8]| FileEntry {
         directory: false,
+        style: FileStyle::default(),
         name: name.to_vec(),
+    };
+    let styled = |style: FileStyle| FileList {
+        entries: vec![FileEntry {
+            style,
+            ..entry(b"a")
+        }],
+        ..FileList::default()
     };
     for list in [
         FileList {
@@ -301,6 +317,18 @@ fn file_listings_reject_paths_unknown_flags_and_oversized_counts() {
             entries: vec![entry(b"a"); MAX_FILE_ENTRIES + 1],
             ..FileList::default()
         },
+        styled(FileStyle {
+            attributes: ATTR_WIDE,
+            ..FileStyle::default()
+        }),
+        styled(FileStyle {
+            foreground: COLOR_COUNT,
+            ..FileStyle::default()
+        }),
+        styled(FileStyle {
+            background: COLOR_TRUECOLOR | 1 << 25,
+            ..FileStyle::default()
+        }),
     ] {
         let event = Event {
             tab: 1,

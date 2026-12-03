@@ -7,9 +7,10 @@ use crate::{inotify::Inotify, service::Service};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
 };
+use worminal_config::file_colors::FileColors;
 use worminal_protocol::{
     worp::{
         events::{Event, EventKind, FileEntry, FileList, MAX_FILE_ENTRIES},
@@ -110,8 +111,9 @@ impl Files {
 }
 
 /// Immediate entries, hidden ones omitted, folders first, each case-insensitively by name. At most
-/// `MAX_FILE_ENTRIES` are read; a larger directory is marked truncated rather than read to its end.
-pub(crate) fn list(directory: &[u8]) -> FileList {
+/// `MAX_FILE_ENTRIES` are read; a larger directory is marked truncated rather than read to its end. Each
+/// entry carries its `colors` style, resolved here so remote views draw the owning daemon's colors.
+pub(crate) fn list(directory: &[u8], colors: &FileColors) -> FileList {
     let path = Path::new(std::ffi::OsStr::from_bytes(directory));
     let mut list = FileList {
         directory: directory.to_vec(),
@@ -134,12 +136,20 @@ pub(crate) fn list(directory: &[u8]) -> FileList {
             list.flags |= FILES_TRUNCATED;
             break;
         }
-        let kind = entry.file_type().ok();
-        // A link to a folder is shown as one; following it costs a stat only for links.
-        let directory = kind.is_some_and(|kind| kind.is_dir())
-            || kind.is_some_and(|kind| kind.is_symlink())
-                && fs::metadata(entry.path()).is_ok_and(|info| info.is_dir());
-        list.entries.push(FileEntry { directory, name });
+        // The entry's own mode, without following a link; following one costs a second stat only for links.
+        let mode = entry.metadata().map_or(0, |info| info.mode());
+        let target = (mode & libc::S_IFMT == libc::S_IFLNK).then(|| fs::metadata(entry.path()));
+        let directory = mode & libc::S_IFMT == libc::S_IFDIR
+            || target
+                .as_ref()
+                .is_some_and(|target| target.as_ref().is_ok_and(|info| info.is_dir()));
+        let broken = target.is_some_and(|target| target.is_err());
+        let style = colors.style(mode, broken, &name);
+        list.entries.push(FileEntry {
+            directory,
+            style,
+            name,
+        });
     }
     list.entries.sort_by(|a, b| {
         (!a.directory, a.name.to_ascii_lowercase(), &a.name).cmp(&(
@@ -200,7 +210,10 @@ impl Service {
                 None => {
                     let event = Event {
                         tab: id,
-                        kind: EventKind::Files(list(&tab.directory)),
+                        kind: EventKind::Files(list(
+                            &tab.directory,
+                            &worminal_config::get().file_colors,
+                        )),
                     };
                     let body = v2_events::encode(&event)?.body;
                     bodies.insert(tab.directory.clone(), body.clone());

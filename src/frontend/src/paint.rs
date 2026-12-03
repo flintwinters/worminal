@@ -160,6 +160,17 @@ impl ShapedText {
         }
     }
 }
+/// Faint text's ink: the color darkened as the terminal draws SGR 2.
+pub(crate) fn faint(color: &RGBA) -> RGBA {
+    let scale = screen_view::FAINT_BRIGHTNESS;
+    RGBA::new(
+        color.red() * scale,
+        color.green() * scale,
+        color.blue() * scale,
+        color.alpha(),
+    )
+}
+
 pub(crate) fn source(cr: &cairo::Context, color: &RGBA) {
     cr.set_source_rgba(color.red(), color.green(), color.blue(), color.alpha());
 }
@@ -209,9 +220,7 @@ impl Painter {
         let mut fg = style.palette.color(foreground);
         let mut bg = style.palette.color(background);
         if screen_view::faint(cell.attributes) {
-            fg.set_red(fg.red() * screen_view::FAINT_BRIGHTNESS);
-            fg.set_green(fg.green() * screen_view::FAINT_BRIGHTNESS);
-            fg.set_blue(fg.blue() * screen_view::FAINT_BRIGHTNESS);
+            fg = faint(&fg);
         }
         if cell.attributes & ATTR_INVISIBLE != 0 || cell.attributes & ATTR_BLINK != 0 && style.blink
         {

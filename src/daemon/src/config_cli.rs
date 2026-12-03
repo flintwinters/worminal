@@ -8,6 +8,7 @@ use worminal_workspace::{
 
 const USAGE: &str = "usage: worminald config [--json [--defaults]|--paths|--example|--help]\n\
     worminald config sync [--prefer local|remote] SSH_ENDPOINT\n\
+    worminald config import-ls-colors\n\
     Run worminald config --help for the complete reference.";
 
 pub(crate) fn reference() -> String {
@@ -38,6 +39,30 @@ fn sync(arguments: &[OsString]) -> io::Result<i32> {
     Ok(i32::from(result["ok"] == false))
 }
 
+/// One-time translation of this shell's `LS_COLORS` into `worminal.file_colors`; the daemon never reads it.
+fn import_ls_colors() -> io::Result<i32> {
+    let result = (|| {
+        let ls_colors = std::env::var("LS_COLORS")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .ok_or("LS_COLORS is not set in this environment")?;
+        let path = worminal_config::sync::target_path();
+        let config = worminal_config::sync::read_text(&path)?;
+        let (text, skipped) = worminal_config::file_colors::import_into(&config, &ls_colors)?;
+        worminal_config::sync::write_atomic(&path, &text)?;
+        Ok::<_, String>(serde_json::json!({
+            "ok": true,
+            "path": path.display().to_string(),
+            "skipped": skipped,
+            "comments_removed": config.lines().any(|line| line.trim_start().starts_with('#')),
+            "applies": "when the daemon next restarts",
+        }))
+    })()
+    .unwrap_or_else(|error| serde_json::json!({"ok": false, "error": error}));
+    print!("{}", cli_output::reply(&result));
+    Ok(i32::from(result["ok"] == false))
+}
+
 fn usage() -> io::Result<i32> {
     eprintln!("{}", cli_output::error(USAGE));
     Ok(2)
@@ -50,6 +75,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
         .and_then(Config::parse)
     {
         Some(Config::Sync) => return sync(&arguments[1..]),
+        Some(Config::ImportLsColors) if arguments.len() == 1 => return import_ls_colors(),
         Some(Config::Exchange) if arguments.len() == 1 => {
             crate::config_sync::exchange()?;
             return Ok(0);

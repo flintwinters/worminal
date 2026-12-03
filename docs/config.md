@@ -23,7 +23,11 @@ worminal:
   unbookmarked_stars: false    # also show a hollow star on tabs that could be bookmarked; click it to bookmark
   restore_layout: true         # reopen windows with their last split layout, size and position (docs/layout-restore.md)
   wsl_window_frame: true       # under WSL, draw a title bar in the terminal colors instead of WSLg's
-  file_sidebar: false          # list each terminal tab's working directory in a column at its left edge
+  file_sidebar: false          # list each terminal tab's working directory in a column at the window's left
+  file_colors:                 # sidebar name styles; these are GNU ls's defaults
+    directory: bold blue       # also link, orphan, fifo, socket, block_device, char_device, setuid, setgid,
+    executable: bold green     # sticky, other_writable, sticky_other_writable and file (see config --help)
+    suffixes: {.tar: bold red, akefile: '#aadc96 on color236'}
 ```
 
 Supported Alacritty keys: `font` (`size`, `normal.family`, `offset.y`, `glyph_offset.y`), `colors` (`primary`,
@@ -64,5 +68,8 @@ daemon log.
 - `worminal.file_sidebar` belongs to the daemon that owns each tab: it takes effect when that daemon restarts,
   and a master's own `worminal.yaml` decides for its tabs in every window. Config sync spreads the key like any
   other; per-device keys under sync are deferred (`DEBT.md`).
+- `worminal.file_colors` styles sidebar names in Worminal words, resolved by the listing daemon so a remote tab
+  shows its master's colors. The daemon never reads `LS_COLORS`; `worminald config import-ls-colors` translates
+  the invoking shell's value once, replacing earlier `file_colors` and reporting codes it cannot carry.
 - `src/config` is the only resolver. Python tooling calls
   `worminald config --json` instead of reimplementing the rules.

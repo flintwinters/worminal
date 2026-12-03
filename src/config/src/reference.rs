@@ -1,9 +1,11 @@
 //! Self-describing configuration: `worminald config --help` and `--example` are generated here, so an agent
 //! holding only the executable can edit someone's configuration correctly. `unknown_keys` uses the same table
 //! to flag settings Worminal ignores; tests tie the table, the example and the resolver together.
+use crate::file_colors::KINDS;
 use serde_json::Value;
 
-/// `<name>` stands for any of black red green yellow blue magenta cyan white.
+/// `<name>` stands for any of black red green yellow blue magenta cyan white, `<kind>` for a file kind in
+/// `file_colors::KINDS`, and `<suffix>` for any file name suffix.
 const KEYS: &[(&str, &str, &str)] = &[
     ("font.size", "number > 0 (points)", "9"),
     (
@@ -70,6 +72,12 @@ const KEYS: &[(&str, &str, &str)] = &[
     ("worminal.restore_layout", "boolean", "true"),
     ("worminal.file_sidebar", "boolean", "false"),
     (
+        "worminal.file_colors.<kind>",
+        "style",
+        "GNU ls colors, see --example",
+    ),
+    ("worminal.file_colors.suffixes.<suffix>", "style", "none"),
+    (
         "general.import",
         "list of file paths (Alacritty import)",
         "none",
@@ -107,22 +115,50 @@ worminal:
   wsl_window_frame: true
   restore_layout: true
   file_sidebar: false
+  file_colors:
+    directory: bold blue
+    sticky_other_writable: black on green
+    other_writable: blue on green
+    sticky: white on blue
+    link: bold cyan
+    orphan: bold red on black
+    fifo: yellow on black
+    socket: bold magenta
+    block_device: bold yellow on black
+    char_device: bold yellow on black
+    setuid: white on red
+    setgid: black on yellow
+    executable: bold green
+    file: default
+    suffixes: {}
 ";
 
-fn matches(pattern: &str, path: &[String]) -> bool {
+fn segment_matches(part: &str, segment: &str) -> bool {
+    match part {
+        "<name>" => COLOR_NAMES.contains(&segment),
+        "<kind>" => KINDS.iter().any(|(kind, ..)| *kind == segment),
+        "<suffix>" => true,
+        _ => part == segment,
+    }
+}
+
+/// `pattern` names `path` exactly (`Equal`) or one of its descendants (`Greater`).
+fn compare(pattern: &str, path: &[String]) -> Option<std::cmp::Ordering> {
     let parts: Vec<&str> = pattern.split('.').collect();
-    parts.len() == path.len()
-        && parts.iter().zip(path).all(|(part, segment)| {
-            *part == segment || (*part == "<name>" && COLOR_NAMES.contains(&segment.as_str()))
-        })
+    (parts.len() >= path.len()
+        && parts
+            .iter()
+            .zip(path)
+            .all(|(part, segment)| segment_matches(part, segment)))
+    .then(|| parts.len().cmp(&path.len()))
+}
+
+fn matches(pattern: &str, path: &[String]) -> bool {
+    compare(pattern, path) == Some(std::cmp::Ordering::Equal)
 }
 
 fn is_prefix(pattern: &str, path: &[String]) -> bool {
-    let parts: Vec<&str> = pattern.split('.').collect();
-    parts.len() > path.len()
-        && parts.iter().zip(path).all(|(part, segment)| {
-            *part == segment || (*part == "<name>" && COLOR_NAMES.contains(&segment.as_str()))
-        })
+    compare(pattern, path) == Some(std::cmp::Ordering::Greater)
 }
 
 /// Dotted paths in one configuration file that Worminal does not read (typos, or Alacritty settings with no
@@ -185,6 +221,14 @@ absent: nothing is compiled in, and each process reads the files itself, also on
 
 Settings (YAML; colors are '#rrggbb' or 0xrrggbb; quote '#' values):
 {keys}
+File sidebar styles (worminal.file_colors): `[ATTRIBUTE...] [COLOR] [on COLOR]`, attributes bold faint italic
+underline blink reverse invisible struck, colors default, <name>, bright-<name>, color0..color255 or #rrggbb;
+`default` alone is plain and lets a specific kind fall back to its general one (orphan to link, sticky to
+directory, setuid to executable to file), as ls does. Kinds: {kinds}. suffixes map a name ending (`.tar`,
+`akefile`; longest wins, ASCII case ignored) to a style for regular files no other kind claims.
+  worminald config import-ls-colors    write $LS_COLORS into worminal.yaml as worminal.file_colors once,
+                                       replacing earlier file_colors; reports entries it cannot carry
+
 Color slots in `--json`: colors[0..8] normal, [8..16] bright, [16..256] indexed (null = synthesized),
 256 cursor, 257 cursor text, 258 foreground, 259 background, 260 bright foreground, 261..=268 dim, 269 dim foreground.
 
@@ -202,6 +246,7 @@ colors; false keeps the WSLg frame). scrolling.history, worminal.group_tabs_by_t
 they take effect when the daemon next restarts (existing shells are preserved by the normal handoff). Running windows never change.
 Other devices: `worminald config sync` (views also sync after updating on each master connection).
 Only worminal.yaml syncs.",
-        keys = keys_text()
+        keys = keys_text(),
+        kinds = KINDS.map(|(kind, ..)| kind).join(" "),
     )
 }

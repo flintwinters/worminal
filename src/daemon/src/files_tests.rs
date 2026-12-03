@@ -28,7 +28,7 @@ fn listings_put_folders_first_hide_dotfiles_and_follow_folder_links() {
     }
     symlink(directory.join("src"), directory.join("link")).unwrap();
     symlink(directory.join("missing"), directory.join("dangling")).unwrap();
-    let list = list(directory.as_os_str().as_bytes());
+    let list = list(directory.as_os_str().as_bytes(), &FileColors::default());
     assert_eq!(list.flags, 0);
     assert_eq!(list.directory, directory.as_os_str().as_bytes());
     assert_eq!(
@@ -42,6 +42,23 @@ fn listings_put_folders_first_hide_dotfiles_and_follow_folder_links() {
             (false, "dangling"),
         ]
     );
+    let styles: Vec<String> = list
+        .entries
+        .iter()
+        .map(|entry| worminal_config::file_colors::format(entry.style))
+        .collect();
+    assert_eq!(
+        styles,
+        [
+            "bold blue",
+            "bold cyan",
+            "bold blue",
+            "default",
+            "default",
+            "bold red on black"
+        ],
+        "links and orphans are styled from their own mode, not their target's"
+    );
     // The listing must satisfy the wire's own validation.
     v2_events::encode(&Event {
         tab: 1,
@@ -54,13 +71,16 @@ fn listings_put_folders_first_hide_dotfiles_and_follow_folder_links() {
 #[test]
 fn unreadable_and_oversized_directories_are_flagged() {
     let directory = scratch("bounds");
-    let missing = list(directory.join("missing").as_os_str().as_bytes());
+    let missing = list(
+        directory.join("missing").as_os_str().as_bytes(),
+        &FileColors::default(),
+    );
     assert_eq!(missing.flags, FILES_UNREADABLE);
     assert!(missing.entries.is_empty());
     for index in 0..=MAX_FILE_ENTRIES {
         fs::write(directory.join(format!("{index:05}")), b"").unwrap();
     }
-    let list = list(directory.as_os_str().as_bytes());
+    let list = list(directory.as_os_str().as_bytes(), &FileColors::default());
     assert_eq!(list.flags, FILES_TRUNCATED);
     assert_eq!(list.entries.len(), MAX_FILE_ENTRIES);
     fs::remove_dir_all(&directory).unwrap();

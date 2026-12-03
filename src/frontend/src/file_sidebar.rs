@@ -14,38 +14,58 @@ use std::{
     rc::Rc,
 };
 use worminal_protocol::{
-    cell::{COLOR_DEFAULT_BACKGROUND as BG, COLOR_DEFAULT_FOREGROUND as FG},
-    worp::events::FileList,
+    cell::{
+        ATTR_BOLD, ATTR_INVISIBLE, ATTR_ITALIC, ATTR_STRUCK, ATTR_UNDERLINE,
+        COLOR_DEFAULT_BACKGROUND as BG, COLOR_DEFAULT_FOREGROUND as FG,
+    },
+    worp::events::{FileList, FileStyle},
     FILES_TRUNCATED, FILES_UNREADABLE,
 };
+use worminal_workspace::screen_view;
 
 /// The column's width in terminal cells.
 const SIDEBAR_CELLS: i32 = 24;
-/// The palette's blue, which marks folders as `ls` colors them.
-const FOLDER: u32 = 4;
 /// Lines one wheel notch scrolls.
 const WHEEL_LINES: f64 = 3.0;
 
-/// The lines drawn below the header, in order: entries, then a marker for what the listing could not show.
-pub fn lines(list: &FileList) -> Vec<(bool, String)> {
+/// The lines drawn below the header, in order: entries in the owning daemon's styles, folders marked with
+/// `/`, then a plain marker for what the listing could not show.
+pub fn lines(list: &FileList) -> Vec<(FileStyle, String)> {
     let mut lines: Vec<_> = list
         .entries
         .iter()
         .map(|entry| {
             let name = String::from_utf8_lossy(&entry.name);
-            if entry.directory {
-                (true, format!("{name}/"))
-            } else {
-                (false, name.into_owned())
-            }
+            let suffix = if entry.directory { "/" } else { "" };
+            (entry.style, format!("{name}{suffix}"))
         })
         .collect();
-    if list.flags & FILES_UNREADABLE != 0 {
-        lines.push((false, "(unreadable)".to_owned()));
-    } else if list.flags & FILES_TRUNCATED != 0 {
-        lines.push((false, "…".to_owned()));
-    }
+    let marker = if list.flags & FILES_UNREADABLE != 0 {
+        Some("(unreadable)")
+    } else {
+        (list.flags & FILES_TRUNCATED != 0).then_some("…")
+    };
+    lines.extend(marker.map(|marker| (FileStyle::default(), marker.to_owned())));
     lines
+}
+
+/// Pango attributes for a style's typeface and lines; colors are painted separately.
+fn attributes(style: FileStyle) -> pango::AttrList {
+    let list = pango::AttrList::new();
+    let has = |bit: u32| style.attributes & bit != 0;
+    if has(ATTR_BOLD) {
+        list.insert(pango::AttrInt::new_weight(pango::Weight::Bold));
+    }
+    if has(ATTR_ITALIC) {
+        list.insert(pango::AttrInt::new_style(pango::Style::Italic));
+    }
+    if has(ATTR_UNDERLINE) {
+        list.insert(pango::AttrInt::new_underline(pango::Underline::Single));
+    }
+    if has(ATTR_STRUCK) {
+        list.insert(pango::AttrInt::new_strikethrough(true));
+    }
+    list
 }
 
 /// The header: the directory's own name, or the path itself at the root.
@@ -73,7 +93,7 @@ struct View {
     layout: pango::Layout,
     /// The listed directory and the header naming it.
     directory: RefCell<(Vec<u8>, String)>,
-    lines: RefCell<Vec<(bool, String)>>,
+    lines: RefCell<Vec<(FileStyle, String)>>,
     top: Cell<usize>,
     /// Smooth-scroll distance not yet amounting to a line.
     wheel: Cell<f64>,
@@ -88,8 +108,29 @@ impl View {
         usize::try_from((self.widget.allocated_height() / metrics.height.max(1) - 1).max(0))
             .unwrap_or(0)
     }
-    fn show(&self, cr: &cairo::Context, text: &str, line: i32, metrics: Metrics) {
+    /// Draw `text` on `line` in the source already set, over `background` when the style has one.
+    fn show(
+        &self,
+        cr: &cairo::Context,
+        text: &str,
+        line: i32,
+        metrics: Metrics,
+        background: Option<&gdk::RGBA>,
+    ) -> Result<(), cairo::Error> {
         self.layout.set_text(text);
+        if let Some(background) = background {
+            let source = cr.source();
+            paint::source(cr, background);
+            let width = self.layout.pixel_size().0;
+            cr.rectangle(
+                f64::from(metrics.width),
+                f64::from(line * metrics.height),
+                f64::from(width),
+                f64::from(metrics.height),
+            );
+            cr.fill()?;
+            cr.set_source(&source)?;
+        }
         let baseline =
             line * metrics.height + (metrics.height - metrics.ink_height) / 2 + metrics.ascent;
         cr.move_to(
@@ -97,13 +138,12 @@ impl View {
             f64::from(baseline) - f64::from(self.layout.baseline()) / f64::from(pango::SCALE),
         );
         graphics_ffi::show_layout(cr, &self.layout);
+        Ok(())
     }
     fn draw(&self, cr: &cairo::Context, width: i32, height: i32) -> Result<(), cairo::Error> {
         let metrics = self.metrics();
-        let (background, foreground, folder) = {
-            let palette = self.palette.borrow();
-            (palette.color(BG), palette.color(FG), palette.color(FOLDER))
-        };
+        let palette = self.palette.borrow();
+        let (background, foreground) = (palette.color(BG), palette.color(FG));
         paint::source(cr, &background);
         cr.paint()?;
         // The column's edge, in the same faint line the split panes and side panel use.
@@ -114,18 +154,39 @@ impl View {
             .set_width((width - 2 * metrics.width - 1).max(metrics.width) * pango::SCALE);
         self.layout.set_ellipsize(pango::EllipsizeMode::End);
         paint::source(cr, &mix(&background, &foreground, 0.6));
-        self.show(cr, &self.directory.borrow().1, 0, metrics);
+        self.layout.set_attributes(None);
+        self.show(cr, &self.directory.borrow().1, 0, metrics, None)?;
         let lines = self.lines.borrow();
         let top = scrolled(self.top.get(), 0, lines.len(), self.visible(metrics));
         self.top.set(top);
-        for (line, (directory, text)) in lines.iter().skip(top).enumerate() {
+        let bold_bright = worminal_config::get().bold_bright;
+        for (line, (style, text)) in lines.iter().skip(top).enumerate() {
             let line = i32::try_from(line).unwrap_or(i32::MAX - 1) + 1;
             if line * metrics.height >= height {
                 break;
             }
-            paint::source(cr, if *directory { &folder } else { &foreground });
-            self.show(cr, text, line, metrics);
+            // The terminal's own rules for bold brightening, reverse, faint and invisible.
+            let (fg, bg) = screen_view::colors(
+                style.foreground,
+                style.background,
+                style.attributes,
+                0,
+                false,
+                bold_bright,
+            );
+            let backdrop = (bg != BG).then(|| palette.color(bg));
+            let mut ink = palette.color(fg);
+            if screen_view::faint(style.attributes) {
+                ink = paint::faint(&ink);
+            }
+            if style.attributes & ATTR_INVISIBLE != 0 {
+                ink = backdrop.unwrap_or(background);
+            }
+            paint::source(cr, &ink);
+            self.layout.set_attributes(Some(&attributes(*style)));
+            self.show(cr, text, line, metrics, backdrop.as_ref())?;
         }
+        self.layout.set_attributes(None);
         Ok(())
     }
     fn scroll(&self, event: &gdk::EventScroll) {
@@ -228,10 +289,16 @@ mod tests {
             entries: vec![
                 FileEntry {
                     directory: true,
+                    style: FileStyle {
+                        attributes: ATTR_BOLD,
+                        foreground: 4,
+                        ..FileStyle::default()
+                    },
                     name: b"src".to_vec(),
                 },
                 FileEntry {
                     directory: false,
+                    style: FileStyle::default(),
                     name: b"README".to_vec(),
                 },
             ],
@@ -241,9 +308,13 @@ mod tests {
     #[test]
     fn folders_are_marked_and_unseen_entries_are_announced() {
         let plain = lines(&listing(b"/home/user", 0));
+        let folder = listing(b"/", 0).entries[0].style;
         assert_eq!(
             plain,
-            [(true, "src/".to_owned()), (false, "README".to_owned())]
+            [
+                (folder, "src/".to_owned()),
+                (FileStyle::default(), "README".to_owned())
+            ]
         );
         assert_eq!(
             lines(&listing(b"/", FILES_TRUNCATED)).last().unwrap().1,
