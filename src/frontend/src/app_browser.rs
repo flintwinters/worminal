@@ -195,24 +195,7 @@ impl App {
                         }
                     }
                 });
-                let view = peer.view.borrow_mut().take().unwrap();
-                if let Some(parent) = view
-                    .widget()
-                    .parent()
-                    .and_then(|parent| parent.downcast::<gtk::Container>().ok())
-                {
-                    parent.remove(view.widget());
-                }
-                for child in peer
-                    .widget
-                    .clone()
-                    .downcast::<gtk::Box>()
-                    .unwrap()
-                    .children()
-                {
-                    child.show();
-                }
-                Ok(view)
+                Ok(unhost(&peer).unwrap())
             } else {
                 Browser::new(&page.url, move |kind, value| {
                     event(&master, id, kind, value)
@@ -220,7 +203,7 @@ impl App {
             };
             match view {
                 Ok(view) => {
-                    host(&container, view.widget());
+                    host(&container, &view.widget());
                     *page.view.borrow_mut() = Some(view.clone());
                     view.widget().show_all();
                     view.zoom(self.fonts.borrow().zoom());
@@ -250,8 +233,19 @@ impl App {
             changed
         };
         if changed && !self.defer_navigation.get() {
-            if let Some(view) = self.browser(record.id) {
+            let Some(view) = self.browser(record.id) else {
+                return;
+            };
+            if view.shows(&record.url) {
                 view.navigate(&record.url);
+            } else {
+                // Navigating between a local image and any other page swaps the native view and WebKit.
+                if let Some(page) = self.pages.borrow().iter().find(|page| page.id == record.id) {
+                    unhost(page);
+                }
+                if self.visible().contains(&record.id) {
+                    self.claim_browser(record.id);
+                }
             }
         }
     }
@@ -271,6 +265,27 @@ pub(super) fn placeholder(claim: impl Fn() + 'static) -> gtk::Box {
     button.show();
     container.pack_start(&button, true, true, 0);
     container
+}
+/// Take the page's live view out of its container, revealing the placeholder again.
+fn unhost(page: &super::Page) -> Option<Browser> {
+    let view = page.view.borrow_mut().take()?;
+    let widget = view.widget();
+    if let Some(parent) = widget
+        .parent()
+        .and_then(|parent| parent.downcast::<gtk::Container>().ok())
+    {
+        parent.remove(&widget);
+    }
+    for child in page
+        .widget
+        .clone()
+        .downcast::<gtk::Box>()
+        .unwrap()
+        .children()
+    {
+        child.show();
+    }
+    Some(view)
 }
 /// Replace the placeholder with the live view.
 fn host(container: &gtk::Box, view: &gtk::Widget) {

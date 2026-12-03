@@ -18,6 +18,11 @@ pub fn is_hard_reload(keyval: u32, state: u32) -> bool {
     }
 }
 
+/// The scale a browser tab's content takes at the window's zoom step, which also offsets terminal font points.
+pub fn zoom_scale(zoom: f64) -> f64 {
+    (1.0 + zoom / 10.0).max(0.25)
+}
+
 #[cfg(test)]
 mod tests {
     use super::is_hard_reload;

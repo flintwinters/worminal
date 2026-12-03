@@ -31,7 +31,7 @@ The daemon keeps the shells and their scrollback alive between connections.
 | `q` | Detach |
 | Ctrl+] | Send a literal Ctrl+] to the shell |
 
-The view displays one pane and skips browser tabs. It forwards VT keyboard sequences and mirrors application
+The view displays one pane and skips browser tabs, including local image tabs. It forwards VT keyboard sequences and mirrors application
 cursor, keypad, and bracketed paste modes. The outer terminal supplies the font.
 
 Click a tab to select it, drag it onto another tab to reorder it, or middle-click it to close its shell.

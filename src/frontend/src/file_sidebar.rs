@@ -72,7 +72,7 @@ pub fn targets(list: &FileList) -> Vec<Option<PathBuf>> {
 }
 
 /// The file's content type, guessed from the name alone because reading the file could block on a stalled mount.
-fn guess(path: &Path) -> glib::GString {
+pub(crate) fn guess(path: &Path) -> glib::GString {
     use glib::translate::{from_glib_full, ToGlibPtr};
     // The binding passes empty data as a zero-length buffer, which GIO sniffs as an empty file; only NULL data
     // guesses from the name.
@@ -88,8 +88,8 @@ fn guess(path: &Path) -> glib::GString {
 
 /// Whether a Worminal browser tab shows the file at `path`: images and HTML.
 pub fn browser_shows(path: &Path) -> bool {
-    let mime = gio::content_type_get_mime_type(&guess(path)).unwrap_or_default();
-    mime.starts_with("image/") || mime == "text/html"
+    crate::image_view::is_image(path)
+        || gio::content_type_get_mime_type(&guess(path)).is_some_and(|mime| mime == "text/html")
 }
 
 /// The command of the file's default application when that application runs in a terminal (`Terminal=true`,

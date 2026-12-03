@@ -82,8 +82,14 @@ impl Drop for Inner {
         }
     }
 }
+/// A browser tab's live view: a WebKit view from the browser module, or a native view of a local image.
 #[derive(Clone)]
-pub(crate) struct Browser(Rc<Inner>);
+pub(crate) enum Browser {
+    Web(Web),
+    Image(crate::image_view::ImageView),
+}
+#[derive(Clone)]
+pub(crate) struct Web(Rc<Inner>);
 
 fn module_path() -> io::Result<PathBuf> {
     let executable = std::env::current_exe()?;
@@ -271,7 +277,63 @@ unsafe extern "C" fn event(context: *mut c_void, kind: u32, value: *const libc::
     }));
 }
 impl Browser {
+    /// A view for `url`, blank until navigated. Local images skip loading the browser module.
     pub fn new(url: &str, callback: impl Fn(u32, &str) + 'static) -> io::Result<Self> {
+        if crate::image_view::local_image(url).is_some() {
+            // Like the module, report the title after the caller's borrows end.
+            let callback = Rc::new(callback);
+            return Ok(Self::Image(crate::image_view::ImageView::new(
+                move |title| {
+                    let (callback, title) = (callback.clone(), title.to_string());
+                    glib::idle_add_local_once(move || callback(WORMINAL_BROWSER_TITLE, &title));
+                },
+            )));
+        }
+        Web::new(url, callback).map(Self::Web)
+    }
+    /// Whether this view displays `url`; otherwise the tab needs a view of the other kind.
+    pub fn shows(&self, url: &str) -> bool {
+        matches!(self, Self::Image(_)) == crate::image_view::local_image(url).is_some()
+    }
+    pub fn widget(&self) -> gtk::Widget {
+        match self {
+            Self::Web(web) => web.0.widget.clone(),
+            Self::Image(image) => image.widget(),
+        }
+    }
+    pub fn focus(&self) {
+        match self {
+            Self::Web(web) => web.focus(),
+            Self::Image(image) => image.focus(),
+        }
+    }
+    pub fn navigate(&self, url: &str) {
+        match self {
+            Self::Web(web) => web.navigate(url),
+            Self::Image(image) => image.navigate(url),
+        }
+    }
+    pub fn shortcut(&self, event: &gtk::gdk::EventKey) -> bool {
+        match self {
+            Self::Web(web) => web.shortcut(event),
+            Self::Image(image) => image.shortcut(event),
+        }
+    }
+    pub fn zoom(&self, zoom: f64) {
+        match self {
+            Self::Web(web) => web.zoom(zoom),
+            Self::Image(image) => image.zoom(zoom),
+        }
+    }
+    pub fn background(&self, color: gtk::gdk::RGBA) {
+        match self {
+            Self::Web(web) => web.background(color),
+            Self::Image(image) => image.background(color),
+        }
+    }
+}
+impl Web {
+    fn new(url: &str, callback: impl Fn(u32, &str) + 'static) -> io::Result<Self> {
         use worminal_workspace::browser_target::{display_url, split_ssh_proxy};
         let module = module()?;
         let proxy = split_ssh_proxy(url)
@@ -317,22 +379,19 @@ impl Browser {
         LIVE.with(|live| live.borrow_mut().push(Rc::downgrade(&inner)));
         Ok(Self(inner))
     }
-    pub fn widget(&self) -> &gtk::Widget {
-        &self.0.widget
-    }
-    pub fn focus(&self) {
+    fn focus(&self) {
         unsafe {
             self.0.module.api.focus.unwrap()(self.0.handle);
         }
     }
-    pub fn navigate(&self, url: &str) {
+    fn navigate(&self, url: &str) {
         if let Ok(url) = CString::new(worminal_workspace::browser_target::display_url(url)) {
             unsafe {
                 self.0.module.api.navigate.unwrap()(self.0.handle, url.as_ptr());
             }
         }
     }
-    pub fn shortcut(&self, event: &gtk::gdk::EventKey) -> bool {
+    fn shortcut(&self, event: &gtk::gdk::EventKey) -> bool {
         if worminal_browser_api::is_hard_reload(*event.keyval().to_lower(), event.state().bits()) {
             // A hard refresh is the user's recovery gesture for a dead or stalled SSH connection: replace it
             // before the module reloads, so the page cannot be fetched through the old tunnel.
@@ -350,12 +409,12 @@ impl Browser {
             ) != 0
         }
     }
-    pub fn zoom(&self, zoom: f64) {
+    fn zoom(&self, zoom: f64) {
         unsafe {
             self.0.module.api.zoom.unwrap()(self.0.handle, zoom);
         }
     }
-    pub fn background(&self, color: gtk::gdk::RGBA) {
+    fn background(&self, color: gtk::gdk::RGBA) {
         unsafe {
             self.0.module.api.background.unwrap()(
                 self.0.handle,

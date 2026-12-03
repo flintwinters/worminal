@@ -6,6 +6,7 @@ mod browser;
 mod file_sidebar;
 pub mod fonts;
 mod graphics_ffi;
+mod image_view;
 pub mod input;
 pub mod layout;
 mod link;

@@ -168,8 +168,11 @@ documents share the status ribbon's configured colors and compact typography thr
 certificate rails overlay the top of the page like the status ribbon overlays the bottom; showing them never resizes
 the view. Blank views use the
 configured background until a tab palette supplies its own. Renderer recovery retains the last valid URI because
-WebKit can clear it after termination. Release Rust borrows before entering reentrant GTK/WebKit operations. Local HTML tools open through the native
-browser CLI; their changes take effect only on explicit reload/reopen, and native builds embed none of them.
+WebKit can clear it after termination. Release Rust borrows before entering reentrant GTK/WebKit operations. A browser tab whose URL is a local
+image file is drawn natively with gdk-pixbuf, without loading the browser module, because a new WebKit view takes
+hundreds of milliseconds to show its first document. The daemon still records it as a browser tab, so recovery,
+window moves and agents treat both alike; a page's own link to an image stays in WebKit with its history. Local HTML
+tools open through the native browser CLI; their changes take effect only on explicit reload/reopen, and native builds embed none of them.
 Invalid TLS certificates are blocked until the user chooses Trust (Alt+T); that exception is permanent, saved per
 host in the profile's `trusted-certificates` and replayed into every new context. Proxied views stay ephemeral.
 

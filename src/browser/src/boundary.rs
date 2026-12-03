@@ -102,7 +102,7 @@ unsafe extern "C" fn zoom(pointer: *mut c_void, zoom: f64) {
     guard(|| {
         unsafe { view(pointer) }
             .view
-            .set_zoom_level((1.0 + zoom / 10.0).max(0.25))
+            .set_zoom_level(worminal_browser_api::zoom_scale(zoom))
     });
 }
 unsafe extern "C" fn destroy(pointer: *mut c_void) {

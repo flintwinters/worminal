@@ -66,6 +66,34 @@ def inked_lines(window, width, height=500):
     return sum(any(pixel(x, y) != background for x in range(2, width - 2)) for y in range(height - 2))
 
 
+
+def solid_png(width, height, rgb):
+    """A valid PNG of one color, without an imaging library."""
+    import struct, zlib
+    chunk = lambda kind, data: (struct.pack('>I', len(data)) + kind + data
+                                + struct.pack('>I', zlib.crc32(kind + data)))
+    rows = (b'\0' + bytes(rgb) * width) * height
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+
+
+def web_process_ids(ancestor):
+    """WebKit web processes descending from `ancestor`."""
+    parents = {}
+    for status in Path('/proc').glob('[0-9]*/status'):
+        try:
+            fields = dict(line.split(':\t', 1) for line in status.read_text().splitlines() if ':\t' in line)
+        except OSError:
+            continue
+        parents[int(status.parent.name)] = (int(fields['PPid']), fields['Name'].strip())
+    def descends(pid):
+        while pid > 1:
+            if pid == ancestor:
+                return True
+            pid = parents.get(pid, (0, ''))[0]
+        return False
+    return [pid for pid, (_, name) in parents.items() if name.startswith('WebKitWebProc') and descends(pid)]
+
 class RustApplicationTest(unittest.TestCase):
 
     def test_empty_attach_can_open_its_first_terminal(self):
@@ -783,18 +811,23 @@ class RustApplicationTest(unittest.TestCase):
             wait_for(lambda: pixel(edge + 100) != b'\xff\xff\xff', 'the terminal tab was not shown again')
             self.assertEqual(faint_edge(window_object), edge, 'switching back resized the file sidebar')
             self.assertEqual(column(), drawn)
-            # Clicking an image entry shows it in a new browser tab. With it the only entry, its row (the one below
-            # the header) spans y=19 for row heights of 10 to 19 pixels, and the header row ignores clicks.
+            # Clicking an image entry shows it in a new browser tab, drawn natively: it starts no WebKit web process
+            # beyond the page's. With it the only entry, its row (the one below the header) spans y=19 for row
+            # heights of 10 to 19 pixels, and the header row ignores clicks.
+            web_processes = len(web_process_ids(app.pid))
+            self.assertGreater(web_processes, 0, 'the page started no WebKit web process to compare against')
             four = inked_lines(window_object, edge)
             for name in ('alpha', 'beta', 'gamma', 'delta'):
                 (work / name).rmdir()
             image = work / 'shot.png'
-            image.write_bytes(bytes.fromhex('89504e470d0a1a0a'))
+            image.write_bytes(solid_png(400, 300, (0x20, 0x80, 0x20)))
             wait_for(lambda: empty < inked_lines(window_object, edge) < four, 'the image alone never listed')
             urls = lambda: [tab.get('url') for tab in json.loads(subprocess.check_output(
                 [str(runtime_binary('worminald')), 'api', 'list'], env=env))['tabs']]
             xdo('mousemove', '--window', wid, str(edge // 2), '19', 'click', '1')
             wait_for(lambda: image.as_uri() in urls(), 'clicking the image opened no browser tab')
+            wait_for(lambda: pixel(edge + (900 - edge) // 2) == b'\x20\x80\x20', f'the image was not drawn: {pixel(edge + (900 - edge) // 2)} {app.stderr.peek() if False else ""}')
+            self.assertEqual(len(web_process_ids(app.pid)), web_processes, 'the image tab started WebKit')
             # A terminal application runs in a new tab of this window, in the clicked file's directory, never in
             # another terminal window. The image's browser tab took the front, so return to the listing first. The
             # note sorts above the image, so the first row is the note once the listing grows.
