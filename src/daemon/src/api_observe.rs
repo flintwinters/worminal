@@ -8,7 +8,6 @@ use std::{
     collections::hash_map::DefaultHasher,
     hash::{Hash, Hasher},
     io,
-    os::unix::fs::MetadataExt,
 };
 use worminal_protocol::worp::{Reply, Request};
 
@@ -37,13 +36,13 @@ pub(crate) fn foreground(tab: &Tab) -> serde_json::Value {
             .nth(19)?
             .parse::<u64>()
             .ok()?;
+        // Only lock-free /proc fields: following exe stats the file and cmdline takes the target's mmap lock,
+        // either of which blocks the daemon while the program's mount (hard NFS during an outage) is stalled.
         let executable = std::fs::read_link(format!("{root}/exe")).ok()?;
-        let metadata = std::fs::metadata(format!("{root}/exe")).ok()?;
-        let argv = std::fs::read(format!("{root}/cmdline")).ok()?;
         Some(
             serde_json::json!({"process_group":group, "start_time":start,
             "executable":executable.to_string_lossy(),
-            "identity":fingerprint((group, start, metadata.dev(), metadata.ino(), argv))}),
+            "identity":fingerprint((group, start, &executable))}),
         )
     };
     observation().unwrap_or(serde_json::Value::Null)

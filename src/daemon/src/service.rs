@@ -68,6 +68,7 @@ enum Source {
     Handin(u64),
     Upgrade,
     Files,
+    FileSurveys,
     Master(u64),
 }
 
@@ -233,7 +234,7 @@ impl Service {
                 if recipe.url.is_empty() {
                     Tab::shell(
                         id,
-                        &Launch::restore(process::restore_directory(&recipe.directory)),
+                        &Launch::restore(recipe.directory),
                         true,
                         None,
                         self.reaper.clone(),
@@ -570,35 +571,28 @@ impl Service {
     }
 
     fn wait(&mut self, signals: &Signals) -> io::Result<(Vec<Source>, Vec<reactor::Ready>)> {
-        let mut interests = vec![
-            Interest {
-                fd: self.listener.as_raw_fd(),
-                read: true,
-                write: false,
-            },
-            Interest {
-                fd: signals.fd(),
-                read: true,
-                write: false,
-            },
+        let mut readable = vec![
+            (self.listener.as_raw_fd(), Source::Listener),
+            (signals.fd(), Source::Signals),
         ];
-        let mut sources = vec![Source::Listener, Source::Signals];
         if let Some(watch) = &self.upgrade_watch {
-            interests.push(Interest {
-                fd: watch.as_raw_fd(),
-                read: true,
-                write: false,
-            });
-            sources.push(Source::Upgrade);
+            readable.push((watch.as_raw_fd(), Source::Upgrade));
         }
         if let Some(files) = &self.files {
-            interests.push(Interest {
-                fd: files.fd(),
-                read: true,
-                write: false,
-            });
-            sources.push(Source::Files);
+            readable.push((files.fd(), Source::Files));
+            readable.push((files.wakeup_fd(), Source::FileSurveys));
         }
+        let (mut interests, mut sources): (Vec<_>, Vec<_>) = readable
+            .into_iter()
+            .map(|(fd, source)| {
+                let interest = Interest {
+                    fd,
+                    read: true,
+                    write: false,
+                };
+                (interest, source)
+            })
+            .unzip();
         if let Some((id, listener)) = &self.handin {
             interests.push(Interest {
                 fd: listener.as_raw_fd(),
@@ -766,6 +760,11 @@ impl Service {
                     Source::Files => {
                         if let Some(files) = &mut self.files {
                             files.ready = true;
+                        }
+                    }
+                    Source::FileSurveys => {
+                        if let Some(files) = &mut self.files {
+                            files.woken = true;
                         }
                     }
                     Source::Master(serial) => {

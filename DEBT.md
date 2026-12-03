@@ -37,3 +37,9 @@ excluded from or scoped within sync, rather than special-casing one key.
 The daemon lists and lstat's a shown tab's directory on its own event-loop thread (`src/daemon/src/files.rs`).
 A hung or slow filesystem (stale NFS, FUSE) stalls every tab and link the daemon serves until the call returns.
 Move listings to a bounded worker if this is ever observed; the entry cap bounds cost only on healthy filesystems.
+
+# File sidebar opens paths on the viewing machine
+
+Clicking a sidebar entry runs `xdg-open` locally on the listing daemon's absolute path. For a tab on a remote
+master that path names a file on the other host, so it opens nothing or the wrong local file. The frontend does
+not know which tab is remote at click time; fetch or refuse remote entries once it does.

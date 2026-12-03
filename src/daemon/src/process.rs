@@ -192,25 +192,6 @@ pub fn session_of(pid: libc::pid_t) -> io::Result<libc::pid_t> {
     checked(unsafe { libc::getsid(pid) })
 }
 
-pub(crate) fn restore_directory(directory: &[u8]) -> Vec<u8> {
-    let usable = |directory: &[u8]| {
-        let Ok(path) = std::ffi::CString::new(directory) else {
-            return false;
-        };
-        std::fs::metadata(std::ffi::OsStr::from_bytes(directory)).is_ok_and(|info| info.is_dir())
-            && unsafe { libc::access(path.as_ptr(), libc::X_OK) } == 0
-    };
-    if usable(directory) {
-        return directory.to_vec();
-    }
-    let home = std::env::var_os("HOME").unwrap_or_default().into_vec();
-    if usable(&home) {
-        home
-    } else {
-        b"/".to_vec()
-    }
-}
-
 struct User {
     name: OsString,
     home: OsString,
@@ -365,6 +346,9 @@ pub struct Pty {
     master: Option<File>,
     identity: Identity,
     reaper: ChildReaper,
+    /// The child starts at `/` and enters its launch directory itself; until it leaves `/`, its working
+    /// directory is not yet the tab's.
+    entering: bool,
 }
 
 impl Pty {
@@ -412,6 +396,7 @@ impl Pty {
                 master: Some(master),
                 identity: Identity::None,
                 reaper,
+                entering: false,
             });
         }
         let account = user()?;
@@ -455,10 +440,21 @@ impl Pty {
         }
         let (master, slave) = open_pty(launch.columns as u16, launch.rows as u16)?;
         let program = launch.arguments.first().cloned().unwrap_or(shell);
-        let mut command = Command::new(program);
+        // `Command::spawn` waits for the child's exec, so a chdir or exec on an unreachable hard mount (NFS
+        // during an outage) would hang the whole daemon in uninterruptible sleep. The child shell performs both
+        // after spawn returns; a failure exits only the child, which closes the tab. Restored tabs fall back
+        // to HOME, then `/`, rather than failing for a directory that no longer exists.
+        let enter = if restored {
+            r#"cd -- "$1" 2>/dev/null || cd || cd /; shift; exec "$@""#
+        } else {
+            r#"cd -- "$1" || exit 1; shift; exec "$@""#
+        };
+        let mut command = Command::new(PROCESS_SHELL);
         command
+            .args(["-c", enter, PROCESS_SHELL])
+            .arg(directory)
+            .arg(program)
             .args(launch.arguments.iter().skip(1))
-            .current_dir(directory)
             .env_clear()
             .envs(environment)
             .stdin(Stdio::from(slave.try_clone()?))
@@ -467,6 +463,7 @@ impl Pty {
         // This process is headless. Only async-signal-safe syscalls run between fork and exec.
         unsafe {
             command.pre_exec(|| {
+                checked(libc::chdir(c"/".as_ptr()))?;
                 checked(libc::setsid())?;
                 checked(libc::ioctl(libc::STDIN_FILENO, libc::TIOCSCTTY, 0))?;
                 let mut signals: libc::sigset_t = mem::zeroed();
@@ -491,7 +488,7 @@ impl Pty {
         }
         let child = match command.spawn() {
             Ok(child) => child,
-            // C exec/cwd failures exit only the new child. Command has already reaped a failed exec;
+            // An exec failure exits only the new child. Command has already reaped a failed exec;
             // closing its slave copies exposes EOF on this tab without killing unrelated sessions.
             Err(error)
                 if matches!(
@@ -503,6 +500,7 @@ impl Pty {
                     master: Some(master),
                     identity: Identity::None,
                     reaper,
+                    entering: false,
                 });
             }
             Err(error) => return Err(error),
@@ -511,6 +509,7 @@ impl Pty {
             master: Some(master),
             identity: Identity::Local(child),
             reaper,
+            entering: true,
         })
     }
 
@@ -519,6 +518,18 @@ impl Pty {
     }
     pub fn fd(&self) -> Option<RawFd> {
         self.master.as_ref().map(AsRawFd::as_raw_fd)
+    }
+
+    /// The live child's working directory (empty when unreadable), or `None` while it has not yet entered its
+    /// launch directory, which may be stalled on an unreachable mount.
+    pub fn directory(&mut self, pid: libc::pid_t) -> Option<Vec<u8>> {
+        let directory = std::fs::read_link(format!("/proc/{pid}/cwd"))
+            .map_or_else(|_| Vec::new(), |path| path.into_os_string().into_vec());
+        if self.entering && directory == b"/" {
+            return None;
+        }
+        self.entering = false;
+        Some(directory)
     }
 
     /// Unlike live_pid, a successful short-lived exec still has its original child identity.
@@ -610,6 +621,7 @@ impl PreparedPty {
             master: Some(self.master),
             identity: Identity::Transferred(self.process),
             reaper,
+            entering: false,
         }
     }
 }
@@ -718,6 +730,7 @@ mod tests {
             master: Some(master),
             identity: Identity::Local(child),
             reaper: ChildReaper::default(),
+            entering: false,
         };
         let live = pty.live_pid();
         pty.identity = Identity::None;

@@ -68,6 +68,7 @@ daemon log.
 - `worminal.file_sidebar` belongs to the daemon that owns each tab: it takes effect when that daemon restarts,
   and a master's own `worminal.yaml` decides for its tabs in every window. Config sync spreads the key like any
   other; per-device keys under sync are deferred (`DEBT.md`).
+- Clicking a sidebar entry opens its path with `xdg-open` on the machine showing the window; hovering underlines it.
 - `worminal.file_colors` styles sidebar names in Worminal words, resolved by the listing daemon so a remote tab
   shows its master's colors. The daemon never reads `LS_COLORS`; `worminald config import-ls-colors` translates
   the invoking shell's value once, replacing earlier `file_colors` and reporting codes it cannot carry.

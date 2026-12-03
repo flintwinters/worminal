@@ -58,7 +58,8 @@ agent is thinking, waiting on a tool, or waiting for its user.
 `--cwd /ABS/PATH`, `--title TITLE`, `--columns N` and `--rows N` override those defaults. The directory belongs to
 the target host; omitted cwd uses that daemon's HOME. Pass a program and literal arguments after `--`; no shell
 splitting or caller environment forwarding occurs. Use an explicit `/bin/sh -c SCRIPT` only when shell evaluation
-is intended. Terminal options and argv must be bounded UTF-8 without NULs. Failed exec/cwd creates no orphan tab.
+is intended. Terminal options and argv must be bounded UTF-8 without NULs. A failed exec/cwd closes the new tab;
+the daemon never waits on the directory or program, so `open` returns before either is entered.
 
 `open --browser URL` creates a browser tab record, with no shell or network load until a view displays it. Use an
 explicit URL such as `https://host/`, `about:blank`, or `file:///absolute/path` on the target host; relative file
@@ -130,7 +131,7 @@ only enters history still wakes a waiter. A quiet screen never proves command co
 
 `type` and `key` accept `--guard TOKEN` before their payload. Copy `state.input_guard` from a recent read;
 the daemon rejects input if its workspace/tab/foreground identity has changed. Identity includes the group
-leader's PID, start time, executable and argv. This check occurs before queueing, but programs can still
+leader's PID, start time and executable path. This check occurs before queueing, but programs can still
 change afterward; receipts never certify application consumption. A null guard means identity is unavailable.
 
 `type TAB --stdin` reads bounded UTF-8, allowing tabs and line endings. It reuses native paste filtering

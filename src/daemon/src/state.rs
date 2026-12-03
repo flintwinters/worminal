@@ -4,7 +4,7 @@ use crate::{
 };
 use std::{
     ffi::OsString,
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::{self, Write},
     os::unix::{ffi::OsStringExt, fs::OpenOptionsExt},
     path::PathBuf,
@@ -293,12 +293,15 @@ impl Tab {
             return;
         };
         let pid = terminal.pty.live_pid();
-        let directory = if pid > 0 {
-            fs::read_link(format!("/proc/{pid}/cwd")).ok()
+        // A shell still entering its launch directory keeps the directory it was launched for.
+        let bytes = if pid > 0 {
+            terminal
+                .pty
+                .directory(pid)
+                .unwrap_or_else(|| self.directory.clone())
         } else {
-            None
+            Vec::new()
         };
-        let bytes = directory.map_or_else(Vec::new, |path| path.into_os_string().into_vec());
         let ssh_user = terminal
             .pty
             .fd()

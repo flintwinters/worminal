@@ -3,12 +3,21 @@
 //! removed or renamed. Hidden tabs are neither listed nor watched; nothing polls. A tab's listing is decided
 //! by the daemon that owns it: master tabs carry the master's listings (`masters`), whatever this daemon's
 //! configuration says.
+//!
+//! The event loop never touches a listed directory. Watching or reading one on an unreachable hard mount (NFS
+//! during an outage) sleeps uninterruptibly until the server answers, so a survey thread per directory adds
+//! the watch and then lists it, and hands the result back through a channel and a wakeup socket.
 use crate::{inotify::Inotify, service::Service};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    io::{Read, Write},
+    os::{
+        fd::{AsRawFd, RawFd},
+        unix::{ffi::OsStrExt, fs::MetadataExt, net::UnixStream},
+    },
     path::Path,
+    sync::{mpsc, Arc},
 };
 use worminal_config::file_colors::FileColors;
 use worminal_protocol::{
@@ -28,33 +37,66 @@ const MASK: u32 = libc::IN_CREATE
     | libc::IN_DELETE_SELF
     | libc::IN_MOVE_SELF
     | libc::IN_ONLYDIR;
+/// Surveys running at once. Each one stuck on a stalled mount holds a thread until the mount answers; further
+/// directories wait for a slot rather than adding threads.
+const MAX_SURVEYS: usize = 8;
+const SURVEY_STACK: usize = 64 * 1024;
+
+/// A finished survey: the directory's watch (`None` when the kernel refused one) and its listing.
+struct Surveyed {
+    directory: Vec<u8>,
+    watch: Option<i32>,
+    list: FileList,
+}
 
 pub(crate) struct Files {
-    inotify: Inotify,
-    /// Each displayed directory's watch; `None` when the kernel refused one, retried only after the directory
-    /// stops being displayed.
+    inotify: Arc<Inotify>,
+    /// Each surveyed displayed directory's watch; `None` when the kernel refused one, retried only after the
+    /// directory stops being displayed.
     watches: BTreeMap<Vec<u8>, Option<i32>>,
-    /// Directories whose watch reported a change since they were last listed.
-    stale: BTreeSet<Vec<u8>>,
-    /// The directory each displayed tab was last listed for.
-    listed: BTreeMap<u32, Vec<u8>>,
+    /// The encoded `WIRE_FILES` body of each directory whose watch has reported no change since its survey.
+    listings: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// Directories being surveyed, each `true` once a change made its coming listing obsolete.
+    surveys: BTreeMap<Vec<u8>, bool>,
+    /// Changed watches not yet claimed by a finished survey (it added them before handing back its result).
+    unclaimed: BTreeSet<i32>,
+    results: mpsc::Receiver<Surveyed>,
+    sender: mpsc::Sender<Surveyed>,
+    wakeup: UnixStream,
+    waker: Arc<UnixStream>,
     /// Readiness was reported; only then is the descriptor read.
     pub ready: bool,
+    /// A survey woke the loop; only then is the wakeup socket read.
+    pub woken: bool,
 }
 
 impl Files {
     pub fn new() -> io::Result<Self> {
+        let (wakeup, waker) = UnixStream::pair()?;
+        wakeup.set_nonblocking(true)?;
+        waker.set_nonblocking(true)?;
+        let (sender, results) = mpsc::channel();
         Ok(Self {
-            inotify: Inotify::new()?,
+            inotify: Arc::new(Inotify::new()?),
             watches: BTreeMap::new(),
-            stale: BTreeSet::new(),
-            listed: BTreeMap::new(),
+            listings: BTreeMap::new(),
+            surveys: BTreeMap::new(),
+            unclaimed: BTreeSet::new(),
+            results,
+            sender,
+            wakeup,
+            waker: Arc::new(waker),
             ready: false,
+            woken: false,
         })
     }
 
-    pub fn fd(&self) -> std::os::fd::RawFd {
-        std::os::fd::AsRawFd::as_raw_fd(&self.inotify)
+    pub fn fd(&self) -> RawFd {
+        self.inotify.as_raw_fd()
+    }
+
+    pub fn wakeup_fd(&self) -> RawFd {
+        self.wakeup.as_raw_fd()
     }
 
     fn drain(&mut self) -> io::Result<()> {
@@ -67,25 +109,78 @@ impl Files {
             overflow |= event.mask & libc::IN_Q_OVERFLOW != 0;
             changed.insert((event.watch, event.mask & libc::IN_IGNORED != 0));
         })?;
-        for (directory, watch) in &mut self.watches {
-            let Some(id) = *watch else { continue };
-            if overflow || changed.contains(&(id, false)) {
-                self.stale.insert(directory.clone());
+        if overflow {
+            self.listings.clear();
+            self.surveys
+                .values_mut()
+                .for_each(|obsolete| *obsolete = true);
+        }
+        for (id, ignored) in changed {
+            let directories: Vec<_> = self
+                .watches
+                .iter()
+                .filter(|(_, watch)| **watch == Some(id))
+                .map(|(directory, _)| directory.clone())
+                .collect();
+            if directories.is_empty() && !self.surveys.is_empty() {
+                self.unclaimed.insert(id);
             }
-            if changed.contains(&(id, true)) {
-                // The kernel dropped the watch with its directory; a directory recreated at the path is new.
-                self.stale.insert(directory.clone());
-                *watch = None;
+            for directory in directories {
+                self.listings.remove(&directory);
+                if ignored {
+                    // The kernel dropped the watch with its directory; a directory recreated at the path is
+                    // new, so the next survey watches it again.
+                    self.watches.remove(&directory);
+                }
             }
         }
-        // Dropped watches are added again, once, by the next reconciliation.
-        self.watches.retain(|_, watch| watch.is_some());
         Ok(())
     }
 
-    /// Keep exactly the displayed directories watched. Paths naming one inode share a kernel watch, which is
-    /// removed only when no displayed path still uses it.
-    fn reconcile(&mut self, displayed: &BTreeSet<Vec<u8>>) {
+    /// Adopt finished surveys. A directory no longer displayed releases its new watch; a listing a change
+    /// already made obsolete is discarded, and the directory is surveyed again.
+    fn collect(&mut self, displayed: &BTreeSet<Vec<u8>>) {
+        if std::mem::take(&mut self.woken) {
+            let mut bytes = [0u8; 64];
+            while matches!((&self.wakeup).read(&mut bytes), Ok(count) if count > 0) {}
+        }
+        while let Ok(surveyed) = self.results.try_recv() {
+            let obsolete = self.surveys.remove(&surveyed.directory).unwrap_or(true)
+                || surveyed
+                    .watch
+                    .is_some_and(|id| self.unclaimed.contains(&id));
+            if !displayed.contains(&surveyed.directory) {
+                if let Some(watch) = surveyed.watch {
+                    self.release(watch);
+                }
+                continue;
+            }
+            self.watches
+                .insert(surveyed.directory.clone(), surveyed.watch);
+            if !obsolete {
+                let event = Event {
+                    tab: 0,
+                    kind: EventKind::Files(surveyed.list),
+                };
+                if let Ok(frame) = v2_events::encode(&event) {
+                    self.listings.insert(surveyed.directory, frame.body);
+                }
+            }
+        }
+        if self.surveys.is_empty() {
+            self.unclaimed.clear();
+        }
+    }
+
+    /// Remove a kernel watch unless another watched path names the same inode (and so shares it).
+    fn release(&self, watch: i32) {
+        if !self.watches.values().any(|other| *other == Some(watch)) {
+            self.inotify.remove(watch);
+        }
+    }
+
+    /// Keep exactly the displayed directories watched and survey each one without a current listing.
+    fn reconcile(&mut self, displayed: &BTreeSet<Vec<u8>>, colors: &FileColors) {
         let removed: Vec<_> = self
             .watches
             .keys()
@@ -94,19 +189,61 @@ impl Files {
             .collect();
         for directory in removed {
             if let Some(Some(watch)) = self.watches.remove(&directory) {
-                if !self.watches.values().any(|other| *other == Some(watch)) {
-                    self.inotify.remove(watch);
-                }
+                self.release(watch);
             }
-            self.stale.remove(&directory);
         }
+        self.listings
+            .retain(|directory, _| displayed.contains(directory));
         for directory in displayed {
-            if !self.watches.contains_key(directory) {
-                let path = Path::new(std::ffi::OsStr::from_bytes(directory));
-                self.watches
-                    .insert(directory.clone(), self.inotify.add(path, MASK).ok());
+            if self.surveys.len() == MAX_SURVEYS {
+                break;
+            }
+            if self.listings.contains_key(directory) || self.surveys.contains_key(directory) {
+                continue;
+            }
+            if let Err(error) = self.survey(directory.clone(), colors.clone()) {
+                crate::process::diagnostic(&format!("File sidebar survey unavailable: {error}"));
+                break;
             }
         }
+    }
+
+    fn survey(&mut self, directory: Vec<u8>, colors: FileColors) -> io::Result<()> {
+        let (inotify, sender, waker) = (
+            self.inotify.clone(),
+            self.sender.clone(),
+            self.waker.clone(),
+        );
+        let key = directory.clone();
+        std::thread::Builder::new()
+            .name("worminal-files".into())
+            .stack_size(SURVEY_STACK)
+            .spawn(move || {
+                // Watch before listing, so a change during the listing is reported rather than missed.
+                let path = Path::new(std::ffi::OsStr::from_bytes(&directory));
+                let watch = inotify.add(path, MASK).ok();
+                let list = list(&directory, &colors);
+                if sender
+                    .send(Surveyed {
+                        directory,
+                        watch,
+                        list,
+                    })
+                    .is_ok()
+                {
+                    let _ = (&*waker).write(&[1]);
+                }
+            })?;
+        self.surveys.insert(key, false);
+        Ok(())
+    }
+
+    /// Bring the watches and listings up to date with the displayed directories.
+    fn update(&mut self, displayed: &BTreeSet<Vec<u8>>, colors: &FileColors) -> io::Result<()> {
+        self.drain()?;
+        self.collect(displayed);
+        self.reconcile(displayed, colors);
+        Ok(())
     }
 }
 
@@ -173,7 +310,6 @@ impl Service {
     }
 
     fn refresh_files_with(&mut self, files: &mut Files) -> io::Result<()> {
-        files.drain()?;
         let displayed = |tab: &crate::state::Tab| {
             tab.shown && tab.terminal.is_some() && tab.remote.is_none() && !tab.directory.is_empty()
         };
@@ -183,12 +319,7 @@ impl Service {
             .filter(|tab| displayed(tab))
             .map(|tab| tab.directory.clone())
             .collect();
-        files.reconcile(&directories);
-        files
-            .listed
-            .retain(|id, _| self.tabs.iter().any(|tab| tab.id == *id && displayed(tab)));
-        // One read per directory, however many tabs display it.
-        let mut bodies = BTreeMap::new();
+        files.update(&directories, &worminal_config::get().file_colors)?;
         for index in 0..self.tabs.len() {
             let tab = &mut self.tabs[index];
             if !displayed(tab) {
@@ -198,34 +329,15 @@ impl Service {
                 }
                 continue;
             }
-            if files.listed.get(&tab.id) == Some(&tab.directory)
-                && !files.stale.contains(&tab.directory)
-            {
+            // A changed directory keeps showing its previous listing until its new survey finishes.
+            let Some(body) = files.listings.get(&tab.directory) else {
                 continue;
-            }
-            files.listed.insert(tab.id, tab.directory.clone());
-            let id = tab.id;
-            let body = match bodies.get(&tab.directory) {
-                Some(body) => Vec::clone(body),
-                None => {
-                    let event = Event {
-                        tab: id,
-                        kind: EventKind::Files(list(
-                            &tab.directory,
-                            &worminal_config::get().file_colors,
-                        )),
-                    };
-                    let body = v2_events::encode(&event)?.body;
-                    bodies.insert(tab.directory.clone(), body.clone());
-                    body
-                }
             };
-            if tab.files.as_ref() != Some(&body) {
-                tab.files = Some(body);
+            if tab.files.as_ref() != Some(body) {
+                tab.files = Some(body.clone());
                 self.send_files(index, None);
             }
         }
-        files.stale.clear();
         Ok(())
     }
 

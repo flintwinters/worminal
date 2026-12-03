@@ -12,6 +12,9 @@ use crate::{
 use gtk::{gdk, prelude::*};
 use std::{
     cell::{Cell, RefCell},
+    ffi::OsStr,
+    os::unix::ffi::OsStrExt,
+    path::PathBuf,
     rc::Rc,
 };
 use worminal_protocol::{
@@ -50,8 +53,22 @@ pub fn lines(list: &FileList) -> Vec<(FileStyle, String)> {
     lines
 }
 
-/// Pango attributes for a style's typeface and lines; colors are painted separately.
-fn attributes(style: FileStyle) -> pango::AttrList {
+/// What clicking each of `lines` opens: the entry's absolute path, nothing for a marker. The daemon lists an
+/// absolute directory, so the path never starts with `-` and cannot be read as an option by `xdg-open`.
+pub fn targets(list: &FileList) -> Vec<Option<PathBuf>> {
+    let directory = PathBuf::from(OsStr::from_bytes(&list.directory));
+    let mut targets: Vec<_> = list
+        .entries
+        .iter()
+        .map(|entry| Some(directory.join(OsStr::from_bytes(&entry.name))))
+        .collect();
+    targets.resize(lines(list).len(), None);
+    targets
+}
+
+/// Pango attributes for a style's typeface and lines, plus an underline under the pointer; colors are painted
+/// separately.
+fn attributes(style: FileStyle, hovered: bool) -> pango::AttrList {
     let list = pango::AttrList::new();
     let has = |bit: u32| style.attributes & bit != 0;
     if has(ATTR_BOLD) {
@@ -60,7 +77,7 @@ fn attributes(style: FileStyle) -> pango::AttrList {
     if has(ATTR_ITALIC) {
         list.insert(pango::AttrInt::new_style(pango::Style::Italic));
     }
-    if has(ATTR_UNDERLINE) {
+    if hovered || has(ATTR_UNDERLINE) {
         list.insert(pango::AttrInt::new_underline(pango::Underline::Single));
     }
     if has(ATTR_STRUCK) {
@@ -96,6 +113,10 @@ struct View {
     /// The listed directory and the header naming it.
     directory: RefCell<(Vec<u8>, String)>,
     lines: RefCell<Vec<(FileStyle, String)>>,
+    /// What each of `lines` opens when clicked.
+    targets: RefCell<Vec<Option<PathBuf>>>,
+    /// The line under the pointer, as an index into `lines`.
+    hover: Cell<Option<usize>>,
     top: Cell<usize>,
     /// Smooth-scroll distance not yet amounting to a line.
     wheel: Cell<f64>,
@@ -109,6 +130,30 @@ impl View {
     fn visible(&self, metrics: Metrics) -> usize {
         usize::try_from((self.widget.allocated_height() / metrics.height.max(1) - 1).max(0))
             .unwrap_or(0)
+    }
+    /// The index into `lines` of the openable entry at pixel row `y`, if any.
+    fn entry_at(&self, y: f64) -> Option<usize> {
+        let line = (y / f64::from(self.metrics().height.max(1))) as usize;
+        let index = self.top.get() + line.checked_sub(1)?;
+        self.targets.borrow().get(index)?.as_ref().map(|_| index)
+    }
+    fn hover(&self, y: Option<f64>) {
+        let hover = y.and_then(|y| self.entry_at(y));
+        if hover != self.hover.replace(hover) {
+            self.widget.queue_draw();
+        }
+    }
+    /// Open the entry at pixel row `y` in its default application, as a clicked link does.
+    fn open(&self, y: f64) {
+        let Some(index) = self.entry_at(y) else {
+            return;
+        };
+        let target = self.targets.borrow()[index].clone();
+        if let Some(path) = target {
+            if let Err(error) = crate::startup::open_url(&path.to_string_lossy()) {
+                eprintln!("worminal: file sidebar: open {}: {error}", path.display());
+            }
+        }
     }
     /// Draw `text` on `line` in the source already set, over `background` when the style has one.
     fn show(
@@ -163,7 +208,8 @@ impl View {
         let top = scrolled(self.top.get(), 0, lines.len(), self.visible(metrics));
         self.top.set(top);
         let bold_bright = worminal_config::get().bold_bright;
-        for (line, (style, text)) in lines.iter().skip(top).enumerate() {
+        for (index, (style, text)) in lines.iter().enumerate().skip(top) {
+            let line = index - top;
             let line = i32::try_from(line).unwrap_or(i32::MAX - 1) + 1;
             if line * metrics.height >= height {
                 break;
@@ -186,7 +232,9 @@ impl View {
                 ink = backdrop.unwrap_or(background);
             }
             paint::source(cr, &ink);
-            self.layout.set_attributes(Some(&attributes(*style)));
+            let hovered = self.hover.get() == Some(index);
+            self.layout
+                .set_attributes(Some(&attributes(*style, hovered)));
             self.show(cr, text, line, metrics, backdrop.as_ref())?;
         }
         self.layout.set_attributes(None);
@@ -244,6 +292,8 @@ impl FileSidebar {
             *view.directory.borrow_mut() = (list.directory.clone(), header(list));
         }
         *view.lines.borrow_mut() = lines(list);
+        *view.targets.borrow_mut() = targets(list);
+        view.hover.set(None);
         *view.palette.borrow_mut() = palette.clone();
         view.widget.show();
         view.widget.queue_draw();
@@ -252,7 +302,13 @@ impl FileSidebar {
 
 fn build(pane: &gtk::Box, fonts: &Rc<RefCell<Fonts>>, palette: &Rc<RefCell<Palette>>) -> Rc<View> {
     let widget = gtk::DrawingArea::new();
-    widget.add_events(gdk::EventMask::SCROLL_MASK | gdk::EventMask::SMOOTH_SCROLL_MASK);
+    widget.add_events(
+        gdk::EventMask::SCROLL_MASK
+            | gdk::EventMask::SMOOTH_SCROLL_MASK
+            | gdk::EventMask::BUTTON_PRESS_MASK
+            | gdk::EventMask::POINTER_MOTION_MASK
+            | gdk::EventMask::LEAVE_NOTIFY_MASK,
+    );
     let layout = widget.create_pango_layout(None);
     let view = Rc::new(View {
         widget,
@@ -261,6 +317,8 @@ fn build(pane: &gtk::Box, fonts: &Rc<RefCell<Fonts>>, palette: &Rc<RefCell<Palet
         layout,
         directory: RefCell::default(),
         lines: RefCell::new(Vec::new()),
+        targets: RefCell::new(Vec::new()),
+        hover: Cell::new(None),
         top: Cell::new(0),
         wheel: Cell::new(0.0),
     });
@@ -279,6 +337,29 @@ fn build(pane: &gtk::Box, fonts: &Rc<RefCell<Fonts>>, palette: &Rc<RefCell<Palet
         glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
             move |_, event| {
             view.scroll(event);
+            glib::Propagation::Stop
+        }),
+    );
+    view.widget.connect_motion_notify_event(
+        glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
+            move |_, event| {
+            view.hover(Some(event.position().1));
+            glib::Propagation::Proceed
+        }),
+    );
+    view.widget.connect_leave_notify_event(
+        glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
+            move |_, _| {
+            view.hover(None);
+            glib::Propagation::Proceed
+        }),
+    );
+    view.widget.connect_button_press_event(
+        glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
+            move |_, event| {
+            if event.button() == 1 {
+                view.open(event.position().1);
+            }
             glib::Propagation::Stop
         }),
     );
@@ -336,6 +417,19 @@ mod tests {
                 .unwrap()
                 .1,
             "(unreadable)"
+        );
+    }
+
+    #[test]
+    fn clicking_an_entry_opens_its_absolute_path_and_a_marker_opens_nothing() {
+        let list = listing(b"/home/user", FILES_TRUNCATED);
+        assert_eq!(
+            targets(&list),
+            [
+                Some(PathBuf::from("/home/user/src")),
+                Some(PathBuf::from("/home/user/README")),
+                None
+            ]
         );
     }
 

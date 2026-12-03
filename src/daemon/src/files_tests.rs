@@ -86,6 +86,23 @@ fn unreadable_and_oversized_directories_are_flagged() {
     fs::remove_dir_all(&directory).unwrap();
 }
 
+/// Run update turns until every survey has handed back its result.
+fn settle(files: &mut Files, displayed: &BTreeSet<Vec<u8>>) {
+    let colors = FileColors::default();
+    files.update(displayed, &colors).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !files.surveys.is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "survey never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        files.ready = true;
+        files.woken = true;
+        files.update(displayed, &colors).unwrap();
+    }
+}
+
 #[test]
 fn watches_report_entries_added_to_displayed_directories_only() {
     let directory = scratch("watch");
@@ -94,18 +111,31 @@ fn watches_report_entries_added_to_displayed_directories_only() {
     fs::create_dir(&shown).unwrap();
     fs::create_dir(&hidden).unwrap();
     let key = shown.as_os_str().as_bytes().to_vec();
+    let displayed = BTreeSet::from([key.clone()]);
     let mut files = Files::new().unwrap();
-    files.reconcile(&BTreeSet::from([key.clone()]));
+    settle(&mut files, &displayed);
     assert!(matches!(files.watches.get(&key), Some(Some(_))));
+    assert!(files.listings.contains_key(&key));
     fs::write(hidden.join("ignored"), b"").unwrap();
     files.ready = true;
     files.drain().unwrap();
-    assert!(files.stale.is_empty(), "unwatched directories cost nothing");
+    assert!(
+        files.listings.contains_key(&key),
+        "unwatched directories cost nothing"
+    );
     fs::write(shown.join("new"), b"").unwrap();
     files.ready = true;
     files.drain().unwrap();
-    assert!(files.stale.contains(&key));
-    files.reconcile(&BTreeSet::new());
-    assert!(files.watches.is_empty() && files.stale.is_empty());
+    assert!(
+        !files.listings.contains_key(&key),
+        "a change invalidates the listing"
+    );
+    settle(&mut files, &displayed);
+    assert!(
+        files.listings.contains_key(&key),
+        "a change is surveyed again"
+    );
+    settle(&mut files, &BTreeSet::new());
+    assert!(files.watches.is_empty() && files.listings.is_empty());
     fs::remove_dir_all(&directory).unwrap();
 }

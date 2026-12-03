@@ -47,10 +47,10 @@ impl Inotify {
 
     /// Visit pending events. Filesystem activity cannot starve existing clients: reads are bounded, and
     /// unread events retain readiness for the next turn.
-    pub fn drain(&mut self, mut visit: impl FnMut(Event<'_>)) -> io::Result<()> {
+    pub fn drain(&self, mut visit: impl FnMut(Event<'_>)) -> io::Result<()> {
         let mut bytes = [0u8; 8192];
         for _ in 0..64 {
-            let count = match self.0.read(&mut bytes) {
+            let count = match (&self.0).read(&mut bytes) {
                 Ok(0) => break,
                 Ok(count) => count,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
