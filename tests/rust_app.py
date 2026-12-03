@@ -727,7 +727,15 @@ class RustApplicationTest(unittest.TestCase):
             config.parent.mkdir(parents=True)
             # The daemon reads the setting; the window shows whatever listings its daemon sends.
             config.write_text('worminal: {file_sidebar: true}\n')
-            env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'))
+            # Text files default to a terminal application, as an editor such as micro is.
+            (root / 'config/mimeapps.list').write_text('[Default Applications]\ntext/plain=pager.desktop\n')
+            pager = root / 'pager'
+            pager.write_text('#!/bin/sh\n{ pwd; printf %s "$1"; } > opened\nexec sleep 60\n')
+            pager.chmod(0o755)
+            entry = root / 'data/applications/pager.desktop'
+            entry.parent.mkdir(parents=True)
+            entry.write_text(f'[Desktop Entry]\nType=Application\nName=Pager\nTerminal=true\nExec={pager} %f\n')
+            env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'), XDG_DATA_HOME=str(root / 'data'))
             env.pop('WAYLAND_DISPLAY', None)
             app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Rust file sidebar', '-o', '-',
                                     '-e', '/bin/sh', '-c', 'while :; do sleep 0.2; done'],
@@ -787,6 +795,20 @@ class RustApplicationTest(unittest.TestCase):
                 [str(runtime_binary('worminald')), 'api', 'list'], env=env))['tabs']]
             xdo('mousemove', '--window', wid, str(edge // 2), '19', 'click', '1')
             wait_for(lambda: image.as_uri() in urls(), 'clicking the image opened no browser tab')
+            # A terminal application runs in a new tab of this window, in the clicked file's directory, never in
+            # another terminal window. The image's browser tab took the front, so return to the listing first. The
+            # note sorts above the image, so the first row is the note once the listing grows.
+            xdo('key', '--clearmodifiers', 'alt+1')
+            lone = wait_for(lambda: inked_lines(window_object, edge), 'the listing did not return')
+            note = work / 'note.txt'
+            note.write_text('hello\n')
+            wait_for(lambda: inked_lines(window_object, edge) > lone, 'the note never listed')
+            before = len(urls())
+            xdo('mousemove', '--window', wid, str(edge // 2), '19', 'click', '1')
+            opened = work / 'opened'
+            wait_for(lambda: opened.exists() and opened.read_text() == f'{work}\n{note}',
+                     'clicking the note did not run its terminal application in its directory')
+            self.assertEqual(len(urls()), before + 1, 'the terminal application did not open a tab')
 
     def test_the_panel_lists_this_machine_first_and_selects_rows_across_the_remote_separator(self):
         from Xlib import X, display

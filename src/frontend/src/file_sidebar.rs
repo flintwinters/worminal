@@ -13,7 +13,7 @@ use crate::{
 use gtk::{gdk, gio, prelude::*};
 use std::{
     cell::{Cell, RefCell},
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     rc::Rc,
@@ -55,34 +55,68 @@ pub fn lines(list: &FileList) -> Vec<(FileStyle, String)> {
 }
 
 /// What clicking each of `lines` opens: the entry's absolute path, nothing for a marker. The daemon lists an
-/// absolute directory, so the path never starts with `-` and cannot be read as an option by `xdg-open`.
+/// absolute directory, so the path never starts with `-` and cannot be read as an option by `xdg-open`. Folders
+/// end in `/`, which is how a name-only type guess knows them.
 pub fn targets(list: &FileList) -> Vec<Option<PathBuf>> {
     let directory = PathBuf::from(OsStr::from_bytes(&list.directory));
     let mut targets: Vec<_> = list
         .entries
         .iter()
-        .map(|entry| Some(directory.join(OsStr::from_bytes(&entry.name))))
+        .map(|entry| {
+            let path = directory.join(OsStr::from_bytes(&entry.name));
+            Some(if entry.directory { path.join("") } else { path })
+        })
         .collect();
     targets.resize(lines(list).len(), None);
     targets
 }
 
-/// Whether a Worminal browser tab shows the file at `path`: images and HTML. The type is guessed from the
-/// name alone, because reading the file could block on a stalled mount.
-pub fn browser_shows(path: &Path) -> bool {
+/// The file's content type, guessed from the name alone because reading the file could block on a stalled mount.
+fn guess(path: &Path) -> glib::GString {
     use glib::translate::{from_glib_full, ToGlibPtr};
     // The binding passes empty data as a zero-length buffer, which GIO sniffs as an empty file; only NULL data
     // guesses from the name.
-    let guess: glib::GString = unsafe {
+    unsafe {
         from_glib_full(gio::ffi::g_content_type_guess(
             path.to_glib_none().0,
             std::ptr::null(),
             0,
             std::ptr::null_mut(),
         ))
-    };
-    let mime = gio::content_type_get_mime_type(&guess).unwrap_or_default();
+    }
+}
+
+/// Whether a Worminal browser tab shows the file at `path`: images and HTML.
+pub fn browser_shows(path: &Path) -> bool {
+    let mime = gio::content_type_get_mime_type(&guess(path)).unwrap_or_default();
     mime.starts_with("image/") || mime == "text/html"
+}
+
+/// The command of the file's default application when that application runs in a terminal (`Terminal=true`,
+/// such as an editor). Launching it through GIO or `xdg-open` would open another terminal window, so the
+/// caller runs it in a tab instead.
+pub fn terminal_command(path: &Path) -> Option<Vec<OsString>> {
+    let app = gio::AppInfo::default_for_type(&guess(path), false)?;
+    let desktop = app.downcast_ref::<gio::DesktopAppInfo>()?;
+    if !desktop.boolean("Terminal") {
+        return None;
+    }
+    expand_exec(&desktop.commandline()?.to_string_lossy(), path)
+}
+
+/// A desktop entry's `Exec` line for one file: file and URL field codes become the path, `%%` a percent sign,
+/// and the remaining codes (icon, name, location and deprecated ones) are dropped.
+pub fn expand_exec(exec: &str, path: &Path) -> Option<Vec<OsString>> {
+    let words = glib::shell_parse_argv(exec).ok()?;
+    let command: Vec<OsString> = words
+        .into_iter()
+        .filter_map(|word| match word.to_str() {
+            Some("%f" | "%F" | "%u" | "%U") => Some(path.as_os_str().to_owned()),
+            Some(code) if code.len() == 2 && code.starts_with('%') && code != "%%" => None,
+            _ => Some(OsString::from(word.to_string_lossy().replace("%%", "%"))),
+        })
+        .collect();
+    (!command.is_empty()).then_some(command)
 }
 
 /// Opens a clicked entry's path.
@@ -470,7 +504,7 @@ mod tests {
         assert_eq!(
             targets(&list),
             [
-                Some(PathBuf::from("/home/user/src")),
+                Some(PathBuf::from("/home/user/src/")),
                 Some(PathBuf::from("/home/user/README")),
                 None
             ]
@@ -497,6 +531,27 @@ mod tests {
         ] {
             assert!(!browser_shows(Path::new(other)), "{other}");
         }
+    }
+
+    #[test]
+    fn terminal_applications_get_the_clicked_path_for_their_field_codes() {
+        let path = Path::new("/a/b c.txt");
+        let expand = |exec| {
+            expand_exec(exec, path)
+                .unwrap()
+                .into_iter()
+                .map(|word| word.into_string().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(expand("micro %F"), ["micro", "/a/b c.txt"]);
+        assert_eq!(expand("vim -- %u"), ["vim", "--", "/a/b c.txt"]);
+        assert_eq!(expand("htop %i %c %k"), ["htop"]);
+        assert_eq!(
+            expand("'sh' -c 'echo 100%%' sh %f"),
+            ["sh", "-c", "echo 100%", "sh", "/a/b c.txt"]
+        );
+        assert!(expand_exec("", path).is_none());
+        assert!(expand_exec("'unterminated", path).is_none());
     }
 
     #[test]

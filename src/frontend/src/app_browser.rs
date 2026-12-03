@@ -84,12 +84,21 @@ impl App {
             },
         );
     }
-    /// Show a file in a new browser tab when the browser displays its type, else in its default application.
-    pub(super) fn open_file(self: &Rc<Self>, path: &std::path::Path) {
+    /// Open a path clicked in pane `pane`'s file sidebar: in a new browser tab when the browser displays its type,
+    /// else in its default application. Terminal applications run in a new tab beside that pane's tab, in the
+    /// file's directory, rather than in another terminal window.
+    pub(super) fn open_file(self: &Rc<Self>, pane: u32, path: &std::path::Path) {
         let opened = if crate::file_sidebar::browser_shows(path) {
             glib::filename_to_uri(path, None)
                 .map(|uri| self.open_browser(&uri))
                 .map_err(|error| error.to_string())
+        } else if let Some(command) = crate::file_sidebar::terminal_command(path) {
+            let near = self
+                .pane(pane)
+                .and_then(|pane| self.active_of(&pane))
+                .unwrap_or(self.active.get());
+            self.open_terminal(near, path.parent().map(Into::into), command);
+            Ok(())
         } else {
             crate::startup::open_url(&path.to_string_lossy()).map_err(|error| error.to_string())
         };
