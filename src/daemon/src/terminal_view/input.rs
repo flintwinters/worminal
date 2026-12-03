@@ -254,7 +254,7 @@ mod tests {
             actions.as_slice(),
             [
                 Action::Bytes(first),
-                Action::Tab(TabAction::Select(2)),
+                Action::Tab(TabAction::Select(tab_controls::Position::Index(2))),
                 Action::Tab(TabAction::Cycle { previous: false, tinted_only: false }),
                 Action::Bytes(last),
             ] if first == b"a" && last == b"b"

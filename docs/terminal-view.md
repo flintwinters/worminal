@@ -40,6 +40,6 @@ Click a visible star or use Ctrl+Shift+D to toggle a directory bookmark.
 Mouse reporting uses SGR mouse mode. In terminals that reserve Shift+drag for local selection, use that gesture
 to select text in the outer terminal.
 
-Alt+1..9 select a tab by position; Alt+digit arrives as ESC and the digit, so any other ESC pair still reaches
-the shell. Ctrl+Tab and Ctrl+Shift+Tab cycle when the client forwards them (most terminals do not). Use the
+Alt+1..8 select a tab by position and Alt+9 the last tab; Alt+digit arrives as ESC and the digit, so any
+other ESC pair still reaches the shell. Ctrl+Tab and Ctrl+Shift+Tab cycle when the client forwards them (most terminals do not). Use the
 tab bar or Ctrl+] then n/p when the client handles those keys itself.

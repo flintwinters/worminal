@@ -7,7 +7,7 @@ use gtk::{
 use std::rc::Rc;
 use worminal_protocol::worp::commands::CommandKind;
 use worminal_protocol::WIRE_FEATURE_SELECT_ALL;
-use worminal_workspace::tab_controls::{self, Action};
+use worminal_workspace::tab_controls::{self, Action, Position};
 
 impl App {
     #[expect(clippy::too_many_lines, reason = "one arm per keyboard shortcut")]
@@ -69,7 +69,7 @@ impl App {
                     self.send(self.active.get(), CommandKind::Close { receipt: false })
                 }
                 Action::Bookmark => self.toggle_bookmark(self.active.get()),
-                Action::Select(index) => self.select_index(index as u32),
+                Action::Select(position) => self.select_position(position),
                 Action::Cycle {
                     previous,
                     tinted_only,
@@ -179,16 +179,8 @@ impl App {
         } else if state == Mod::CONTROL_MASK && [key::equal, key::minus].contains(&value) {
             zoom += if value == key::equal { 1.0 } else { -1.0 };
         } else if state == Mod::CONTROL_MASK || state == Mod::MOD1_MASK {
-            if let Some(c @ '0'..='9') = value.to_unicode() {
-                let count = self.notebook().n_pages();
-                if count != 0 {
-                    let index = match c {
-                        '9' => count - 1,
-                        '0' => 9,
-                        _ => u32::from(c) - u32::from('1'),
-                    };
-                    self.select_index(index.min(count - 1));
-                }
+            if let Some(position) = value.to_unicode().and_then(Position::digit) {
+                self.select_position(position);
                 return true;
             }
             return false;
@@ -197,6 +189,12 @@ impl App {
         }
         self.set_zoom(zoom);
         true
+    }
+
+    fn select_position(self: &Rc<Self>, position: Position) {
+        if let Some(index) = position.resolve(self.notebook().n_pages() as usize) {
+            self.select_index(index as u32);
+        }
     }
 
     pub(super) fn set_zoom(self: &Rc<Self>, zoom: f64) {

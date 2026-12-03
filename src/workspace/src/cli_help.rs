@@ -7,7 +7,7 @@ pub fn window() -> String {
         Master commands use the exact SSH endpoint and target this display/workspace.\n\n\
         Ctrl+Shift+T: tab  Ctrl+Shift+N: window  Ctrl+Shift+W: close tab\n\
         Ctrl+Shift+C/V: clipboard  Ctrl+Shift+A: select all history\n\
-        Ctrl+Tab / Ctrl+Shift+Tab or Ctrl+scroll: cycle tabs  Alt+1..9: select tab\n\
+        Ctrl+Tab / Ctrl+Shift+Tab or Ctrl+scroll: cycle tabs  Alt+1..8: select tab  Alt+9: last tab\n\
         Ctrl+= / Ctrl+-: zoom in/out  Ctrl+Shift+Home: reset zoom\n\
         Drag a tab to a pane edge: split  Ctrl+Shift+X: gather panes\n\
         Ctrl+Alt/Ctrl+Shift+Arrows: focus pane  Alt+Shift+Arrows: move tab to pane\n\

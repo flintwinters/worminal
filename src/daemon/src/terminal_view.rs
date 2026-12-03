@@ -33,7 +33,7 @@ pub(crate) const HELP: &str = "worminald terminal
 Open the workspace in a VT-compatible terminal, or run ssh -t USER@HOST worminald terminal.
 The Linux host renders the tab bar and shell pane over the terminal. Browser tabs are skipped.
 Click to select, drag to reorder, middle-click to close, and scroll the tab bar to cycle.
-Ctrl+Tab and Ctrl+Shift+Tab cycle when the outer terminal forwards them; Alt+1..9 select a tab.
+Ctrl+Tab and Ctrl+Shift+Tab cycle when the outer terminal forwards them; Alt+1..8 select a tab, Alt+9 the last.
 Type Ctrl+] then n/p to switch tabs, t to open a shell, k/j to scroll, or q to detach.
 Type Ctrl+] twice to send it to the shell. Detaching keeps the workspace running.
 ";
@@ -313,7 +313,10 @@ impl View {
             TabAction::New => self.open(),
             TabAction::Close if self.active != 0 => self.close(self.active),
             TabAction::Bookmark if self.active != 0 => self.toggle_bookmark(self.active, output),
-            TabAction::Select(index) => match self.tabs.get(index).map(|tab| tab.id) {
+            TabAction::Select(position) => match position
+                .resolve(self.tabs.len())
+                .map(|index| self.tabs[index].id)
+            {
                 Some(id) => self.select_tab(id, output),
                 None => Ok(()),
             },

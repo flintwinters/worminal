@@ -6,12 +6,39 @@ pub enum Action {
     New,
     Close,
     Bookmark,
-    /// Select the tab at this zero-based position (Alt+1..9).
-    Select(usize),
+    /// Select a tab by digit (Alt+1..9).
+    Select(Position),
     Cycle {
         previous: bool,
         tinted_only: bool,
     },
+}
+
+/// The tab a digit key names: 1..8 by position, 9 the last tab and 0 the tenth. Positions past the end
+/// select the last tab, so the rule holds however many tabs are open.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Position {
+    Index(usize),
+    Last,
+}
+
+impl Position {
+    pub fn digit(digit: char) -> Option<Self> {
+        match digit {
+            '1'..='8' => Some(Self::Index(usize::from(digit as u8 - b'1'))),
+            '9' => Some(Self::Last),
+            '0' => Some(Self::Index(9)),
+            _ => None,
+        }
+    }
+
+    pub fn resolve(self, count: usize) -> Option<usize> {
+        let last = count.checked_sub(1)?;
+        Some(match self {
+            Self::Index(index) => index.min(last),
+            Self::Last => last,
+        })
+    }
 }
 
 pub fn shortcut(key: char, modifiers: u32) -> Option<Action> {
@@ -25,9 +52,7 @@ pub fn shortcut(key: char, modifiers: u32) -> Option<Action> {
             previous: shift,
             tinted_only: modifiers & MOD_ALT != 0,
         }),
-        (digit @ '1'..='9', MOD_ALT) if !shift => {
-            Some(Action::Select(usize::from(digit as u8 - b'1')))
-        }
+        (digit @ '1'..='9', MOD_ALT) if !shift => Position::digit(digit).map(Action::Select),
         _ => None,
     }
 }
@@ -83,10 +108,27 @@ mod tests {
 
     #[test]
     fn alt_digits_select_tabs_by_position() {
-        assert!(matches!(shortcut('1', MOD_ALT), Some(Action::Select(0))));
-        assert!(matches!(shortcut('9', MOD_ALT), Some(Action::Select(8))));
+        assert!(matches!(
+            shortcut('1', MOD_ALT),
+            Some(Action::Select(Position::Index(0)))
+        ));
+        assert!(matches!(
+            shortcut('9', MOD_ALT),
+            Some(Action::Select(Position::Last))
+        ));
         assert!(shortcut('0', MOD_ALT).is_none());
         assert!(shortcut('1', MOD_CONTROL).is_none());
         assert!(shortcut('1', MOD_ALT | MOD_SHIFT).is_none());
+    }
+
+    /// Regression: 9a1a285 mapped Alt+9 to the ninth tab, shadowing the long-standing "9 is the last tab".
+    #[test]
+    fn nine_selects_the_last_tab_and_positions_clamp() {
+        let last = Position::digit('9').unwrap();
+        assert_eq!(last.resolve(3), Some(2));
+        assert_eq!(last.resolve(12), Some(11));
+        assert_eq!(Position::digit('5').unwrap().resolve(3), Some(2));
+        assert_eq!(Position::digit('0').unwrap().resolve(12), Some(9));
+        assert_eq!(Position::digit('1').unwrap().resolve(0), None);
     }
 }
