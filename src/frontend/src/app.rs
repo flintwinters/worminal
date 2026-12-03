@@ -260,6 +260,7 @@ struct Page {
     browser: bool,
     url: String,
     view: Rc<RefCell<Option<crate::browser::Browser>>>,
+    files: crate::file_sidebar::FileSidebar,
 }
 struct Record {
     id: u32,
@@ -617,39 +618,8 @@ impl App {
                     terminal.release();
                 }
             }
-            EventKind::Notification(bytes) => {
-                let outcome = self.notifications.borrow_mut().receive(event.tab, bytes);
-                match outcome {
-                    Some(notifications::Outcome::Show(message)) => {
-                        self.alert(event.tab, ATTENTION_DONE);
-                        let weak = Rc::downgrade(self);
-                        let tab = event.tab;
-                        self.notification_desktop.show(message, move |token| {
-                            if let Some(app) = weak.upgrade() {
-                                if app.closing.get()
-                                    || app.replacing.get()
-                                    || !app.pages.borrow().iter().any(|page| page.id == tab)
-                                {
-                                    return;
-                                }
-                                app.select_id(tab);
-                                if let Some(token) = token {
-                                    app.window.set_startup_id(&token);
-                                }
-                                crate::graphics_ffi::show_window(&app.window);
-                            }
-                        });
-                    }
-                    Some(notifications::Outcome::Reply(bytes)) => self.send(
-                        event.tab,
-                        CommandKind::Input {
-                            bytes,
-                            control: worminal_protocol::worp::commands::Control::Preserve,
-                        },
-                    ),
-                    None => {}
-                }
-            }
+            EventKind::Notification(bytes) => self.notify(event.tab, bytes),
+            EventKind::Files(list) => self.show_files(event.tab, list),
             EventKind::Bell => {
                 self.window.error_bell();
                 let severity = self.strip_of(event.tab).ring(event.tab);
@@ -713,8 +683,9 @@ impl App {
             )?)
         };
         let widget: gtk::Widget = if let Some(terminal) = &terminal {
-            // A split moves the terminal out of its page and back, so the page owns a wrapper.
-            let wrapper = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            // A split moves the terminal out of its page and back, so the page owns a wrapper; it also holds the
+            // file sidebar beside the terminal once one is listed.
+            let wrapper = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             wrapper.pack_start(terminal.widget(), true, true, 0);
             wrapper.upcast()
         } else {
@@ -738,6 +709,7 @@ impl App {
             browser,
             url: url.to_owned(),
             view: Rc::new(RefCell::new(None)),
+            files: Default::default(),
         };
         self.pages.borrow_mut().push(page.clone());
         notebook.append_page(&page.widget, Some(&page.label));

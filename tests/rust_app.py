@@ -39,16 +39,31 @@ from test_layout_restore import LayoutRestoreTest
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def panel_shown(window):
-    """Whether a 900px-wide window shows the side panel. Its right edge is one faint column between equal
-    backgrounds, colored by the palette; rows through empty terminal and panel space carry no other such column."""
+def faint_edge(window):
+    """The x of a column at the left of a 900px-wide window: the side panel or file sidebar. Its right edge is
+    one faint column between equal backgrounds, colored by the palette; rows through empty terminal and column
+    space carry no other such column."""
     from Xlib import X, error
     try:
         row = image_bytes(window.get_image(0, 250, 900, 1, X.ZPixmap, 0xffffffff))
     except error.BadMatch:
-        return False
+        return None
     color = lambda x: row[x * 4:x * 4 + 3]
-    return any(color(x - 1) == color(x + 1) != color(x) for x in range(60, 600))
+    return next((x for x in range(60, 600) if color(x - 1) == color(x + 1) != color(x)), None)
+
+
+def panel_shown(window):
+    return faint_edge(window) is not None
+
+
+def inked_lines(window, width, height=500):
+    """Pixel rows left of `width` holding anything but the background. The window's one-pixel frame is left out,
+    and the background is sampled just inside its bottom corner."""
+    from Xlib import X
+    image = image_bytes(window.get_image(0, 0, width, height, X.ZPixmap, 0xffffffff))
+    pixel = lambda x, y: image[(y * width + x) * 4:(y * width + x) * 4 + 3]
+    background = pixel(width - 3, height - 3)
+    return sum(any(pixel(x, y) != background for x in range(2, width - 2)) for y in range(height - 2))
 
 
 class RustApplicationTest(unittest.TestCase):
@@ -699,6 +714,48 @@ class RustApplicationTest(unittest.TestCase):
             xdo('key', '--clearmodifiers', 'Delete')
             wait_for(lambda: str(other) not in saved.read_text(), 'Delete did not remove the bookmark')
             self.assertEqual(len(tabs()), 2)
+
+    def test_the_file_sidebar_lists_the_tab_directory_and_follows_its_changes(self):
+        from Xlib import display
+        with isolated_display() as env, ExitStack() as cleanup:
+            root = CHECKS / f'file-sidebar-{os.getpid()}'
+            shutil.rmtree(root, ignore_errors=True)
+            work = root / 'work'
+            work.mkdir(parents=True)
+            self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+            config = root / 'config/worminal/worminal.yaml'
+            config.parent.mkdir(parents=True)
+            # The daemon reads the setting; the window shows whatever listings its daemon sends.
+            config.write_text('worminal: {file_sidebar: true}\n')
+            env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'))
+            env.pop('WAYLAND_DISPLAY', None)
+            app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Rust file sidebar', '-o', '-',
+                                    '-e', '/bin/sh', '-c', 'while :; do sleep 0.2; done'],
+                                   env=env, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.addCleanup(lambda: self.stop(app))
+            wid = window(env, app)
+            xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
+            server = display.Display(env['DISPLAY'])
+            cleanup.callback(server.close)
+            window_object = server.create_resource_object('window', int(wid))
+            # XGetImage requires the sampled rectangle to fit on the display.
+            xdo('windowmove', wid, '0', '0')
+            size_window(env, wid, 900, 500)
+
+            def wait_for(condition, message):
+                deadline = time.monotonic() + 8
+                while not (result := condition()):
+                    self.assertIsNone(app.poll())
+                    self.assertLess(time.monotonic(), deadline, message)
+                    time.sleep(.05)
+                return result
+            edge = wait_for(lambda: faint_edge(window_object), 'the file sidebar never appeared')
+            time.sleep(1)
+            empty = inked_lines(window_object, edge)
+            # New entries reach the column through the directory watch; the shell itself never moves.
+            for name in ('alpha', 'beta', 'gamma', 'delta'):
+                (work / name).mkdir()
+            wait_for(lambda: inked_lines(window_object, edge) > empty, 'new entries never reached the sidebar')
 
     def test_the_panel_lists_this_machine_first_and_selects_rows_across_the_remote_separator(self):
         from Xlib import X, display

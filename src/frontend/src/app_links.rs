@@ -94,7 +94,8 @@ impl App {
                     | WIRE_FEATURE_NOTIFICATIONS
                     | WIRE_FEATURE_ATTENTION
                     | WIRE_FEATURE_ROW_LINKS
-                    | WIRE_FEATURE_HOSTS,
+                    | WIRE_FEATURE_HOSTS
+                    | WIRE_FEATURE_FILES,
             ),
         );
         if launch && self.config.browser_url.is_some() {

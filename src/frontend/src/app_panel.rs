@@ -1,8 +1,10 @@
-//! The side panel's window glue: opening and closing it, the lists it shows and what its actions do.
+//! The side panel's window glue: opening and closing it, the lists it shows and what its actions do; and each
+//! terminal page's file sidebar, which shows the listings its daemon sends.
 use super::{bookmarks::store, App};
 use crate::panel::{BookmarksTab, Callbacks, PanelAction, PanelTab};
 use gtk::prelude::*;
 use std::rc::Rc;
+use worminal_protocol::worp::events::FileList;
 
 impl App {
     /// Ctrl+Shift+B (or P): open the panel; if it is open but the keyboard is elsewhere, move the keyboard to it;
@@ -88,6 +90,22 @@ impl App {
                 self.close_panel();
                 self.open_browser(&url);
             }
+        }
+    }
+    /// A tab's directory listing from the daemon that owns it, shown in its page's file sidebar.
+    pub(super) fn show_files(&self, tab: u32, list: &FileList) {
+        // Clone the page out of the list: building the column runs GTK code that may reenter the window.
+        let page = self
+            .pages
+            .borrow()
+            .iter()
+            .find(|page| page.id == tab)
+            .cloned();
+        let Some(page) = page.filter(|page| page.terminal.is_some()) else {
+            return;
+        };
+        if let Some(wrapper) = page.widget.downcast_ref::<gtk::Box>() {
+            page.files.update(wrapper, &self.fonts, &page.palette, list);
         }
     }
 }

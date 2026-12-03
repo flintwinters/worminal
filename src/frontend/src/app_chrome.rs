@@ -1,9 +1,9 @@
 //! Application chrome shares terminal metrics, while labels keep filesystem bytes out of display text handling.
-use super::App;
+use super::{notifications, App};
 use crate::tabs::{Slot, Tab};
 use gtk::{gio, prelude::*};
 use std::rc::Rc;
-use worminal_protocol::worp::commands::CommandKind;
+use worminal_protocol::{worp::commands::CommandKind, ATTENTION_DONE};
 use worminal_workspace::{browser_target::split_ssh_proxy, WORKSPACE_BROWSER_HOME};
 
 fn browser_label(url: &str, title: &str) -> String {
@@ -19,6 +19,39 @@ fn browser_label(url: &str, title: &str) -> String {
     title.to_string()
 }
 impl App {
+    /// A tab's notification: shown on the desktop, or answered for the program when it asked for a reply.
+    pub(super) fn notify(self: &Rc<Self>, tab: u32, bytes: &[u8]) {
+        let outcome = self.notifications.borrow_mut().receive(tab, bytes);
+        match outcome {
+            Some(notifications::Outcome::Show(message)) => {
+                self.alert(tab, ATTENTION_DONE);
+                let weak = Rc::downgrade(self);
+                self.notification_desktop.show(message, move |token| {
+                    if let Some(app) = weak.upgrade() {
+                        if app.closing.get()
+                            || app.replacing.get()
+                            || !app.pages.borrow().iter().any(|page| page.id == tab)
+                        {
+                            return;
+                        }
+                        app.select_id(tab);
+                        if let Some(token) = token {
+                            app.window.set_startup_id(&token);
+                        }
+                        crate::graphics_ffi::show_window(&app.window);
+                    }
+                });
+            }
+            Some(notifications::Outcome::Reply(bytes)) => self.send(
+                tab,
+                CommandKind::Input {
+                    bytes,
+                    control: worminal_protocol::worp::commands::Control::Preserve,
+                },
+            ),
+            None => {}
+        }
+    }
     /// Size a new window so its terminal shows the configured columns and rows, once they are measurable.
     pub(super) fn fit_geometry(&self, terminal: &crate::terminal::Terminal) {
         // The fit adds the chrome around the terminal (window size less the terminal's allocation), so an

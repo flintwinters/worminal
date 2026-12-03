@@ -3,6 +3,7 @@ pub mod app;
 mod askpass;
 mod boundary;
 mod browser;
+mod file_sidebar;
 pub mod fonts;
 mod graphics_ffi;
 pub mod input;
