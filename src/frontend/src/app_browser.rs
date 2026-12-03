@@ -84,6 +84,19 @@ impl App {
             },
         );
     }
+    /// Show a file in a new browser tab when the browser displays its type, else in its default application.
+    pub(super) fn open_file(self: &Rc<Self>, path: &std::path::Path) {
+        let opened = if crate::file_sidebar::browser_shows(path) {
+            glib::filename_to_uri(path, None)
+                .map(|uri| self.open_browser(&uri))
+                .map_err(|error| error.to_string())
+        } else {
+            crate::startup::open_url(&path.to_string_lossy()).map_err(|error| error.to_string())
+        };
+        if let Err(error) = opened {
+            eprintln!("worminal: open {}: {error}", path.display());
+        }
+    }
     /// Move the tab's view into this window, or create it, and focus it.
     pub(super) fn claim_browser(self: &Rc<Self>, id: u32) {
         let Some(view) = self.host_browser(id) else {

@@ -775,6 +775,18 @@ class RustApplicationTest(unittest.TestCase):
             wait_for(lambda: pixel(edge + 100) != b'\xff\xff\xff', 'the terminal tab was not shown again')
             self.assertEqual(faint_edge(window_object), edge, 'switching back resized the file sidebar')
             self.assertEqual(column(), drawn)
+            # Clicking an image entry shows it in a new browser tab. With it the only entry, its row (the one below
+            # the header) spans y=19 for row heights of 10 to 19 pixels, and the header row ignores clicks.
+            four = inked_lines(window_object, edge)
+            for name in ('alpha', 'beta', 'gamma', 'delta'):
+                (work / name).rmdir()
+            image = work / 'shot.png'
+            image.write_bytes(bytes.fromhex('89504e470d0a1a0a'))
+            wait_for(lambda: empty < inked_lines(window_object, edge) < four, 'the image alone never listed')
+            urls = lambda: [tab.get('url') for tab in json.loads(subprocess.check_output(
+                [str(runtime_binary('worminald')), 'api', 'list'], env=env))['tabs']]
+            xdo('mousemove', '--window', wid, str(edge // 2), '19', 'click', '1')
+            wait_for(lambda: image.as_uri() in urls(), 'clicking the image opened no browser tab')
 
     def test_the_panel_lists_this_machine_first_and_selects_rows_across_the_remote_separator(self):
         from Xlib import X, display

@@ -10,12 +10,12 @@ use crate::{
     paint::{self, Metrics, Palette},
     tabs::mix,
 };
-use gtk::{gdk, prelude::*};
+use gtk::{gdk, gio, prelude::*};
 use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
     os::unix::ffi::OsStrExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 use worminal_protocol::{
@@ -67,6 +67,27 @@ pub fn targets(list: &FileList) -> Vec<Option<PathBuf>> {
     targets
 }
 
+/// Whether a Worminal browser tab shows the file at `path`: images and HTML. The type is guessed from the
+/// name alone, because reading the file could block on a stalled mount.
+pub fn browser_shows(path: &Path) -> bool {
+    use glib::translate::{from_glib_full, ToGlibPtr};
+    // The binding passes empty data as a zero-length buffer, which GIO sniffs as an empty file; only NULL data
+    // guesses from the name.
+    let guess: glib::GString = unsafe {
+        from_glib_full(gio::ffi::g_content_type_guess(
+            path.to_glib_none().0,
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+        ))
+    };
+    let mime = gio::content_type_get_mime_type(&guess).unwrap_or_default();
+    mime.starts_with("image/") || mime == "text/html"
+}
+
+/// Opens a clicked entry's path.
+pub type Opener = Rc<dyn Fn(&Path)>;
+
 /// Pango attributes for a style's typeface and lines, plus an underline under the pointer; colors are painted
 /// separately.
 fn attributes(style: FileStyle, hovered: bool) -> pango::AttrList {
@@ -116,6 +137,7 @@ struct View {
     lines: RefCell<Vec<(FileStyle, String)>>,
     /// What each of `lines` opens when clicked.
     targets: RefCell<Vec<Option<PathBuf>>>,
+    opener: Opener,
     /// The line under the pointer, as an index into `lines`.
     hover: Cell<Option<usize>>,
     top: Cell<usize>,
@@ -144,16 +166,14 @@ impl View {
             self.widget.queue_draw();
         }
     }
-    /// Open the entry at pixel row `y` in its default application, as a clicked link does.
+    /// Open the entry at pixel row `y`.
     fn open(&self, y: f64) {
         let Some(index) = self.entry_at(y) else {
             return;
         };
         let target = self.targets.borrow()[index].clone();
         if let Some(path) = target {
-            if let Err(error) = crate::startup::open_url(&path.to_string_lossy()) {
-                eprintln!("worminal: file sidebar: open {}: {error}", path.display());
-            }
+            (self.opener)(&path);
         }
     }
     /// Draw `text` on `line` in the source already set, over `background` when the style has one.
@@ -264,10 +284,12 @@ impl View {
 }
 
 /// A pane's sidebar.
-#[derive(Default)]
-pub struct FileSidebar(RefCell<Option<Rc<View>>>);
+pub struct FileSidebar(RefCell<Option<Rc<View>>>, Opener);
 
 impl FileSidebar {
+    pub fn new(opener: Opener) -> Self {
+        Self(RefCell::default(), opener)
+    }
     /// Build the empty column at the start of `pane` before any listing arrives.
     pub fn reserve(
         &self,
@@ -277,7 +299,7 @@ impl FileSidebar {
     ) {
         self.0
             .borrow_mut()
-            .get_or_insert_with(|| build(pane, fonts, palette))
+            .get_or_insert_with(|| build(pane, fonts, palette, &self.1))
             .widget
             .show();
     }
@@ -292,7 +314,7 @@ impl FileSidebar {
     ) {
         let view = match (&mut *self.0.borrow_mut(), list) {
             (Some(view), _) => view.clone(),
-            (none, Some(_)) => none.insert(build(pane, fonts, palette)).clone(),
+            (none, Some(_)) => none.insert(build(pane, fonts, palette, &self.1)).clone(),
             (None, None) => return,
         };
         let (directory, lines, targets) = list.map_or_else(Default::default, |list| {
@@ -316,7 +338,12 @@ impl FileSidebar {
     }
 }
 
-fn build(pane: &gtk::Box, fonts: &Rc<RefCell<Fonts>>, palette: &Rc<RefCell<Palette>>) -> Rc<View> {
+fn build(
+    pane: &gtk::Box,
+    fonts: &Rc<RefCell<Fonts>>,
+    palette: &Rc<RefCell<Palette>>,
+    opener: &Opener,
+) -> Rc<View> {
     let widget = gtk::DrawingArea::new();
     widget.add_events(
         gdk::EventMask::SCROLL_MASK
@@ -334,6 +361,7 @@ fn build(pane: &gtk::Box, fonts: &Rc<RefCell<Fonts>>, palette: &Rc<RefCell<Palet
         directory: RefCell::default(),
         lines: RefCell::new(Vec::new()),
         targets: RefCell::new(Vec::new()),
+        opener: opener.clone(),
         hover: Cell::new(None),
         top: Cell::new(0),
         wheel: Cell::new(0.0),
@@ -447,6 +475,28 @@ mod tests {
                 None
             ]
         );
+    }
+
+    #[test]
+    fn images_and_html_open_in_a_browser_tab_and_other_files_do_not() {
+        for shown in [
+            "/a/b.png",
+            "/a/b.JPG",
+            "/a/b.svg",
+            "/a/b.webp",
+            "/a/index.html",
+        ] {
+            assert!(browser_shows(Path::new(shown)), "{shown}");
+        }
+        for other in [
+            "/a/b.rs",
+            "/a/b.txt",
+            "/a/Makefile",
+            "/a/b.tar.gz",
+            "/a/dir",
+        ] {
+            assert!(!browser_shows(Path::new(other)), "{other}");
+        }
     }
 
     #[test]

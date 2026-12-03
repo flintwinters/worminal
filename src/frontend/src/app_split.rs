@@ -238,7 +238,9 @@ impl App {
             })),
             star: Box::new(glib::clone!(@weak self as app => move |id| app.toggle_bookmark(id))),
         });
-        let files = crate::file_sidebar::FileSidebar::default();
+        let files = crate::file_sidebar::FileSidebar::new(Rc::new(
+            glib::clone!(@weak self as app => move |path| app.open_file(path)),
+        ));
         // This daemon lists every tab's files, so the column exists before the first listing arrives.
         if worminal_config::get().file_sidebar {
             files.reserve(&widget, &self.fonts, &Default::default());

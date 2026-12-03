@@ -2,7 +2,7 @@
 Type=Application
 Name=Worminal Image Viewer
 Comment=Open images in a Worminal browser tab
-Exec=worminal --new-browser-tab %f
+Exec=worminal --browser %f
 TryExec=worminal
 Icon=worminal
 Terminal=false
