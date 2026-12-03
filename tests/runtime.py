@@ -17,6 +17,27 @@ def preloadable_daemon():
     return Builder().rust_artifact("worminal-daemon")
 
 
+def size_window(env, wid, width, height, *, held=1.0, timeout=8):
+    """Resize a Rust window and keep it at that size. Once mapped, the app fits its window to the configured
+    grid on the terminal's first allocation, which can land after an early resize and silently undo it; the
+    fit happens once, so a size that holds afterwards stays."""
+    target = {'WIDTH': str(width), 'HEIGHT': str(height)}
+    deadline = time.monotonic() + timeout
+    held_since = None
+    while held_since is None or time.monotonic() - held_since < held:
+        geometry = dict(line.split('=', 1) for line in subprocess.run(
+            ['xdotool', 'getwindowgeometry', '--shell', wid], env=env, check=True, capture_output=True,
+            text=True).stdout.split())
+        if all(geometry.get(key) == value for key, value in target.items()):
+            held_since = held_since or time.monotonic()
+        else:
+            if time.monotonic() > deadline:
+                raise AssertionError(f'window {wid} kept {geometry} instead of {width}x{height}')
+            held_since = None
+            subprocess.run(['xdotool', 'windowsize', wid, str(width), str(height)], env=env, check=True)
+        time.sleep(.05)
+
+
 def copy_runtime(directory, *, browser=False):
     base = Path(directory)
     (base / 'bin').mkdir(exist_ok=True)

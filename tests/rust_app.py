@@ -28,7 +28,7 @@ from preview import wayland_display
 from test_window_state import private_bus, WindowStateTest
 from test_window_activation import WindowActivationTests
 from test_notifications import NotificationTests
-from runtime import copy_runtime, window, stop_application
+from runtime import copy_runtime, size_window, window, stop_application
 from rust_module import RustModuleTest
 from test_runtime import RuntimeCleanupTest
 from test_file_drop import FileDropTest
@@ -343,7 +343,7 @@ class RustApplicationTest(unittest.TestCase):
             # The strip stars only tabs whose directory is known; the daemon reports it shortly after start.
             wait_for(lambda: json.loads(api('list'))['tabs'][0].get('directory') == str(cwd),
                      'the tab never reported its directory')
-            xdo('windowsize', wid, '900', '500')
+            size_window(env, wid, 900, 500)
             time.sleep(1.5)
             server = display.Display(env['DISPLAY'])
             cleanup.callback(server.close)
@@ -397,8 +397,12 @@ class RustApplicationTest(unittest.TestCase):
             fakes = root / 'bin'
             fakes.mkdir(parents=True)
             self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-            # A fake ssh: `ssh 30` sleeps for 30 seconds, `ssh bad` prints sleep's complaint and exits.
-            (fakes / 'ssh').symlink_to('/bin/sleep')
+            # A fake ssh: `ssh 30` sleeps for 30 seconds, `ssh bad` prints sleep's complaint and exits. The daemon
+            # recognizes ssh by the foreground process's argv[0], and multicall coreutils (uutils) refuse to run
+            # `sleep` under another name, so a bash named ssh waits on sleep; `exit` last stops bash exec'ing it.
+            bash = shutil.which('bash')
+            (fakes / 'ssh').write_text(f'#!{bash}\nexec -a ssh {bash} -c \'sleep "$1"; status=$?; exit $status\' ssh "$@"\n')
+            (fakes / 'ssh').chmod(0o755)
             if interpreter:
                 # The launcher runs `sh` from PATH, so this decides which shell interprets the ssh script.
                 (fakes / 'sh').symlink_to(interpreter)
@@ -418,7 +422,7 @@ class RustApplicationTest(unittest.TestCase):
             cleanup.callback(server.close)
             window_object = server.create_resource_object('window', int(wid))
             xdo('windowfocus', '--sync', wid)
-            xdo('windowsize', wid, '900', '500')
+            size_window(env, wid, 900, 500)
             time.sleep(1.5)
 
             panel_open = lambda: panel_shown(window_object)
@@ -538,7 +542,7 @@ class RustApplicationTest(unittest.TestCase):
             key = lambda *names: xdo('key', '--clearmodifiers', *names)
             type_text = lambda value: xdo('type', '--delay', '40', value)
             xdo('windowfocus', '--sync', wid)
-            xdo('windowsize', wid, '900', '500')
+            size_window(env, wid, 900, 500)
             time.sleep(1.5)
 
             def wait_for(condition, message):
@@ -656,7 +660,7 @@ class RustApplicationTest(unittest.TestCase):
             xdo('windowfocus', '--sync', wid)
             # XGetImage requires the sampled rectangle to fit on the display.
             xdo('windowmove', wid, '0', '0')
-            xdo('windowsize', '--sync', wid, '900', '500')
+            size_window(env, wid, 900, 500)
             time.sleep(1.5)
 
             panel_edge = lambda: panel_shown(window_object)
@@ -723,7 +727,7 @@ class RustApplicationTest(unittest.TestCase):
             cleanup.callback(server.close)
             window_object = server.create_resource_object('window', int(wid))
             xdo('windowfocus', '--sync', wid)
-            xdo('windowsize', wid, '900', '500')
+            size_window(env, wid, 900, 500)
             time.sleep(1.5)
             tabs = lambda: json.loads(api('list'))['tabs']
 
