@@ -238,12 +238,17 @@ impl App {
             })),
             star: Box::new(glib::clone!(@weak self as app => move |id| app.toggle_bookmark(id))),
         });
+        let files = crate::file_sidebar::FileSidebar::default();
+        // This daemon lists every tab's files, so the column exists before the first listing arrives.
+        if worminal_config::get().file_sidebar {
+            files.reserve(&widget, &self.fonts, &Default::default());
+        }
         let pane = Rc::new(Pane {
             id,
             widget,
             notebook,
             strip,
-            files: Default::default(),
+            files,
         });
         self.panes.list.borrow_mut().push(pane.clone());
         pane

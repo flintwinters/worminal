@@ -1,8 +1,9 @@
 //! The file sidebar: a narrow read-only column along a pane's left edge, beside its tab strip and pages, listing
 //! the files in the selected tab's working directory. The owning daemon decides whether a tab has one
 //! (`worminal.file_sidebar`) and sends each listing as a `WIRE_FILES` event; pages keep their latest listing
-//! and a pane builds its column on the first it shows, so a window whose daemon never lists files carries no
-//! sidebar at all. Selecting a tab without a listing (a browser, or a daemon that lists none) hides it.
+//! and a pane builds its column on the first it shows (or at once when the local setting is on), so a window
+//! whose daemon never lists files carries no sidebar at all. Once built the column never hides: a tab without
+//! a listing yet (a new tab, a browser) shows it empty, so opening and switching tabs never resizes the pages.
 use crate::{
     fonts::Fonts,
     graphics_ffi,
@@ -267,7 +268,21 @@ impl View {
 pub struct FileSidebar(RefCell<Option<Rc<View>>>);
 
 impl FileSidebar {
-    /// Show the selected tab's `list` at the start of `pane` in its `palette`, or hide the column without one.
+    /// Build the empty column at the start of `pane` before any listing arrives.
+    pub fn reserve(
+        &self,
+        pane: &gtk::Box,
+        fonts: &Rc<RefCell<Fonts>>,
+        palette: &Rc<RefCell<Palette>>,
+    ) {
+        self.0
+            .borrow_mut()
+            .get_or_insert_with(|| build(pane, fonts, palette))
+            .widget
+            .show();
+    }
+    /// Show the selected tab's `list` at the start of `pane` in its `palette`; an existing column stays, empty,
+    /// for a tab without one.
     pub fn show(
         &self,
         pane: &gtk::Box,
@@ -275,24 +290,25 @@ impl FileSidebar {
         palette: &Rc<RefCell<Palette>>,
         list: Option<&FileList>,
     ) {
-        let Some(list) = list else {
-            if let Some(view) = &*self.0.borrow() {
-                view.widget.hide();
-            }
-            return;
+        let view = match (&mut *self.0.borrow_mut(), list) {
+            (Some(view), _) => view.clone(),
+            (none, Some(_)) => none.insert(build(pane, fonts, palette)).clone(),
+            (None, None) => return,
         };
-        let view = self
-            .0
-            .borrow_mut()
-            .get_or_insert_with(|| build(pane, fonts, palette))
-            .clone();
+        let (directory, lines, targets) = list.map_or_else(Default::default, |list| {
+            (
+                (list.directory.clone(), header(list)),
+                lines(list),
+                targets(list),
+            )
+        });
         // A new directory starts at its top; a refreshed one keeps the reader's place.
-        if view.directory.borrow().0 != list.directory {
+        if view.directory.borrow().0 != directory.0 {
             view.top.set(0);
-            *view.directory.borrow_mut() = (list.directory.clone(), header(list));
         }
-        *view.lines.borrow_mut() = lines(list);
-        *view.targets.borrow_mut() = targets(list);
+        *view.directory.borrow_mut() = directory;
+        *view.lines.borrow_mut() = lines;
+        *view.targets.borrow_mut() = targets;
         view.hover.set(None);
         *view.palette.borrow_mut() = palette.clone();
         view.widget.show();

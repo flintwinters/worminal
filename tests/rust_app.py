@@ -751,8 +751,8 @@ class RustApplicationTest(unittest.TestCase):
                 return result
             edge = wait_for(lambda: faint_edge(window_object), 'the file sidebar never appeared')
             # The column runs the window's full height; the tab strip spans only the pages beside it.
-            pixel = lambda y: image_bytes(window_object.get_image(edge, y, 1, 1, X.ZPixmap, 0xffffffff))[:3]
-            self.assertEqual([pixel(y) for y in (4, 12, 20)], [pixel(250)] * 3,
+            pixel = lambda x, y=250: image_bytes(window_object.get_image(x, y, 1, 1, X.ZPixmap, 0xffffffff))[:3]
+            self.assertEqual([pixel(edge, y) for y in (4, 12, 20)], [pixel(edge)] * 3,
                              'the tab strip covers the file sidebar')
             time.sleep(1)
             empty = inked_lines(window_object, edge)
@@ -760,6 +760,21 @@ class RustApplicationTest(unittest.TestCase):
             for name in ('alpha', 'beta', 'gamma', 'delta'):
                 (work / name).mkdir()
             wait_for(lambda: inked_lines(window_object, edge) > empty, 'new entries never reached the sidebar')
+            # The column is static: a tab without a listing (a browser) keeps it, empty, so the pages beside it
+            # never resize when tabs open or switch.
+            column = lambda: (pixel(edge - 1), pixel(edge))
+            drawn = column()
+            page = root / 'white.html'
+            page.write_text('<html style="background:#fff"><body></body></html>')
+            subprocess.check_output([str(runtime_binary('worminald')), 'api', 'open', '--browser', page.as_uri()],
+                                    env=env)
+            xdo('key', '--clearmodifiers', 'alt+2')
+            wait_for(lambda: pixel(edge + 100) == b'\xff\xff\xff', 'the browser page was not shown')
+            self.assertEqual(column(), drawn, 'the browser tab resized the file sidebar')
+            xdo('key', '--clearmodifiers', 'alt+1')
+            wait_for(lambda: pixel(edge + 100) != b'\xff\xff\xff', 'the terminal tab was not shown again')
+            self.assertEqual(faint_edge(window_object), edge, 'switching back resized the file sidebar')
+            self.assertEqual(column(), drawn)
 
     def test_the_panel_lists_this_machine_first_and_selects_rows_across_the_remote_separator(self):
         from Xlib import X, display
