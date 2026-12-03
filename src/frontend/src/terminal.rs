@@ -433,10 +433,9 @@ impl Inner {
             };
             let metrics = painter.font().metrics;
             let columns = ((width - 4) / metrics.width).clamp(1, WORKSPACE_MAX_COLS as i32) as u32;
-            // Round rows up: a partly visible row counts, so the window border clips a line smoothly
-            // instead of the grid snapping a whole row at a time. `Painter::shift` clips the top row.
-            let rows = ((height - 4 + metrics.height - 1) / metrics.height)
-                .clamp(1, WORKSPACE_MAX_ROWS as i32) as u32;
+            // Round rows down so no row is clipped; `Painter::shift` puts the leftover partial row
+            // above the grid as blank space.
+            let rows = ((height - 4) / metrics.height).clamp(1, WORKSPACE_MAX_ROWS as i32) as u32;
             state.columns = columns;
             state.rows = rows;
             (columns, rows)

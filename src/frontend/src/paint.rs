@@ -192,11 +192,17 @@ impl Painter {
     pub fn overlap(&self) -> i32 {
         self.font.metrics.ink_height + theme::get().glyph_offset_y.saturating_abs()
     }
-    /// Vertical shift of the grid from its 2px top margin. Rows round up past the allocation, so a
-    /// grid taller than the space between the margins aligns its last row with the bottom margin and
-    /// the window border clips the top row; the prompt and status lines at the bottom stay whole.
+    /// Vertical shift of the grid from its 2px top margin. Rows round down, so the grid aligns its
+    /// last row with the bottom margin and the partial row left over becomes blank space above the
+    /// first row: every row stays whole and a resize slides the grid smoothly with the bottom edge.
+    /// A grid clamped to its row limits keeps the top margin.
     pub fn shift(&self, rows: i32, height: i32) -> i32 {
-        (height - 4 - rows * self.font.metrics.height).min(0)
+        let spare = height - 4 - rows * self.font.metrics.height;
+        if (0..self.font.metrics.height).contains(&spare) {
+            spare
+        } else {
+            0
+        }
     }
     pub fn damage(&self, row: usize, width: i32, shift: i32) -> (i32, i32, i32, i32) {
         let overlap = self.overlap();
