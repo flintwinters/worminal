@@ -1,7 +1,8 @@
-//! The file sidebar: a narrow read-only column at a terminal page's left edge listing the files in the tab's
-//! working directory. The owning daemon decides whether a tab has one (`worminal.file_sidebar`) and sends
-//! each listing as a `WIRE_FILES` event; a page builds its column on the first and keeps it while it lives,
-//! so a window whose daemon never lists files carries no sidebar at all.
+//! The file sidebar: a narrow read-only column along a pane's left edge, beside its tab strip and pages, listing
+//! the files in the selected tab's working directory. The owning daemon decides whether a tab has one
+//! (`worminal.file_sidebar`) and sends each listing as a `WIRE_FILES` event; pages keep their latest listing
+//! and a pane builds its column on the first it shows, so a window whose daemon never lists files carries no
+//! sidebar at all. Selecting a tab without a listing (a browser, or a daemon that lists none) hides it.
 use crate::{
     fonts::Fonts,
     graphics_ffi,
@@ -89,7 +90,8 @@ pub fn scrolled(top: usize, delta: isize, count: usize, visible: usize) -> usize
 struct View {
     widget: gtk::DrawingArea,
     fonts: Rc<RefCell<Fonts>>,
-    palette: Rc<RefCell<Palette>>,
+    /// The shown tab's palette.
+    palette: RefCell<Rc<RefCell<Palette>>>,
     layout: pango::Layout,
     /// The listed directory and the header naming it.
     directory: RefCell<(Vec<u8>, String)>,
@@ -143,6 +145,7 @@ impl View {
     fn draw(&self, cr: &cairo::Context, width: i32, height: i32) -> Result<(), cairo::Error> {
         let metrics = self.metrics();
         let palette = self.palette.borrow();
+        let palette = palette.borrow();
         let (background, foreground) = (palette.color(BG), palette.color(FG));
         paint::source(cr, &background);
         cr.paint()?;
@@ -211,23 +214,29 @@ impl View {
     }
 }
 
-/// A page's sidebar, cheap to clone; the page's other clones share it.
-#[derive(Clone, Default)]
-pub struct FileSidebar(Rc<RefCell<Option<Rc<View>>>>);
+/// A pane's sidebar.
+#[derive(Default)]
+pub struct FileSidebar(RefCell<Option<Rc<View>>>);
 
 impl FileSidebar {
-    /// Show `list` at the start of `page`, building the column on the first listing.
-    pub fn update(
+    /// Show the selected tab's `list` at the start of `pane` in its `palette`, or hide the column without one.
+    pub fn show(
         &self,
-        page: &gtk::Box,
+        pane: &gtk::Box,
         fonts: &Rc<RefCell<Fonts>>,
         palette: &Rc<RefCell<Palette>>,
-        list: &FileList,
+        list: Option<&FileList>,
     ) {
+        let Some(list) = list else {
+            if let Some(view) = &*self.0.borrow() {
+                view.widget.hide();
+            }
+            return;
+        };
         let view = self
             .0
             .borrow_mut()
-            .get_or_insert_with(|| build(page, fonts, palette))
+            .get_or_insert_with(|| build(pane, fonts, palette))
             .clone();
         // A new directory starts at its top; a refreshed one keeps the reader's place.
         if view.directory.borrow().0 != list.directory {
@@ -235,18 +244,20 @@ impl FileSidebar {
             *view.directory.borrow_mut() = (list.directory.clone(), header(list));
         }
         *view.lines.borrow_mut() = lines(list);
+        *view.palette.borrow_mut() = palette.clone();
+        view.widget.show();
         view.widget.queue_draw();
     }
 }
 
-fn build(page: &gtk::Box, fonts: &Rc<RefCell<Fonts>>, palette: &Rc<RefCell<Palette>>) -> Rc<View> {
+fn build(pane: &gtk::Box, fonts: &Rc<RefCell<Fonts>>, palette: &Rc<RefCell<Palette>>) -> Rc<View> {
     let widget = gtk::DrawingArea::new();
     widget.add_events(gdk::EventMask::SCROLL_MASK | gdk::EventMask::SMOOTH_SCROLL_MASK);
     let layout = widget.create_pango_layout(None);
     let view = Rc::new(View {
         widget,
         fonts: fonts.clone(),
-        palette: palette.clone(),
+        palette: RefCell::new(palette.clone()),
         layout,
         directory: RefCell::default(),
         lines: RefCell::new(Vec::new()),
@@ -271,9 +282,8 @@ fn build(page: &gtk::Box, fonts: &Rc<RefCell<Fonts>>, palette: &Rc<RefCell<Palet
             glib::Propagation::Stop
         }),
     );
-    page.pack_start(&view.widget, false, false, 0);
-    page.reorder_child(&view.widget, 0);
-    view.widget.show();
+    pane.pack_start(&view.widget, false, false, 0);
+    pane.reorder_child(&view.widget, 0);
     view
 }
 

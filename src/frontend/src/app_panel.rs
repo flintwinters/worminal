@@ -92,20 +92,19 @@ impl App {
             }
         }
     }
-    /// A tab's directory listing from the daemon that owns it, shown in its page's file sidebar.
+    /// A tab's directory listing from the daemon that owns it, shown in its pane's file sidebar.
     pub(super) fn show_files(&self, tab: u32, list: &FileList) {
-        // Clone the page out of the list: building the column runs GTK code that may reenter the window.
-        let page = self
-            .pages
-            .borrow()
-            .iter()
-            .find(|page| page.id == tab)
-            .cloned();
-        let Some(page) = page.filter(|page| page.terminal.is_some()) else {
+        let mut pages = self.pages.borrow_mut();
+        let Some(page) = pages
+            .iter_mut()
+            .find(|page| page.id == tab && page.terminal.is_some())
+        else {
             return;
         };
-        if let Some(wrapper) = page.widget.downcast_ref::<gtk::Box>() {
-            page.files.update(wrapper, &self.fonts, &page.palette, list);
+        page.files = Some(Rc::new(list.clone()));
+        drop(pages);
+        if let Some(pane) = self.pane_of(tab) {
+            self.show_sidebar(&pane);
         }
     }
 }

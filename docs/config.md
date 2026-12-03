@@ -23,7 +23,7 @@ worminal:
   unbookmarked_stars: false    # also show a hollow star on tabs that could be bookmarked; click it to bookmark
   restore_layout: true         # reopen windows with their last split layout, size and position (docs/layout-restore.md)
   wsl_window_frame: true       # under WSL, draw a title bar in the terminal colors instead of WSLg's
-  file_sidebar: false          # list each terminal tab's working directory in a column at the window's left
+  file_sidebar: false          # list each terminal tab's working directory in a full-height column left of each pane's tabs
   file_colors:                 # sidebar name styles; these are GNU ls's defaults
     directory: bold blue       # also link, orphan, fifo, socket, block_device, char_device, setuid, setgid,
     executable: bold green     # sticky, other_writable, sticky_other_writable and file (see config --help)

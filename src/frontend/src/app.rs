@@ -260,7 +260,8 @@ struct Page {
     browser: bool,
     url: String,
     view: Rc<RefCell<Option<crate::browser::Browser>>>,
-    files: crate::file_sidebar::FileSidebar,
+    /// The latest directory listing, shown in the pane's file sidebar while the tab is selected.
+    files: Option<Rc<worminal_protocol::worp::events::FileList>>,
 }
 struct Record {
     id: u32,
@@ -683,8 +684,7 @@ impl App {
             )?)
         };
         let widget: gtk::Widget = if let Some(terminal) = &terminal {
-            // A split moves the terminal out of its page and back, so the page owns a wrapper; it also holds the
-            // file sidebar beside the terminal once one is listed.
+            // A split moves the terminal out of its page and back, so the page owns a wrapper.
             let wrapper = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             wrapper.pack_start(terminal.widget(), true, true, 0);
             wrapper.upcast()
@@ -709,7 +709,7 @@ impl App {
             browser,
             url: url.to_owned(),
             view: Rc::new(RefCell::new(None)),
-            files: Default::default(),
+            files: None,
         };
         self.pages.borrow_mut().push(page.clone());
         notebook.append_page(&page.widget, Some(&page.label));

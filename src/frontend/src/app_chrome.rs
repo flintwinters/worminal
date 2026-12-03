@@ -130,6 +130,10 @@ impl App {
                 .collect();
             pane.strip.update(own, active, palette);
         }
+        drop(pages);
+        for pane in self.panes() {
+            self.show_sidebar(&pane);
+        }
     }
     pub(super) fn select_index(self: &Rc<Self>, index: u32) {
         let notebook = self.notebook();

@@ -26,6 +26,7 @@ pub(super) struct Pane {
     widget: gtk::Box,
     pub(super) notebook: gtk::Notebook,
     pub(super) strip: Tabs,
+    files: crate::file_sidebar::FileSidebar,
 }
 /// The content area: the pane tree, whose leaves are pane ids.
 /// Where removed pages lived: the closed active tab's pane keeps focus, and a tab whose kind changes (a terminal
@@ -195,9 +196,12 @@ impl App {
         notebook.set_show_tabs(false);
         notebook.set_show_border(false);
         let strip = Tabs::new(self.fonts.clone());
-        let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        widget.pack_start(strip.widget(), false, false, 0);
-        widget.pack_start(&notebook, true, true, 0);
+        // The file sidebar runs the pane's full height, so the strip spans only the pages beside it.
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        column.pack_start(strip.widget(), false, false, 0);
+        column.pack_start(&notebook, true, true, 0);
+        let widget = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        widget.pack_start(&column, true, true, 0);
         // GTK maps the new child in its default switch handler. Focus it afterwards.
         notebook.connect_local("switch-page", true, glib::clone!(@weak self as app => @default-return None, move |values| {
             if app.syncing.get() { return None; }
@@ -239,6 +243,7 @@ impl App {
             widget,
             notebook,
             strip,
+            files: Default::default(),
         });
         self.panes.list.borrow_mut().push(pane.clone());
         pane
@@ -292,6 +297,21 @@ impl App {
             .filter(|page| pane.notebook.page_num(&page.widget).is_some())
             .map(|page| page.id)
             .collect()
+    }
+    /// Show the pane's selected tab's listing in its file sidebar.
+    pub(super) fn show_sidebar(&self, pane: &Pane) {
+        let active = self.active_of(pane);
+        // Clone out of the pages: building the column runs GTK code that may reenter the window.
+        let shown = self
+            .pages
+            .borrow()
+            .iter()
+            .find(|page| Some(page.id) == active)
+            .map(|page| (page.palette.clone(), page.files.clone()));
+        if let Some((palette, list)) = shown {
+            pane.files
+                .show(&pane.widget, &self.fonts, &palette, list.as_deref());
+        }
     }
     pub(super) fn panes(&self) -> Vec<Rc<Pane>> {
         self.panes.list.borrow().clone()

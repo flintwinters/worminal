@@ -716,7 +716,7 @@ class RustApplicationTest(unittest.TestCase):
             self.assertEqual(len(tabs()), 2)
 
     def test_the_file_sidebar_lists_the_tab_directory_and_follows_its_changes(self):
-        from Xlib import display
+        from Xlib import X, display
         with isolated_display() as env, ExitStack() as cleanup:
             root = CHECKS / f'file-sidebar-{os.getpid()}'
             shutil.rmtree(root, ignore_errors=True)
@@ -750,6 +750,10 @@ class RustApplicationTest(unittest.TestCase):
                     time.sleep(.05)
                 return result
             edge = wait_for(lambda: faint_edge(window_object), 'the file sidebar never appeared')
+            # The column runs the window's full height; the tab strip spans only the pages beside it.
+            pixel = lambda y: image_bytes(window_object.get_image(edge, y, 1, 1, X.ZPixmap, 0xffffffff))[:3]
+            self.assertEqual([pixel(y) for y in (4, 12, 20)], [pixel(250)] * 3,
+                             'the tab strip covers the file sidebar')
             time.sleep(1)
             empty = inked_lines(window_object, edge)
             # New entries reach the column through the directory watch; the shell itself never moves.
