@@ -433,7 +433,10 @@ impl Inner {
             };
             let metrics = painter.font().metrics;
             let columns = ((width - 4) / metrics.width).clamp(1, WORKSPACE_MAX_COLS as i32) as u32;
-            let rows = ((height - 4) / metrics.height).clamp(1, WORKSPACE_MAX_ROWS as i32) as u32;
+            // Round rows up: a row with any pixel visible below the 2px margin counts, so the window
+            // border clips the last line smoothly instead of the grid snapping a whole row at a time.
+            let rows = ((height - 2 + metrics.height - 1) / metrics.height)
+                .clamp(1, WORKSPACE_MAX_ROWS as i32) as u32;
             state.columns = columns;
             state.rows = rows;
             (columns, rows)

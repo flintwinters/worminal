@@ -72,7 +72,7 @@ impl App {
                     + 4,
                 self.config.rows as i32 * metrics.height + height
                     - terminal.widget().allocated_height()
-                    + 4,
+                    + 2,
             );
         }
     }
