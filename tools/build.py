@@ -342,6 +342,7 @@ def installation_files(prefix=None, *, headless_only=None):
               for name in ("worminal", "worminald")]
     files += [("docs/man/worminal.1", manprefix / "man1/worminal.1", 0o644),
               ("assets/worminal.desktop", prefix / "share/applications/worminal.desktop", 0o644),
+              ("assets/worminal-image.desktop", prefix / "share/applications/worminal-image.desktop", 0o644),
               ("assets/worminal.svg", prefix / "share/icons/hicolor/scalable/apps/worminal.svg", 0o644)]
     return [(ROOT / source, staging / str(destination).lstrip("/"), mode) for source, destination, mode in files]
 

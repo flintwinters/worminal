@@ -241,7 +241,7 @@ class BuildTests(unittest.TestCase):
                        "build/lib/worminal/" + build.RUST_BROWSER_MODULE,
                        "build/lib/worminal/" + build.RUST_FRONTEND_MODULE,
                        "docs/man/worminal.1",
-                       "assets/worminal.desktop", "assets/worminal.svg"):
+                       "assets/worminal.desktop", "assets/worminal-image.desktop", "assets/worminal.svg"):
             path = self.root / source
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("VERSION\n")
