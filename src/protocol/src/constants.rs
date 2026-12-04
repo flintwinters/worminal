@@ -154,7 +154,8 @@ pub const WORP_READ_OUTPUT: u32 = 17;
 /// `worminal.file_sidebar` is on: string directory, u32 flags (`FILES_*`), u32 count, then per entry a u32 kind
 /// (`FILE_*`), a u32 depth below the directory, its style as u32 attributes, foreground and background in the
 /// cell vocabulary, and a string name. Hidden entries are omitted; folders precede files, each sorted, and an
-/// expanded folder's entries follow it one level deeper. Flags describe the listed directory itself.
+/// expanded folder's entries follow it one level deeper. Flags describe the listed directory itself, and
+/// `FILES_TRUNCATED` also marks a tree cut at `MAX_FILE_ENTRIES`.
 /// Only views that negotiate the feature receive it, and a view shows the column only while it has a listing.
 pub const WIRE_FILES: u32 = 45;
 pub const FILES_TRUNCATED: u32 = 1 << 0;

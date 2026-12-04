@@ -330,53 +330,6 @@ fn file_listings_reject_paths_unknown_flags_and_oversized_counts() {
             entries: vec![entry(b"a"); MAX_FILE_ENTRIES + 1],
             ..FileList::default()
         },
-        // An entry nests only one level below an expanded folder, and only folders expand.
-        FileList {
-            entries: vec![FileEntry {
-                    depth: 1,
-                    directory: false,
-                    expanded: false,
-                    ..entry(b"a")
-                }],
-            ..FileList::default()
-        },
-        FileList {
-            entries: vec![FileEntry {
-                    depth: 0,
-                    directory: true,
-                    expanded: false,
-                    ..entry(b"a")
-                }, FileEntry {
-                    depth: 1,
-                    directory: false,
-                    expanded: false,
-                    ..entry(b"a")
-                }],
-            ..FileList::default()
-        },
-        FileList {
-            entries: vec![FileEntry {
-                    depth: 0,
-                    directory: true,
-                    expanded: true,
-                    ..entry(b"a")
-                }, FileEntry {
-                    depth: 2,
-                    directory: false,
-                    expanded: false,
-                    ..entry(b"a")
-                }],
-            ..FileList::default()
-        },
-        FileList {
-            entries: vec![FileEntry {
-                    depth: 0,
-                    directory: false,
-                    expanded: true,
-                    ..entry(b"a")
-                }],
-            ..FileList::default()
-        },
         styled(FileStyle {
             attributes: ATTR_WIDE,
             ..FileStyle::default()
@@ -400,7 +353,10 @@ fn file_listings_reject_paths_unknown_flags_and_oversized_counts() {
     body.put_string(b"/").unwrap();
     body.put_u32(0).unwrap();
     body.put_u32(1).unwrap();
-    body.put_u32(2).unwrap();
+    body.put_u32(3).unwrap();
+    for field in [0, 0, 0, 0] {
+        body.put_u32(field).unwrap();
+    }
     body.put_string(b"a").unwrap();
     let packet = Packet {
         kind: WIRE_FILES,
@@ -408,4 +364,51 @@ fn file_listings_reject_paths_unknown_flags_and_oversized_counts() {
         body: body.into_bytes(),
     };
     assert!(decode(packet).is_err(), "unknown entry kinds are rejected");
+}
+#[test]
+fn file_trees_nest_only_one_level_below_expanded_folders() {
+    // Each entry is (depth, directory, expanded).
+    let tree = |entries: &[(u32, bool, bool)]| FileList {
+        entries: entries
+            .iter()
+            .map(|&(depth, directory, expanded)| FileEntry {
+                directory,
+                expanded,
+                depth,
+                style: FileStyle::default(),
+                name: b"a".to_vec(),
+            })
+            .collect(),
+        ..FileList::default()
+    };
+    let valid = |list| {
+        encode(&Event {
+            tab: 1,
+            kind: EventKind::Files(list),
+        })
+        .is_ok()
+    };
+    assert!(valid(tree(&[
+        (0, true, true),
+        (1, true, true),
+        (2, false, false),
+        (0, false, false)
+    ])));
+    assert!(!valid(tree(&[(1, false, false)])), "an orphan");
+    assert!(
+        !valid(tree(&[(0, true, false), (1, false, false)])),
+        "below a collapsed folder"
+    );
+    assert!(
+        !valid(tree(&[(0, true, true), (2, false, false)])),
+        "a skipped level"
+    );
+    assert!(!valid(tree(&[(0, false, true)])), "an expanded file");
+    let deepest = (0..=MAX_FILE_DEPTH)
+        .map(|depth| (depth, true, true))
+        .collect::<Vec<_>>();
+    assert!(valid(tree(&deepest)));
+    assert!(!valid(tree(
+        &[deepest.as_slice(), &[(MAX_FILE_DEPTH + 1, false, false)]].concat()
+    )));
 }

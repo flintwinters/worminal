@@ -102,7 +102,9 @@ impl Command {
                 ))
             }
             CommandKind::ExpandDirectory { path, .. }
-                if !path.starts_with(b"/") || path.len() > MAX_DIRECTORY_PATH || path.contains(&0) =>
+                if !path.starts_with(b"/")
+                    || path.len() > MAX_DIRECTORY_PATH
+                    || path.contains(&0) =>
             {
                 return Err(invalid())
             }

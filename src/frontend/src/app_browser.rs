@@ -84,10 +84,31 @@ impl App {
             },
         );
     }
-    /// Open a path clicked in pane `pane`'s file sidebar: in a new browser tab when the browser displays its type,
+    /// Act on an entry clicked in pane `pane`'s file sidebar: open a file, or ask the daemon owning the pane's
+    /// selected tab to toggle a folder, since it lists that tab's files and every window shows its tree.
+    pub(super) fn open_entry(self: &Rc<Self>, pane: u32, target: &crate::file_sidebar::Target) {
+        use crate::file_sidebar::Target;
+        use std::os::unix::ffi::OsStrExt;
+        match target {
+            Target::File(path) => self.open_file(pane, path),
+            Target::Folder { path, expanded } => {
+                if let Some(tab) = self.pane(pane).and_then(|pane| self.active_of(&pane)) {
+                    let path = path.as_os_str().as_bytes().to_vec();
+                    self.send(
+                        tab,
+                        CommandKind::ExpandDirectory {
+                            path,
+                            expanded: !expanded,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    /// Open a file clicked in pane `pane`'s file sidebar: in a new browser tab when the browser displays its type,
     /// else in its default application. Terminal applications run in a new tab beside that pane's tab, in the
     /// file's directory, rather than in another terminal window.
-    pub(super) fn open_file(self: &Rc<Self>, pane: u32, path: &std::path::Path) {
+    fn open_file(self: &Rc<Self>, pane: u32, path: &std::path::Path) {
         let opened = if crate::file_sidebar::browser_shows(path) {
             glib::filename_to_uri(path, None)
                 .map(|uri| self.open_browser(&uri))

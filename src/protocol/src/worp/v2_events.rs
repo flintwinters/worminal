@@ -120,7 +120,8 @@ fn valid_file_list(list: &FileList) -> io::Result<()> {
     let mut parent: Option<&FileEntry> = None;
     let tree = list.entries.iter().all(|entry| {
         let deeper = entry.depth > parent.map_or(0, |parent| parent.depth);
-        let nested = parent.is_some_and(|parent| parent.expanded && entry.depth == parent.depth + 1);
+        let nested =
+            parent.is_some_and(|parent| parent.expanded && entry.depth == parent.depth + 1);
         parent = Some(entry);
         (entry.directory || !entry.expanded) && entry.depth <= MAX_FILE_DEPTH && (!deeper || nested)
     });

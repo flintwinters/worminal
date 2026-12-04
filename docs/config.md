@@ -68,7 +68,9 @@ daemon log.
 - `worminal.file_sidebar` belongs to the daemon that owns each tab: it takes effect when that daemon restarts,
   and a master's own `worminal.yaml` decides for its tabs in every window. Config sync spreads the key like any
   other; per-device keys under sync are deferred (`DEBT.md`).
-- Clicking a sidebar entry opens it on the machine showing the window; hovering underlines it. Images and HTML open
+- Clicking a sidebar folder expands or collapses it in place. The listing daemon keeps each tab's expanded folders
+  (up to 64, 32 levels deep, dropping those no longer below the tab's directory), so every window shows the same
+  tree. Clicking a file opens it on the machine showing the window; hovering underlines it. Images and HTML open
   in a browser tab; a file whose default application runs in a terminal (`Terminal=true`, such as an editor) runs
   it in a new tab in the file's directory; anything else goes to `xdg-open`.
 - `worminal.file_colors` styles sidebar names in Worminal words, resolved by the listing daemon so a remote tab

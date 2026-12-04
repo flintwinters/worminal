@@ -2,7 +2,8 @@
 //! the files in the selected tab's working directory. The owning daemon decides whether a tab has one
 //! (`worminal.file_sidebar`) and sends each listing as a `WIRE_FILES` event; pages keep their latest listing
 //! and a pane builds its column on the first it shows (or at once when the local setting is on), so a window
-//! whose daemon never lists files carries no sidebar at all. Once built the column never hides: a tab without
+//! whose daemon never lists files carries no sidebar at all. Clicking a file opens it; clicking a folder asks
+//! the daemon to expand or collapse it, and the next listing nests its entries one level deeper. Once built the column never hides: a tab without
 //! a listing yet (a new tab, a browser) shows it empty, so opening and switching tabs never resizes the pages.
 use crate::{
     fonts::Fonts,
@@ -33,16 +34,22 @@ const SIDEBAR_CELLS: i32 = 24;
 /// Lines one wheel notch scrolls.
 const WHEEL_LINES: f64 = 3.0;
 
-/// The lines drawn below the header, in order: entries in the owning daemon's styles, folders marked with
-/// `/`, then a plain marker for what the listing could not show.
+/// The lines drawn below the header, in order: entries in the owning daemon's styles, indented by depth, folders
+/// marked with `/` behind a ▸ (collapsed) or ▾ (expanded) chevron, then a plain marker for what the listing could
+/// not show.
 pub fn lines(list: &FileList) -> Vec<(FileStyle, String)> {
     let mut lines: Vec<_> = list
         .entries
         .iter()
         .map(|entry| {
+            let indent = "  ".repeat(entry.depth as usize);
             let name = String::from_utf8_lossy(&entry.name);
-            let suffix = if entry.directory { "/" } else { "" };
-            (entry.style, format!("{name}{suffix}"))
+            let (chevron, suffix) = match (entry.directory, entry.expanded) {
+                (true, true) => ("▾ ", "/"),
+                (true, false) => ("▸ ", "/"),
+                (false, _) => ("  ", ""),
+            };
+            (entry.style, format!("{indent}{chevron}{name}{suffix}"))
         })
         .collect();
     let marker = if list.flags & FILES_UNREADABLE != 0 {
@@ -54,17 +61,38 @@ pub fn lines(list: &FileList) -> Vec<(FileStyle, String)> {
     lines
 }
 
-/// What clicking each of `lines` opens: the entry's absolute path, nothing for a marker. The daemon lists an
-/// absolute directory, so the path never starts with `-` and cannot be read as an option by `xdg-open`. Folders
-/// end in `/`, which is how a name-only type guess knows them.
-pub fn targets(list: &FileList) -> Vec<Option<PathBuf>> {
-    let directory = PathBuf::from(OsStr::from_bytes(&list.directory));
+/// What clicking a line does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// Open the file at this absolute path.
+    File(PathBuf),
+    /// Expand or collapse the folder at this absolute path; `expanded` is its current state.
+    Folder { path: PathBuf, expanded: bool },
+}
+
+/// What clicking each of `lines` does: open a file or toggle a folder by absolute path, nothing for a marker.
+/// The daemon lists an absolute directory, so a path never starts with `-` and cannot be read as an option by
+/// `xdg-open`. A nested entry's path is its expanded folder's.
+pub fn targets(list: &FileList) -> Vec<Option<Target>> {
+    // The folder each depth lists: the listed directory, then the expanded folders above the current entry.
+    let mut parents = vec![PathBuf::from(OsStr::from_bytes(&list.directory))];
     let mut targets: Vec<_> = list
         .entries
         .iter()
         .map(|entry| {
-            let path = directory.join(OsStr::from_bytes(&entry.name));
-            Some(if entry.directory { path.join("") } else { path })
+            parents.truncate(entry.depth as usize + 1);
+            let path = parents.last()?.join(OsStr::from_bytes(&entry.name));
+            if entry.expanded {
+                parents.push(path.clone());
+            }
+            Some(if entry.directory {
+                Target::Folder {
+                    path,
+                    expanded: entry.expanded,
+                }
+            } else {
+                Target::File(path)
+            })
         })
         .collect();
     targets.resize(lines(list).len(), None);
@@ -119,8 +147,8 @@ pub fn expand_exec(exec: &str, path: &Path) -> Option<Vec<OsString>> {
     (!command.is_empty()).then_some(command)
 }
 
-/// Opens a clicked entry's path.
-pub type Opener = Rc<dyn Fn(&Path)>;
+/// Acts on a clicked entry.
+pub type Opener = Rc<dyn Fn(&Target)>;
 
 /// Pango attributes for a style's typeface and lines, plus an underline under the pointer; colors are painted
 /// separately.
@@ -169,8 +197,8 @@ struct View {
     /// The listed directory and the header naming it.
     directory: RefCell<(Vec<u8>, String)>,
     lines: RefCell<Vec<(FileStyle, String)>>,
-    /// What each of `lines` opens when clicked.
-    targets: RefCell<Vec<Option<PathBuf>>>,
+    /// What each of `lines` does when clicked.
+    targets: RefCell<Vec<Option<Target>>>,
     opener: Opener,
     /// The line under the pointer, as an index into `lines`.
     hover: Cell<Option<usize>>,
@@ -200,14 +228,14 @@ impl View {
             self.widget.queue_draw();
         }
     }
-    /// Open the entry at pixel row `y`.
+    /// Open or toggle the entry at pixel row `y`.
     fn open(&self, y: f64) {
         let Some(index) = self.entry_at(y) else {
             return;
         };
         let target = self.targets.borrow()[index].clone();
-        if let Some(path) = target {
-            (self.opener)(&path);
+        if let Some(target) = target {
+            (self.opener)(&target);
         }
     }
     /// Draw `text` on `line` in the source already set, over `background` when the style has one.
@@ -458,6 +486,8 @@ mod tests {
             entries: vec![
                 FileEntry {
                     directory: true,
+                    expanded: true,
+                    depth: 0,
                     style: FileStyle {
                         attributes: ATTR_BOLD,
                         foreground: 4,
@@ -466,7 +496,23 @@ mod tests {
                     name: b"src".to_vec(),
                 },
                 FileEntry {
+                    directory: true,
+                    expanded: false,
+                    depth: 1,
+                    style: FileStyle::default(),
+                    name: b"inner".to_vec(),
+                },
+                FileEntry {
                     directory: false,
+                    expanded: false,
+                    depth: 1,
+                    style: FileStyle::default(),
+                    name: b"lib.rs".to_vec(),
+                },
+                FileEntry {
+                    directory: false,
+                    expanded: false,
+                    depth: 0,
                     style: FileStyle::default(),
                     name: b"README".to_vec(),
                 },
@@ -475,14 +521,16 @@ mod tests {
     }
 
     #[test]
-    fn folders_are_marked_and_unseen_entries_are_announced() {
+    fn folders_are_marked_nested_entries_indented_and_unseen_entries_are_announced() {
         let plain = lines(&listing(b"/home/user", 0));
         let folder = listing(b"/", 0).entries[0].style;
         assert_eq!(
             plain,
             [
-                (folder, "src/".to_owned()),
-                (FileStyle::default(), "README".to_owned())
+                (folder, "▾ src/".to_owned()),
+                (FileStyle::default(), "  ▸ inner/".to_owned()),
+                (FileStyle::default(), "    lib.rs".to_owned()),
+                (FileStyle::default(), "  README".to_owned())
             ]
         );
         assert_eq!(
@@ -499,16 +547,24 @@ mod tests {
     }
 
     #[test]
-    fn clicking_an_entry_opens_its_absolute_path_and_a_marker_opens_nothing() {
-        let list = listing(b"/home/user", FILES_TRUNCATED);
+    fn clicking_an_entry_opens_or_toggles_its_absolute_path_and_a_marker_does_nothing() {
+        let folder = |path: &str, expanded| {
+            Some(Target::Folder {
+                path: path.into(),
+                expanded,
+            })
+        };
         assert_eq!(
-            targets(&list),
+            targets(&listing(b"/home/user", FILES_TRUNCATED)),
             [
-                Some(PathBuf::from("/home/user/src/")),
-                Some(PathBuf::from("/home/user/README")),
+                folder("/home/user/src", true),
+                folder("/home/user/src/inner", false),
+                Some(Target::File("/home/user/src/lib.rs".into())),
+                Some(Target::File("/home/user/README".into())),
                 None
             ]
         );
+        assert_eq!(targets(&listing(b"/", 0))[0], folder("/src", true));
     }
 
     #[test]
