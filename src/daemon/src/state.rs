@@ -169,6 +169,8 @@ pub(crate) struct Tab {
     pub remote: Option<crate::masters::RemoteTab>,
     /// The `WIRE_FILES` body views last received for the tab (`files`), sent again to views that subscribe.
     pub files: Option<Vec<u8>>,
+    /// The folders a local tab's file sidebar expands below its directory.
+    pub sidebar: crate::files::Sidebar,
 }
 
 pub(crate) enum Notice {
@@ -254,6 +256,7 @@ impl Tab {
             frame_reply: false,
             remote: None,
             files: None,
+            sidebar: crate::files::Sidebar::default(),
         }
     }
 

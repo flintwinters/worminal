@@ -116,9 +116,18 @@ fn valid_file_list(list: &FileList) -> io::Result<()> {
             && !entry.name.iter().any(|byte| matches!(byte, 0 | b'/'))
             && entry.style.valid()
     });
+    // A level opens only directly below an expanded folder.
+    let mut parent: Option<&FileEntry> = None;
+    let tree = list.entries.iter().all(|entry| {
+        let deeper = entry.depth > parent.map_or(0, |parent| parent.depth);
+        let nested = parent.is_some_and(|parent| parent.expanded && entry.depth == parent.depth + 1);
+        parent = Some(entry);
+        (entry.directory || !entry.expanded) && entry.depth <= MAX_FILE_DEPTH && (!deeper || nested)
+    });
     if list.entries.len() > MAX_FILE_ENTRIES
         || list.flags & !(FILES_TRUNCATED | FILES_UNREADABLE) != 0
         || !names
+        || !tree
     {
         return Err(invalid());
     }
@@ -134,13 +143,16 @@ fn file_list(mut body: Payload<'_>) -> io::Result<FileList> {
     }
     let entries = (0..count)
         .map(|_| {
-            let directory = match body.u32()? {
-                0 => false,
-                1 => true,
+            let (directory, expanded) = match body.u32()? {
+                FILE_OTHER => (false, false),
+                FILE_DIRECTORY => (true, false),
+                FILE_EXPANDED => (true, true),
                 _ => return Err(invalid()),
             };
             Ok(FileEntry {
                 directory,
+                expanded,
+                depth: body.u32()?,
                 style: FileStyle {
                     attributes: body.u32()?,
                     foreground: body.u32()?,
@@ -166,7 +178,12 @@ fn encode_file_list(list: &FileList, body: &mut Buffer) -> io::Result<u32> {
     body.put_u32(list.flags)?;
     body.put_u32(list.entries.len() as u32)?;
     for entry in &list.entries {
-        body.put_u32(u32::from(entry.directory))?;
+        body.put_u32(match (entry.directory, entry.expanded) {
+            (_, true) => FILE_EXPANDED,
+            (true, false) => FILE_DIRECTORY,
+            (false, false) => FILE_OTHER,
+        })?;
+        body.put_u32(entry.depth)?;
         body.put_u32(entry.style.attributes)?;
         body.put_u32(entry.style.foreground)?;
         body.put_u32(entry.style.background)?;

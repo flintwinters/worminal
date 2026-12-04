@@ -2,7 +2,8 @@
 //! watch it, so views receive a `WIRE_FILES` event whenever the shell changes directory or an entry is added,
 //! removed or renamed. Hidden tabs are neither listed nor watched; nothing polls. A tab's listing is decided
 //! by the daemon that owns it: master tabs carry the master's listings (`masters`), whatever this daemon's
-//! configuration says.
+//! configuration says. Folders a view expands (`Sidebar`) are listed and watched the same way, and each tab's
+//! listing nests their entries below them.
 //!
 //! The event loop never touches a listed directory. Watching or reading one on an unreachable hard mount (NFS
 //! during an outage) sleeps uninterruptibly until the server answers, so a survey thread per directory adds
@@ -22,7 +23,7 @@ use std::{
 use worminal_config::file_colors::FileColors;
 use worminal_protocol::{
     worp::{
-        events::{Event, EventKind, FileEntry, FileList, MAX_FILE_ENTRIES},
+        events::{Event, EventKind, FileEntry, FileList, MAX_FILE_DEPTH, MAX_FILE_ENTRIES},
         v2_events,
     },
     FILES_TRUNCATED, FILES_UNREADABLE, WIRE_FEATURE_FILES, WIRE_FILES,
@@ -41,6 +42,8 @@ const MASK: u32 = libc::IN_CREATE
 /// directories wait for a slot rather than adding threads.
 const MAX_SURVEYS: usize = 8;
 const SURVEY_STACK: usize = 64 * 1024;
+/// Folders one tab may keep expanded; each costs a watch and a survey.
+const MAX_EXPANDED: usize = 64;
 
 /// A finished survey: the directory's watch (`None` when the kernel refused one) and its listing.
 struct Surveyed {
@@ -54,8 +57,10 @@ pub(crate) struct Files {
     /// Each surveyed displayed directory's watch; `None` when the kernel refused one, retried only after the
     /// directory stops being displayed.
     watches: BTreeMap<Vec<u8>, Option<i32>>,
-    /// The encoded `WIRE_FILES` body of each directory whose watch has reported no change since its survey.
-    listings: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// The listing of each directory whose watch has reported no change since its survey.
+    listings: BTreeMap<Vec<u8>, FileList>,
+    /// Changes whenever `listings` does, so unchanged tabs skip composing their trees.
+    generation: u64,
     /// Directories being surveyed, each `true` once a change made its coming listing obsolete.
     surveys: BTreeMap<Vec<u8>, bool>,
     /// Changed watches not yet claimed by a finished survey (it added them before handing back its result).
@@ -80,6 +85,7 @@ impl Files {
             inotify: Arc::new(Inotify::new()?),
             watches: BTreeMap::new(),
             listings: BTreeMap::new(),
+            generation: 0,
             surveys: BTreeMap::new(),
             unclaimed: BTreeSet::new(),
             results,
@@ -109,6 +115,7 @@ impl Files {
             overflow |= event.mask & libc::IN_Q_OVERFLOW != 0;
             changed.insert((event.watch, event.mask & libc::IN_IGNORED != 0));
         })?;
+        self.generation += 1;
         if overflow {
             self.listings.clear();
             self.surveys
@@ -158,13 +165,8 @@ impl Files {
             self.watches
                 .insert(surveyed.directory.clone(), surveyed.watch);
             if !obsolete {
-                let event = Event {
-                    tab: 0,
-                    kind: EventKind::Files(surveyed.list),
-                };
-                if let Ok(frame) = v2_events::encode(&event) {
-                    self.listings.insert(surveyed.directory, frame.body);
-                }
+                self.listings.insert(surveyed.directory, surveyed.list);
+                self.generation += 1;
             }
         }
         if self.surveys.is_empty() {
@@ -192,8 +194,12 @@ impl Files {
                 self.release(watch);
             }
         }
+        let count = self.listings.len();
         self.listings
             .retain(|directory, _| displayed.contains(directory));
+        if self.listings.len() != count {
+            self.generation += 1;
+        }
         for directory in displayed {
             if self.surveys.len() == MAX_SURVEYS {
                 break;
@@ -284,6 +290,8 @@ pub(crate) fn list(directory: &[u8], colors: &FileColors) -> FileList {
         let style = colors.style(mode, broken, &name);
         list.entries.push(FileEntry {
             directory,
+            expanded: false,
+            depth: 0,
             style,
             name,
         });
@@ -296,6 +304,128 @@ pub(crate) fn list(directory: &[u8], colors: &FileColors) -> FileList {
         ))
     });
     list
+}
+
+/// The path of entry `name` in `directory`.
+fn child(directory: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut path = directory.to_vec();
+    if !path.ends_with(b"/") {
+        path.push(b'/');
+    }
+    path.extend_from_slice(name);
+    path
+}
+
+/// `path`'s parent, by its last separator.
+fn parent(path: &[u8]) -> &[u8] {
+    match path.iter().rposition(|byte| *byte == b'/') {
+        Some(0) => b"/",
+        Some(end) => &path[..end],
+        None => b"",
+    }
+}
+
+/// A tab's expanded folders. Each one's parent is the tab's directory (`root`) or itself expanded, so every
+/// expanded folder is reachable from the root and collapsing a folder collapses everything below it.
+#[derive(Default)]
+pub(crate) struct Sidebar {
+    expanded: BTreeSet<Vec<u8>>,
+    root: Vec<u8>,
+    /// The `Files::generation` the tab's listing was composed at; `None` once it needs composing again.
+    composed: Option<u64>,
+}
+
+impl Sidebar {
+    /// Expand or collapse the folder at `path`. A view may ask for a folder of a directory the shell has
+    /// already left; only folders reachable from the current one expand.
+    pub fn expand(&mut self, path: Vec<u8>, expanded: bool) {
+        if expanded {
+            let parent = parent(&path);
+            if (parent == self.root || self.expanded.contains(parent))
+                && self.nests(&path)
+                && self.expanded.len() < MAX_EXPANDED
+                && self.expanded.insert(path)
+            {
+                self.composed = None;
+            }
+        } else if self.expanded.remove(&path) {
+            self.retain();
+            self.composed = None;
+        }
+    }
+
+    /// Follow the tab into `directory`, keeping the expanded folders still reachable from it.
+    fn enter(&mut self, directory: &[u8]) {
+        if self.root != directory {
+            self.root = directory.to_vec();
+            self.retain();
+            self.composed = None;
+        }
+    }
+
+    /// Drop folders whose parent is neither the root nor expanded. A parent sorts before its children.
+    fn retain(&mut self) {
+        let mut kept = BTreeSet::new();
+        for path in std::mem::take(&mut self.expanded) {
+            let parent = parent(&path);
+            if (parent == self.root || kept.contains(parent)) && self.nests(&path) {
+                kept.insert(path);
+            }
+        }
+        self.expanded = kept;
+    }
+
+    /// Whether the entries of `path`, a folder below the root, stay within `MAX_FILE_DEPTH`: they sit one level
+    /// per path component below the root.
+    fn nests(&self, path: &[u8]) -> bool {
+        let below = &path[self.root.len().min(path.len())..];
+        let below = below.strip_prefix(b"/").unwrap_or(below);
+        below.split(|byte| *byte == b'/').count() <= MAX_FILE_DEPTH as usize
+    }
+
+    /// The directories the tab displays: its own and every expanded folder.
+    fn directories(&self) -> impl Iterator<Item = &Vec<u8>> {
+        std::iter::once(&self.root).chain(&self.expanded)
+    }
+
+    /// The root listing with each expanded folder's entries nested below it, or `None` while a listing the
+    /// tree needs is still being surveyed (the tab keeps showing its previous tree meanwhile).
+    fn compose(&self, listings: &BTreeMap<Vec<u8>, FileList>) -> Option<FileList> {
+        let root = listings.get(&self.root)?;
+        let mut tree = FileList {
+            directory: root.directory.clone(),
+            flags: root.flags,
+            entries: Vec::new(),
+        };
+        self.nest(root, 0, listings, &mut tree)?;
+        Some(tree)
+    }
+
+    fn nest(
+        &self,
+        list: &FileList,
+        depth: u32,
+        listings: &BTreeMap<Vec<u8>, FileList>,
+        tree: &mut FileList,
+    ) -> Option<()> {
+        for entry in &list.entries {
+            if tree.entries.len() == MAX_FILE_ENTRIES {
+                tree.flags |= FILES_TRUNCATED;
+                return Some(());
+            }
+            let path = child(&list.directory, &entry.name);
+            let expanded = entry.directory && self.expanded.contains(&path);
+            tree.entries.push(FileEntry {
+                expanded,
+                depth,
+                ..entry.clone()
+            });
+            if expanded {
+                self.nest(listings.get(&path)?, depth + 1, listings, tree)?;
+            }
+        }
+        Some(())
+    }
 }
 
 impl Service {
@@ -313,12 +443,11 @@ impl Service {
         let displayed = |tab: &crate::state::Tab| {
             tab.shown && tab.terminal.is_some() && tab.remote.is_none() && !tab.directory.is_empty()
         };
-        let directories = self
-            .tabs
-            .iter()
-            .filter(|tab| displayed(tab))
-            .map(|tab| tab.directory.clone())
-            .collect();
+        let mut directories = BTreeSet::new();
+        for tab in self.tabs.iter_mut().filter(|tab| displayed(tab)) {
+            tab.sidebar.enter(&tab.directory);
+            directories.extend(tab.sidebar.directories().cloned());
+        }
         files.update(&directories, &worminal_config::get().file_colors)?;
         for index in 0..self.tabs.len() {
             let tab = &mut self.tabs[index];
@@ -326,15 +455,28 @@ impl Service {
                 if tab.remote.is_none() {
                     // Displaying the tab again sends a fresh listing.
                     tab.files = None;
+                    tab.sidebar.composed = None;
                 }
                 continue;
             }
+            if tab.sidebar.composed == Some(files.generation) {
+                continue;
+            }
             // A changed directory keeps showing its previous listing until its new survey finishes.
-            let Some(body) = files.listings.get(&tab.directory) else {
+            let Some(tree) = tab.sidebar.compose(&files.listings) else {
                 continue;
             };
-            if tab.files.as_ref() != Some(body) {
-                tab.files = Some(body.clone());
+            tab.sidebar.composed = Some(files.generation);
+            let event = Event {
+                tab: 0,
+                kind: EventKind::Files(tree),
+            };
+            let Ok(frame) = v2_events::encode(&event) else {
+                continue;
+            };
+            let body = frame.body;
+            if tab.files.as_ref() != Some(&body) {
+                tab.files = Some(body);
                 self.send_files(index, None);
             }
         }

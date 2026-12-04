@@ -7,6 +7,8 @@ pub const MAX_CATALOG_TABS: usize = 4096;
 pub const MAX_CATALOG_COLORS: usize = 270;
 /// Listings stop at this many entries and set `FILES_TRUNCATED`; the sidebar never shows more.
 pub const MAX_FILE_ENTRIES: usize = 1024;
+/// Expanded folders nest at most this deep below the listed directory.
+pub const MAX_FILE_DEPTH: u32 = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Event {
@@ -54,7 +56,8 @@ pub enum EventKind {
     Files(FileList),
 }
 
-/// A directory listing for the file sidebar (`WIRE_FILES`).
+/// A directory listing for the file sidebar (`WIRE_FILES`): a tree in display order, where each expanded
+/// folder's own entries follow it one level deeper.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileList {
     pub directory: Vec<u8>,
@@ -66,6 +69,10 @@ pub struct FileList {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileEntry {
     pub directory: bool,
+    /// A folder whose entries follow it (`CommandKind::ExpandDirectory`).
+    pub expanded: bool,
+    /// Levels below the listed directory.
+    pub depth: u32,
     /// How the owning daemon's `worminal.file_colors` styles the name.
     pub style: FileStyle,
     /// One path component: nonempty, without `/` or NUL.

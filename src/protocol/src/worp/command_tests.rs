@@ -70,6 +70,14 @@ fn variants() -> Vec<CommandKind> {
         },
         CommandKind::Move { position: 3 },
         CommandKind::Release,
+        CommandKind::ExpandDirectory {
+            path: b"/home/user/src".to_vec(),
+            expanded: true,
+        },
+        CommandKind::ExpandDirectory {
+            path: vec![b'/', 0xff],
+            expanded: false,
+        },
         CommandKind::Attention(2),
         CommandKind::Subscribe,
         CommandKind::Capabilities(7),
@@ -287,6 +295,14 @@ fn v2_bytes_are_unchanged_and_malformed_commands_are_rejected() {
         }
     ))
     .is_err());
+    // Expanded folders are absolute paths the daemon can key without resolving anything.
+    for path in [&b"src"[..], b"", b"/a\0b", &[b'/'; MAX_DIRECTORY_PATH + 1]] {
+        let kind = CommandKind::ExpandDirectory {
+            path: path.to_vec(),
+            expanded: true,
+        };
+        assert!(v2_commands::encode(&Command::new(7, kind)).is_err());
+    }
     assert!(v2_commands::encode(&Command::new(
         7,
         CommandKind::Resize {

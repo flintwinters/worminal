@@ -343,9 +343,11 @@ impl Service {
                 self.reconcile_masters(now)?;
                 kind
             }
+            // The master keeps its tabs' expanded folders, as it lists their files.
             kind @ (CommandKind::Control(_)
             | CommandKind::FocusState(_)
-            | CommandKind::Navigate(_)) => kind,
+            | CommandKind::Navigate(_)
+            | CommandKind::ExpandDirectory { .. }) => kind,
             _ => return Ok(()),
         };
         if let Some(position) = self.master_position(serial) {

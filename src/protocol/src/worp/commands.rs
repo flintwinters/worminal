@@ -2,6 +2,9 @@
 use super::{launch::Launch, Request};
 use std::io;
 
+/// The longest folder path a view may expand: Linux's `PATH_MAX`.
+pub const MAX_DIRECTORY_PATH: usize = 4096;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
     Acquire,
@@ -97,6 +100,11 @@ impl Command {
                     io::ErrorKind::InvalidInput,
                     "Invalid browser URL: supply one nonempty URL up to 65536 bytes.",
                 ))
+            }
+            CommandKind::ExpandDirectory { path, .. }
+                if !path.starts_with(b"/") || path.len() > MAX_DIRECTORY_PATH || path.contains(&0) =>
+            {
+                return Err(invalid())
             }
             CommandKind::Input { bytes, .. } if bytes.len() > super::MAX_INPUT_BYTES => {
                 return Err(invalid())
@@ -230,6 +238,11 @@ pub enum CommandKind {
         position: u32,
     },
     Release,
+    /// Expand or collapse the folder at this absolute path in the tab's file sidebar (`WIRE_EXPAND_DIRECTORY`).
+    ExpandDirectory {
+        path: Vec<u8>,
+        expanded: bool,
+    },
     /// The sending view alerted this tab at this severity; the daemon relays it to the other views.
     Attention(u32),
     Subscribe,

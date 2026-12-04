@@ -196,6 +196,17 @@ pub fn decode(packet: Packet) -> io::Result<Option<Command>> {
         WIRE_MOVE => CommandKind::Move {
             position: integer(&packet.body)?,
         },
+        WIRE_EXPAND_DIRECTORY => {
+            let mut fields = Payload::new(&packet.body);
+            let expanded = match fields.u32()? {
+                0 => false,
+                1 => true,
+                _ => return Err(invalid()),
+            };
+            let path = fields.string()?.to_vec();
+            fields.finish()?;
+            CommandKind::ExpandDirectory { path, expanded }
+        }
         WIRE_ATTACH => CommandKind::Subscribe,
         WIRE_RELEASE => CommandKind::Release,
         WIRE_ATTENTION => CommandKind::Attention(if packet.body.is_empty() {
@@ -414,6 +425,11 @@ pub fn encode(command: &Command) -> io::Result<Packet> {
         CommandKind::Move { position } => {
             body.put_u32(*position)?;
             WIRE_MOVE
+        }
+        CommandKind::ExpandDirectory { path, expanded } => {
+            body.put_u32(u32::from(*expanded))?;
+            body.put_string(path)?;
+            WIRE_EXPAND_DIRECTORY
         }
         CommandKind::Subscribe => WIRE_ATTACH,
         CommandKind::Release => WIRE_RELEASE,

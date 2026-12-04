@@ -483,6 +483,9 @@ impl Service {
                 }
             }
             CommandKind::Close { .. } => self.close(index),
+            CommandKind::ExpandDirectory { path, expanded } => {
+                self.tabs[index].sidebar.expand(path, expanded);
+            }
             CommandKind::Scroll { up, amount } => self.scroll(index, client, up, amount, now)?,
             CommandKind::Key { .. }
             | CommandKind::Mouse { .. }

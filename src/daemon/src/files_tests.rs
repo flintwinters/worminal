@@ -139,3 +139,107 @@ fn watches_report_entries_added_to_displayed_directories_only() {
     assert!(files.watches.is_empty() && files.listings.is_empty());
     fs::remove_dir_all(&directory).unwrap();
 }
+
+fn sidebar(root: &[u8]) -> Sidebar {
+    let mut sidebar = Sidebar::default();
+    sidebar.enter(root);
+    sidebar
+}
+
+fn expanded(sidebar: &Sidebar) -> Vec<&str> {
+    sidebar
+        .expanded
+        .iter()
+        .map(|path| std::str::from_utf8(path).unwrap())
+        .collect()
+}
+
+#[test]
+fn expanded_folders_stay_reachable_from_the_tab_directory() {
+    let mut tree = sidebar(b"/a");
+    tree.expand(b"/a/b/c".to_vec(), true);
+    tree.expand(b"/elsewhere".to_vec(), true);
+    assert!(expanded(&tree).is_empty(), "only a visible folder expands");
+    for path in ["/a/b", "/a/b/c", "/a/b-x", "/a/b/c/d"] {
+        tree.expand(path.into(), true);
+    }
+    tree.expand(b"/a/b".to_vec(), false);
+    assert_eq!(
+        expanded(&tree),
+        ["/a/b-x"],
+        "collapsing a folder collapses its subtree"
+    );
+    tree.expand(b"/a/b".to_vec(), true);
+    tree.expand(b"/a/b/c".to_vec(), true);
+    tree.enter(b"/a/b");
+    assert_eq!(
+        expanded(&tree),
+        ["/a/b/c"],
+        "entering a folder keeps what is still below the directory"
+    );
+    tree.enter(b"/a");
+    assert!(expanded(&tree).is_empty());
+    let mut root = sidebar(b"/");
+    root.expand(b"/usr".to_vec(), true);
+    root.expand(b"/usr/lib".to_vec(), true);
+    assert_eq!(expanded(&root), ["/usr", "/usr/lib"]);
+}
+
+#[test]
+fn expansion_stops_at_the_deepest_level_a_listing_can_carry() {
+    let mut tree = sidebar(b"/r");
+    let mut path = b"/r".to_vec();
+    for _ in 0..=MAX_FILE_DEPTH {
+        path.extend_from_slice(b"/d");
+        tree.expand(path.clone(), true);
+    }
+    assert_eq!(tree.expanded.len(), MAX_FILE_DEPTH as usize);
+}
+
+#[test]
+fn expanded_folders_nest_their_entries_and_wait_for_their_listings() {
+    let directory = scratch("tree");
+    fs::create_dir_all(directory.join("src/inner")).unwrap();
+    fs::write(directory.join("src/lib.rs"), b"").unwrap();
+    fs::write(directory.join("README"), b"").unwrap();
+    let root = directory.as_os_str().as_bytes().to_vec();
+    let src = child(&root, b"src");
+    let mut tree = sidebar(&root);
+    let mut files = Files::new().unwrap();
+    settle(&mut files, &tree.directories().cloned().collect());
+    let flat = tree.compose(&files.listings).unwrap();
+    assert!(flat.entries.iter().all(|entry| !entry.expanded));
+    tree.expand(src.clone(), true);
+    assert!(
+        tree.compose(&files.listings).is_none(),
+        "the previous tree stays until the folder is listed"
+    );
+    settle(&mut files, &tree.directories().cloned().collect());
+    let nested = tree.compose(&files.listings).unwrap();
+    let shape: Vec<_> = nested
+        .entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.depth,
+                entry.expanded,
+                std::str::from_utf8(&entry.name).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (0, true, "src"),
+            (1, false, "inner"),
+            (1, false, "lib.rs"),
+            (0, false, "README")
+        ]
+    );
+    assert!(v2_events::encode(&Event {
+        tab: 0,
+        kind: EventKind::Files(nested)
+    })
+    .is_ok());
+    fs::remove_dir_all(&directory).unwrap();
+}

@@ -95,6 +95,8 @@ fn every_event_roundtrips_and_catalog_keeps_filename_bytes() {
             entries: vec![
                 FileEntry {
                     directory: true,
+                    expanded: true,
+                    depth: 0,
                     style: FileStyle {
                         attributes: ATTR_BOLD,
                         foreground: 4,
@@ -103,7 +105,16 @@ fn every_event_roundtrips_and_catalog_keeps_filename_bytes() {
                     name: b"src".to_vec(),
                 },
                 FileEntry {
+                    directory: true,
+                    expanded: false,
+                    depth: 1,
+                    style: FileStyle::default(),
+                    name: b"nested".to_vec(),
+                },
+                FileEntry {
                     directory: false,
+                    expanded: false,
+                    depth: 0,
                     style: FileStyle::default(),
                     name: vec![0xff, b' '],
                 },
@@ -286,6 +297,8 @@ fn link_events_keep_runs_and_match_borrowed_frame_bytes() {
 fn file_listings_reject_paths_unknown_flags_and_oversized_counts() {
     let entry = |name: &[u8]| FileEntry {
         directory: false,
+        expanded: false,
+        depth: 0,
         style: FileStyle::default(),
         name: name.to_vec(),
     };
@@ -315,6 +328,53 @@ fn file_listings_reject_paths_unknown_flags_and_oversized_counts() {
         },
         FileList {
             entries: vec![entry(b"a"); MAX_FILE_ENTRIES + 1],
+            ..FileList::default()
+        },
+        // An entry nests only one level below an expanded folder, and only folders expand.
+        FileList {
+            entries: vec![FileEntry {
+                    depth: 1,
+                    directory: false,
+                    expanded: false,
+                    ..entry(b"a")
+                }],
+            ..FileList::default()
+        },
+        FileList {
+            entries: vec![FileEntry {
+                    depth: 0,
+                    directory: true,
+                    expanded: false,
+                    ..entry(b"a")
+                }, FileEntry {
+                    depth: 1,
+                    directory: false,
+                    expanded: false,
+                    ..entry(b"a")
+                }],
+            ..FileList::default()
+        },
+        FileList {
+            entries: vec![FileEntry {
+                    depth: 0,
+                    directory: true,
+                    expanded: true,
+                    ..entry(b"a")
+                }, FileEntry {
+                    depth: 2,
+                    directory: false,
+                    expanded: false,
+                    ..entry(b"a")
+                }],
+            ..FileList::default()
+        },
+        FileList {
+            entries: vec![FileEntry {
+                    depth: 0,
+                    directory: false,
+                    expanded: true,
+                    ..entry(b"a")
+                }],
             ..FileList::default()
         },
         styled(FileStyle {

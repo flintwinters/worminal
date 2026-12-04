@@ -152,10 +152,17 @@ pub const WORP_READ_OUTPUT: u32 = 17;
 
 /// The listing of a shown terminal tab's working directory, sent by the daemon that owns the tab when its own
 /// `worminal.file_sidebar` is on: string directory, u32 flags (`FILES_*`), u32 count, then per entry a u32 kind
-/// (1 directory, 0 other), its style as u32 attributes, foreground and background in the cell vocabulary, and a
-/// string name. Hidden entries are omitted; folders precede files, each sorted.
+/// (`FILE_*`), a u32 depth below the directory, its style as u32 attributes, foreground and background in the
+/// cell vocabulary, and a string name. Hidden entries are omitted; folders precede files, each sorted, and an
+/// expanded folder's entries follow it one level deeper. Flags describe the listed directory itself.
 /// Only views that negotiate the feature receive it, and a view shows the column only while it has a listing.
 pub const WIRE_FILES: u32 = 45;
 pub const FILES_TRUNCATED: u32 = 1 << 0;
 pub const FILES_UNREADABLE: u32 = 1 << 1;
+pub const FILE_OTHER: u32 = 0;
+pub const FILE_DIRECTORY: u32 = 1;
+pub const FILE_EXPANDED: u32 = 2;
 pub const WIRE_FEATURE_FILES: u32 = 1 << 11;
+/// Expand (u32 1) or collapse (u32 0) the folder at an absolute string path in a terminal tab's file sidebar.
+/// The owning daemon keeps each tab's expanded folders below its working directory, so every view shows them.
+pub const WIRE_EXPAND_DIRECTORY: u32 = 46;
