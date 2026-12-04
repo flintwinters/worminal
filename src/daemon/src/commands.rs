@@ -245,7 +245,7 @@ impl Service {
                 if url.is_empty() || url.len() > 65536 {
                     return Ok(());
                 }
-                let id = self.open_browser(url)?;
+                let id = self.open_browser(url, Some(client))?;
                 if !subscribe {
                     let index = self.index(id).unwrap();
                     let reply = self.created_reply(index, now)?;

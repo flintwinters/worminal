@@ -179,26 +179,17 @@ impl Service {
         }
     }
 
-    pub fn open_terminal(
-        &mut self,
-        launch: &worminal_workspace::launch::Launch,
-        client: Option<ClientId>,
-    ) -> io::Result<usize> {
-        let id = self.new_id()?;
-        let tab = Tab::shell(id, launch, false, client, self.reaper.clone())?;
-        if client.is_none() && !tab.terminal.as_ref().unwrap().pty.launch_succeeded() {
-            return Err(io::Error::other(
-                "Program or working directory could not be opened.",
-            ));
-        }
-        // The launch inherits the active tab's directory, so the new tab joins it rather than waiting
-        // at the end for a title change that never comes (the label is already settled at creation).
+    /// Where a tab `client` opens goes: right after the tab its window shows, past that tab's title group, so
+    /// terminal and browser tabs opened from a view land beside it. Headless opens (`None`) append. A new
+    /// terminal inherits the shown tab's directory, so it joins that group rather than waiting at the end for a
+    /// title change that never comes (the label is already settled at creation).
+    fn beside_shown(&self, client: Option<ClientId>) -> usize {
         let active = client.and_then(|client| {
             self.tabs
                 .iter()
                 .position(|tab| tab.shown && tab.controller == Some(client))
         });
-        let position = active.map_or(self.tabs.len(), |index| {
+        active.map_or(self.tabs.len(), |index| {
             let mut position = index + 1;
             if worminal_config::get().group_tabs_by_title {
                 let label = self.tabs[index].label();
@@ -213,15 +204,31 @@ impl Service {
                 }
             }
             position
-        });
+        })
+    }
+
+    pub fn open_terminal(
+        &mut self,
+        launch: &worminal_workspace::launch::Launch,
+        client: Option<ClientId>,
+    ) -> io::Result<usize> {
+        let id = self.new_id()?;
+        let tab = Tab::shell(id, launch, false, client, self.reaper.clone())?;
+        if client.is_none() && !tab.terminal.as_ref().unwrap().pty.launch_succeeded() {
+            return Err(io::Error::other(
+                "Program or working directory could not be opened.",
+            ));
+        }
+        let position = self.beside_shown(client);
         self.tabs.insert(position, tab);
         self.restored_launch = false;
         Ok(position)
     }
 
-    pub fn open_browser(&mut self, url: Vec<u8>) -> io::Result<u32> {
+    pub fn open_browser(&mut self, url: Vec<u8>, client: Option<ClientId>) -> io::Result<u32> {
         let id = self.new_id()?;
-        self.tabs.push(Tab::browser(id, url));
+        let position = self.beside_shown(client);
+        self.tabs.insert(position, Tab::browser(id, url));
         self.restored_launch = false;
         Ok(id)
     }

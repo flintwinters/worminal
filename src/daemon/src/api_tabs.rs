@@ -41,7 +41,7 @@ impl Service {
                 }
             }
             Request::OpenBrowser { url } => {
-                let id = self.open_browser(url.as_bytes().to_vec())?;
+                let id = self.open_browser(url.as_bytes().to_vec(), None)?;
                 self.index(id).unwrap()
             }
             Request::Close { tab } => {

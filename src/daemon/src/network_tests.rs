@@ -113,8 +113,13 @@ impl Fixture {
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
-        for tab in &mut self.service.tabs {
-            tab.terminal.as_mut().unwrap().pty.stop();
+        for terminal in self
+            .service
+            .tabs
+            .iter_mut()
+            .filter_map(|tab| tab.terminal.as_mut())
+        {
+            terminal.pty.stop();
         }
         for _ in 0..200 {
             if self.service.reaper.reap() == 0 {
@@ -862,6 +867,40 @@ fn a_new_tab_opens_beside_the_tab_its_window_shows() {
     assert_eq!((others[0], others[1], others[3]), (1, 2, 3));
     let index = fixture.service.open_terminal(&launch, None).unwrap();
     assert_eq!(index, 4, "headless opens still append");
+}
+
+#[test]
+fn a_new_browser_tab_opens_beside_the_tab_its_window_shows() {
+    // Browser tabs (sidebar images and pages) were appended while terminals opened beside the shown tab.
+    let mut fixture = Fixture::sized(9, 80, 24, 3);
+    for (tab, name) in fixture.service.tabs.iter_mut().zip(["one", "two", "three"]) {
+        tab.directory = format!("/work/{name}").into();
+    }
+    fixture.service.tabs[1].shown = true;
+    fixture
+        .service
+        .open_browser(b"file:///a.png".to_vec(), Some(1))
+        .unwrap();
+    fixture
+        .service
+        .open_browser(b"file:///b.png".to_vec(), None)
+        .unwrap();
+    let urls: Vec<_> = fixture
+        .service
+        .tabs
+        .iter()
+        .map(|tab| tab.url.as_deref())
+        .collect();
+    assert_eq!(
+        urls[2],
+        Some(&b"file:///a.png"[..]),
+        "inserted after the shown tab"
+    );
+    assert_eq!(
+        urls[4],
+        Some(&b"file:///b.png"[..]),
+        "headless opens still append"
+    );
 }
 
 #[test]
