@@ -109,10 +109,11 @@ pub(crate) fn guess(path: &Path) -> glib::GString {
     }
 }
 
-/// Whether a Worminal browser tab shows the file at `path`: images and HTML.
+/// Whether a Worminal browser tab shows the file at `path`: images, HTML, and PDF through WebKit's built-in viewer.
 pub fn browser_shows(path: &Path) -> bool {
     crate::image_view::is_image(path)
-        || gio::content_type_get_mime_type(&guess(path)).is_some_and(|mime| mime == "text/html")
+        || gio::content_type_get_mime_type(&guess(path))
+            .is_some_and(|mime| mime == "text/html" || mime == "application/pdf")
 }
 
 /// The command of the file's default application when that application runs in a terminal (`Terminal=true`,
@@ -595,13 +596,14 @@ mod tests {
     }
 
     #[test]
-    fn images_and_html_open_in_a_browser_tab_and_other_files_do_not() {
+    fn images_html_and_pdf_open_in_a_browser_tab_and_other_files_do_not() {
         for shown in [
             "/a/b.png",
             "/a/b.JPG",
             "/a/b.svg",
             "/a/b.webp",
             "/a/index.html",
+            "/a/paper.pdf",
         ] {
             assert!(browser_shows(Path::new(shown)), "{shown}");
         }

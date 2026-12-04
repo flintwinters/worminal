@@ -59,6 +59,21 @@ def title(env, expected, process):
     raise AssertionError(f'Browser did not publish title {expected!r}; visible titles: {names!r}')
 
 
+def minimal_pdf():
+    """A one-page PDF filled with pure red, with a correct cross-reference table."""
+    fill = b'1 0 0 rg 0 0 200 200 re f'
+    objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+               b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>',
+               b'<< /Length %d >>\nstream\n%s\nendstream' % (len(fill), fill)]
+    body, offsets = b'%PDF-1.4\n', []
+    for number, content in enumerate(objects, 1):
+        offsets.append(len(body))
+        body += b'%d 0 obj\n%s\nendobj\n' % (number, content)
+    table = b''.join(b'%010d 00000 n \n' % offset for offset in offsets)
+    return (body + b'xref\n0 %d\n0000000000 65535 f \n' % (len(objects) + 1) + table
+            + b'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % (len(objects) + 1, len(body)))
+
+
 class RustBrowserTest(unittest.TestCase):
     def test_media_requires_a_gesture_and_decodes_into_private_audio(self):
         for name, mime, width in (('sample.mp3', 'audio/mpeg', 0), ('sample.wav', 'audio/wav', 0),
@@ -535,6 +550,32 @@ class RustBrowserTest(unittest.TestCase):
             env.pop('WAYLAND_DISPLAY', None)
             with (CHECKS / "rust-browser-broker.log").open('wb') as log:
                 broker_check(env, url, log, daemon)
+
+    def test_local_pdf_renders_in_the_tab_instead_of_downloading(self):
+        """Worminal is the default PDF application: WebKit's built-in PDF.js viewer must draw the file in place.
+        An unsupported type would instead start a download and leave the view blank."""
+        from Xlib import X, display
+        with (isolated_display() as private, profile(private) as env,
+              tempfile.TemporaryDirectory(prefix='rust-browser-pdf-', dir=CHECKS) as directory):
+            env.update(GDK_BACKEND='x11'); env.pop('WAYLAND_DISPLAY', None)
+            document = Path(directory) / 'document.pdf'
+            document.write_bytes(minimal_pdf())
+            with application(env, '--browser', document.as_uri()) as app:
+                wid = title(env, document.as_uri(), app)
+                server = display.Display(env['DISPLAY'])
+                try:
+                    window = server.create_resource_object('window', int(wid))
+                    deadline = time.monotonic() + 10
+                    while True:
+                        # The viewer fits the square page to its width, so the window's center lies on the page.
+                        geometry = window.get_geometry()
+                        blue, green, red = window.get_image(geometry.width // 2, geometry.height // 2,
+                                                            1, 1, X.ZPixmap, 0xffffffff).data[:3]
+                        if red > 200 and green < 60 and blue < 60: break
+                        self.assertLess(time.monotonic(), deadline, 'the PDF page was never drawn')
+                        time.sleep(.05)
+                finally:
+                    server.close()
 
     def test_selected_local_document_capability_and_explicit_reload(self):
         with (isolated_display() as display, profile(display) as env,
