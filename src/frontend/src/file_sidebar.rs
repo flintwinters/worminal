@@ -116,15 +116,45 @@ pub fn browser_shows(path: &Path) -> bool {
 }
 
 /// The command of the file's default application when that application runs in a terminal (`Terminal=true`,
-/// such as an editor). Launching it through GIO or `xdg-open` would open another terminal window, so the
-/// caller runs it in a tab instead.
+/// such as an editor) or is Worminal running one (`x-terminal-emulator -e micro %F`). Launching it through GIO
+/// or `xdg-open` would open another terminal window, slowly, so the caller runs it in a tab instead.
 pub fn terminal_command(path: &Path) -> Option<Vec<OsString>> {
     let app = gio::AppInfo::default_for_type(&guess(path), false)?;
     let desktop = app.downcast_ref::<gio::DesktopAppInfo>()?;
-    if !desktop.boolean("Terminal") {
-        return None;
+    let command = expand_exec(&desktop.commandline()?.to_string_lossy(), path)?;
+    if desktop.boolean("Terminal") {
+        Some(command)
+    } else if is_worminal(&command[0]) {
+        executed(&command)
+    } else {
+        None
     }
-    expand_exec(&desktop.commandline()?.to_string_lossy(), path)
+}
+
+/// Whether `program`, as `PATH` resolves it through any symlinks, is this executable or a sibling Worminal
+/// executable; either name accepts every command.
+fn is_worminal(program: &OsStr) -> bool {
+    let resolve = |path: &Path| std::fs::canonicalize(path).ok();
+    let (Some(program), Some(own)) = (
+        glib::find_program_in_path(program).and_then(|path| resolve(&path)),
+        std::env::current_exe().ok().and_then(|path| resolve(&path)),
+    ) else {
+        return false;
+    };
+    program == own
+        || ["worminal", "worminald"].iter().any(|name| {
+            resolve(&own.with_file_name(name)).is_some_and(|sibling| sibling == program)
+        })
+}
+
+/// The program a Worminal command line runs: everything after its first execute flag (`-e` or `--`).
+fn executed(command: &[OsString]) -> Option<Vec<OsString>> {
+    use worminal_workspace::cli_schema::Window;
+    let start = command
+        .iter()
+        .position(|word| Window::Execute.matches(word))?
+        + 1;
+    (start < command.len()).then(|| command[start..].to_vec())
 }
 
 /// A desktop entry's `Exec` line for one file: file and URL field codes become the path, `%%` a percent sign,
@@ -605,6 +635,23 @@ mod tests {
         );
         assert!(expand_exec("", path).is_none());
         assert!(expand_exec("'unterminated", path).is_none());
+    }
+
+    #[test]
+    fn worminal_entries_run_their_executed_program() {
+        let words = |words: &[&str]| words.iter().map(OsString::from).collect::<Vec<_>>();
+        assert_eq!(
+            executed(&words(&["x-terminal-emulator", "-e", "micro", "/a b"])),
+            Some(words(&["micro", "/a b"]))
+        );
+        assert_eq!(
+            executed(&words(&["worminal", "-T", "t", "--", "vim", "-e"])),
+            Some(words(&["vim", "-e"]))
+        );
+        assert_eq!(executed(&words(&["worminal", "/a"])), None);
+        assert_eq!(executed(&words(&["worminal", "-e"])), None);
+        assert!(is_worminal(std::env::current_exe().unwrap().as_os_str()));
+        assert!(!is_worminal(OsStr::new("sh")));
     }
 
     #[test]
