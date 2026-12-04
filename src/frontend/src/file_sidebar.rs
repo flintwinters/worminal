@@ -458,7 +458,9 @@ fn build(
     view.widget.connect_button_press_event(
         glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
             move |_, event| {
-            if event.button() == 1 {
+            // GTK follows a quick second press with a separate double-press event; acting on it as well opened
+            // a file twice and toggled a folder straight back.
+            if event.button() == 1 && event.event_type() == gdk::EventType::ButtonPress {
                 view.open(event.position().1);
             }
             glib::Propagation::Stop

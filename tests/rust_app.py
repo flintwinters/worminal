@@ -842,6 +842,17 @@ class RustApplicationTest(unittest.TestCase):
             wait_for(lambda: opened.exists() and opened.read_text() == f'{work}\n{note}',
                      'clicking the note did not run its terminal application in its directory')
             self.assertEqual(len(urls()), before + 1, 'the terminal application did not open a tab')
+            # Clicking a folder, which sorts first, lists its entries beneath it; clicking again hides them.
+            xdo('key', '--clearmodifiers', 'alt+1')
+            files = wait_for(lambda: inked_lines(window_object, edge), 'the listing did not return')
+            (work / 'box').mkdir()
+            (work / 'box/inside.txt').write_text('')
+            wait_for(lambda: inked_lines(window_object, edge) > files, 'the folder never listed')
+            collapsed = inked_lines(window_object, edge)
+            xdo('mousemove', '--window', wid, str(edge // 2), '19', 'click', '1')
+            wait_for(lambda: inked_lines(window_object, edge) > collapsed, 'clicking the folder did not expand it')
+            xdo('mousemove', '--window', wid, str(edge // 2), '19', 'click', '1')
+            wait_for(lambda: inked_lines(window_object, edge) == collapsed, 'clicking it again did not collapse it')
 
     def test_the_panel_lists_this_machine_first_and_selects_rows_across_the_remote_separator(self):
         from Xlib import X, display
