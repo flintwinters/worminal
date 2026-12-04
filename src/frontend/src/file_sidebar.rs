@@ -34,22 +34,17 @@ const SIDEBAR_CELLS: i32 = 24;
 /// Lines one wheel notch scrolls.
 const WHEEL_LINES: f64 = 3.0;
 
-/// The lines drawn below the header, in order: entries in the owning daemon's styles, indented by depth, folders
-/// marked with `/` behind a ▸ (collapsed) or ▾ (expanded) chevron, then a plain marker for what the listing could
-/// not show.
+/// The lines drawn below the header, in order: entries in the owning daemon's styles, indented one cell per depth,
+/// folders marked with `/`, then a plain marker for what the listing could not show.
 pub fn lines(list: &FileList) -> Vec<(FileStyle, String)> {
     let mut lines: Vec<_> = list
         .entries
         .iter()
         .map(|entry| {
-            let indent = "  ".repeat(entry.depth as usize);
+            let indent = " ".repeat(entry.depth as usize);
             let name = String::from_utf8_lossy(&entry.name);
-            let (chevron, suffix) = match (entry.directory, entry.expanded) {
-                (true, true) => ("▾ ", "/"),
-                (true, false) => ("▸ ", "/"),
-                (false, _) => ("  ", ""),
-            };
-            (entry.style, format!("{indent}{chevron}{name}{suffix}"))
+            let suffix = if entry.directory { "/" } else { "" };
+            (entry.style, format!("{indent}{name}{suffix}"))
         })
         .collect();
     let marker = if list.flags & FILES_UNREADABLE != 0 {
@@ -527,10 +522,10 @@ mod tests {
         assert_eq!(
             plain,
             [
-                (folder, "▾ src/".to_owned()),
-                (FileStyle::default(), "  ▸ inner/".to_owned()),
-                (FileStyle::default(), "    lib.rs".to_owned()),
-                (FileStyle::default(), "  README".to_owned())
+                (folder, "src/".to_owned()),
+                (FileStyle::default(), " inner/".to_owned()),
+                (FileStyle::default(), " lib.rs".to_owned()),
+                (FileStyle::default(), "README".to_owned())
             ]
         );
         assert_eq!(
