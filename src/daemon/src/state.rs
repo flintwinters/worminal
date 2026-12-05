@@ -343,12 +343,20 @@ impl Tab {
         }
     }
 
-    /// The name views paint for this tab; grouping compares it.
+    /// The name views paint for this tab.
     pub fn label(&self) -> Vec<u8> {
         if self.url.is_some() {
             return self.title.clone();
         }
         worminal_protocol::worp::events::tab_label(&self.directory, self.ssh_user.as_deref())
+    }
+
+    /// The title group: tabs of one host showing the same name. Hosts never share a group, however alike
+    /// their directories look. An unnamed tab has none.
+    pub fn group(&self) -> Option<(Option<&[u8]>, Vec<u8>)> {
+        let label = self.label();
+        let host = self.remote.as_ref().map(|remote| remote.host.as_slice());
+        (!label.is_empty()).then_some((host, label))
     }
 
     pub fn metadata(&mut self, now: i64) -> io::Result<&[u8]> {

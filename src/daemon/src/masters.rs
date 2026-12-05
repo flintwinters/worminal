@@ -62,6 +62,21 @@ pub(crate) struct RemoteTab {
     target: Option<ClientId>,
 }
 
+impl RemoteTab {
+    /// A record no link has claimed yet.
+    pub(crate) fn new(master: u64, host: Vec<u8>, id: u32) -> Self {
+        Self {
+            master,
+            host,
+            id,
+            columns: 0,
+            rows: 0,
+            sent: None,
+            target: None,
+        }
+    }
+}
+
 pub(crate) struct Master {
     pub serial: u64,
     pub host: Vec<u8>,
@@ -682,15 +697,7 @@ impl Service {
             .host
             .clone();
         let mut tab = Tab::record(self.new_id()?, title);
-        tab.remote = Some(RemoteTab {
-            master: serial,
-            host,
-            id,
-            columns: 0,
-            rows: 0,
-            sent: None,
-            target: None,
-        });
+        tab.remote = Some(RemoteTab::new(serial, host, id));
         self.tabs.push(tab);
         Ok((self.tabs.len() - 1, true))
     }

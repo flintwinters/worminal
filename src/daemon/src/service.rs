@@ -192,12 +192,11 @@ impl Service {
         active.map_or(self.tabs.len(), |index| {
             let mut position = index + 1;
             if worminal_config::get().group_tabs_by_title {
-                let label = self.tabs[index].label();
-                if !label.is_empty() {
+                if let Some(group) = self.tabs[index].group() {
                     while self
                         .tabs
                         .get(position)
-                        .is_some_and(|next| next.label() == label)
+                        .is_some_and(|next| next.group().as_ref() == Some(&group))
                     {
                         position += 1;
                     }
@@ -288,24 +287,34 @@ impl Service {
     }
 
     /// The tab takes `position` (clamped), shifting those between. Shown/controller state is per tab, not per slot.
+    /// A position inside another host's title group is refused: drags and regrouping never cross hosts.
     pub fn reorder(&mut self, index: usize, position: usize) {
         let tab = self.tabs.remove(index);
-        self.tabs.insert(position.min(self.tabs.len()), tab);
+        let position = position.min(self.tabs.len());
+        let group = |i: usize| self.tabs.get(i).and_then(Tab::group);
+        let host = tab.remote.as_ref().map(|remote| remote.host.as_slice());
+        let foreign = position
+            .checked_sub(1)
+            .and_then(group)
+            .is_some_and(|before| before.0 != host && group(position).as_ref() == Some(&before));
+        self.tabs
+            .insert(if foreign { index } else { position }, tab);
     }
 
-    /// Where a tab whose label changed belongs: beside the nearest tab with the same label, unless
-    /// a neighbour already has it. The position is for `reorder`.
+    /// Where a tab whose label changed belongs: beside the nearest tab of its group, unless
+    /// a neighbour already is one. The position is for `reorder`.
     fn group_position(&self, index: usize) -> Option<usize> {
-        let label = self.tabs[index].label();
-        let same = |i: &usize| *i != index && self.tabs[*i].label() == label;
-        if !label.is_empty()
+        let group = self.tabs[index].group();
+        let same = |i: &usize| *i != index && self.tabs[*i].group() == group;
+        if group.is_some()
             && [index.wrapping_sub(1), index + 1]
                 .iter()
-                .any(|i| self.tabs.get(*i).is_some_and(|tab| tab.label() == label))
+                .any(|i| *i < self.tabs.len() && same(i))
         {
             return None;
         }
-        let nearest = (!label.is_empty())
+        let nearest = group
+            .is_some()
             .then(|| {
                 (0..self.tabs.len())
                     .filter(same)
@@ -316,15 +325,15 @@ impl Service {
             // A renamed member can split its former group even when its new label has no match.
             let before = index.checked_sub(1).and_then(|i| self.tabs.get(i))?;
             let after = self.tabs.get(index + 1)?;
-            let previous = before.label();
-            if previous.is_empty() || previous != after.label() {
+            let previous = before.group();
+            if previous.is_none() || previous != after.group() {
                 return None;
             }
             let mut end = index + 1;
             while self
                 .tabs
                 .get(end + 1)
-                .is_some_and(|tab| tab.label() == previous)
+                .is_some_and(|tab| tab.group() == previous)
             {
                 end += 1;
             }
@@ -891,3 +900,7 @@ pub(crate) fn receive_upgrade(scope: &[u8], legacy: bool) -> io::Result<()> {
 #[cfg(test)]
 #[path = "network_tests.rs"]
 mod network_tests;
+
+#[cfg(test)]
+#[path = "grouping_tests.rs"]
+mod grouping_tests;

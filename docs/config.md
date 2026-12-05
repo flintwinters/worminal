@@ -19,7 +19,7 @@ including headless remote daemons.
 ```yaml
 worminal:
   update_notifications: true   # desktop notification when a window update is postponed, pending or failed
-  group_tabs_by_title: true    # keep matching tab names together when names change or tabs open
+  group_tabs_by_title: true    # keep one host's matching tab names together; see below
   unbookmarked_stars: false    # also show a hollow star on tabs that could be bookmarked; click it to bookmark
   restore_layout: true         # reopen windows with their last split layout, size and position (docs/layout-restore.md)
   wsl_window_frame: true       # under WSL, draw a title bar in the terminal colors instead of WSLg's
@@ -38,6 +38,9 @@ Built-in defaults come from `assets/palette.json` and `assets/font.yaml`.
 Tabs are named after their working directory's last component. While an `ssh` client is in a terminal's
 foreground the tab is purple and named after the user it connects as (`user@host`, `-l user`, `-o User=`; otherwise
 the local user, since `~/.ssh/config` is not consulted).
+
+A title group belongs to one host: this machine and each master group their own tabs, even under the same name.
+No drag or rename moves a tab into another host's group.
 
 ## Sync between devices
 
