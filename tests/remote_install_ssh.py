@@ -33,6 +33,9 @@ exec(prefix, namespace)
 source = namespace['SOURCE']
 source = source.replace("PREFIX = Path('/usr/local')",
                         'PREFIX = Path('+repr(os.environ['WORMINAL_TEST_INSTALL_PREFIX'])+')')
+if release := os.environ.get('WORMINAL_TEST_RELEASE'):
+    source = source.replace("RELEASE = 'https://api.github.com/repos/flintwinters/worminal/releases/latest'",
+                            'RELEASE = ' + repr(release))
 source = source.replace("shutil.which('worminald') or shutil.which('worminal')", 'False')
 source = source.replace('def legacy_workspace():', 'def legacy_workspace():\n    return False')
 source = source.replace('def active_workspace():', 'def active_workspace():\n    return '+str(scenario == 'active'))

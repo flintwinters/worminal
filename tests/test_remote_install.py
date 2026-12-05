@@ -272,6 +272,35 @@ class RemoteCommandTest(unittest.TestCase):
                 self.assertEqual((self.local/name).read_bytes(), (self.prefix/name).read_bytes())
         self.assertTrue(self.upgrade()['current'])
 
+    def release(self, version, corrupt=False):
+        """A published release served from files, holding the daemon and manual."""
+        assets = []
+        for role, data in (('daemon', DAEMON.read_bytes()), ('manual', b'released manual')):
+            path = self.root / remote_install.asset_name(role)
+            path.write_bytes(data)
+            digest = hashlib.sha256(b'other' if corrupt else data).hexdigest()
+            assets.append({'name': path.name, 'size': len(data), 'digest': 'sha256:' + digest,
+                           'browser_download_url': path.as_uri()})
+        index = self.root / 'release.json'
+        index.write_text(json.dumps({'tag_name': 'v' + version, 'assets': assets}))
+        return index.as_uri()
+
+    def self_update(self, release, success=True):
+        result = subprocess.run([str(DAEMON), 'update'], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                env={**self.env, 'WORMINAL_TEST_RELEASE': release}, timeout=30)
+        self.assertEqual(result.returncode, 0 if success else 1, result.stderr + result.stdout)
+        return json.loads(result.stdout)
+
+    def test_update_installs_only_a_newer_intact_release(self):
+        self.fake(self.local, '0.0.1')
+        before = (self.local/'bin/worminald').read_bytes()
+        self.assertIn('checksum', self.self_update(self.release('99.0.0', corrupt=True), success=False)['error'])
+        self.assertTrue(self.self_update(self.release('0.0.1'))['current'])
+        self.assertEqual((self.local/'bin/worminald').read_bytes(), before)
+        self.assertTrue(self.self_update(self.release('99.0.0'))['installed'])
+        self.assertEqual((self.local/'bin/worminald').read_bytes(), DAEMON.read_bytes())
+        self.assertEqual((self.local/'share/man/man1/worminal.1').read_text(), 'released manual')
+
     def test_equal_peer_and_missing_installation_change_nothing(self):
         self.fake(self.prefix, subprocess.run([str(DAEMON), '--version'], capture_output=True, text=True).stdout.split()[-1])
         before = (self.prefix/'bin/worminald').read_bytes()

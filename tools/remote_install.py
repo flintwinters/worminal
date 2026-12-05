@@ -9,9 +9,13 @@ import stat
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 from ctypes.util import find_library
 
 PREFIX = Path('/usr/local')
+# `worminald update` source; `manage.py release` publishes the assets under these names.
+RELEASE = 'https://api.github.com/repos/flintwinters/worminal/releases/latest'
 LIMIT = 64 * 1024 * 1024
 HEADER_LIMIT = 16384
 # Members of the root group can already administer the host, so its group write does not widen trust.
@@ -274,14 +278,19 @@ def bootstrap(layout, source, replace=False):
         if legacy_workspace():
             raise ValueError('A v1 Worminal workspace is active; it is never upgraded implicitly. Nothing was replaced.')
     first = first or header(sys.stdin.buffer)
+    return stage(layout, source, sys.stdin.buffer, first, replace, lambda: message({'accept': True}))
+
+
+def stage(layout, source, stream, first, replace, accept=lambda: None):
+    """Stage the offered payload privately, prove it runs here, then publish it with privilege."""
     base, layout = layout, widen(layout, first)
-    records = payload(layout, sys.stdin.buffer, first)
+    records = payload(layout, stream, first)
     if not replace:
         refuse_existing(layout)
     if os.geteuid() != 0:
         if subprocess.run(['sudo', '-n', 'true'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
             raise ValueError('Non-interactive sudo is required on the target; nothing was installed.')
-    message({'accept': True})
+    accept()
     cache = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'worminal'
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='install-', dir=cache) as directory:
@@ -290,7 +299,7 @@ def bootstrap(layout, source, replace=False):
             path = Path(directory) / record['role']
             digest = hashlib.sha256()
             with path.open('xb') as output:
-                for data in exact(sys.stdin.buffer, record['size']):
+                for data in exact(stream, record['size']):
                     digest.update(data)
                     output.write(data)
             path.chmod(0o700 if record['role'] in ('daemon', 'launcher') else 0o600)
@@ -341,12 +350,86 @@ def bootstrap(layout, source, replace=False):
             'files': [{'role': row['role'], 'sha256': row['sha256']} for row in records]}
 
 
+def asset_name(role):
+    return f'worminal-{platform.machine()}-{role}'
+
+
+def fetch(url):
+    # GitHub rejects requests without a User-Agent.
+    request = urllib.request.Request(url, headers={'User-Agent': 'worminal'})
+    return urllib.request.urlopen(request, timeout=60)
+
+
+def release_number(text):
+    try:
+        parts = tuple(int(part) for part in text.split()[-1].lstrip('v').split('.'))
+    except (ValueError, IndexError):
+        parts = ()
+    if len(parts) != 3:
+        raise ValueError('Unrecognized version; nothing was replaced.')
+    return parts
+
+
+def download(asset, output):
+    """Append one release asset to `output`, refusing bytes GitHub's recorded digest does not cover."""
+    size, digest = asset.get('size'), hashlib.sha256()
+    if type(size) is not int or not 0 < size <= LIMIT:
+        raise ValueError('Release asset exceeds the size limit.')
+    with fetch(asset['browser_download_url']) as response:
+        for data in exact(response, size):
+            digest.update(data)
+            output.write(data)
+    if asset.get('digest') != 'sha256:' + digest.hexdigest():
+        raise ValueError(f"Release asset {asset['name']} does not match its checksum; nothing was installed.")
+
+
+def update(layout, source):
+    """Replace this installation with the latest published release when that is newer."""
+    if not os.path.lexists(destinations(layout)[0][1]):
+        raise ValueError(f'Worminal is not installed in {PREFIX}. Nothing was replaced.')
+    if legacy_workspace():
+        raise ValueError('A v1 Worminal workspace is active; it is never upgraded implicitly. Nothing was replaced.')
+    version = installed_version(layout)
+    try:
+        with fetch(RELEASE) as response:
+            release = json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise ValueError('No release has been published yet.') from error
+        raise ValueError(f'GitHub refused the release query (HTTP {error.code}).') from error
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise ValueError('Cannot reach GitHub; nothing was replaced.') from error
+    latest = release['tag_name']
+    result = {'ok': True, 'installed': False, 'current': True, 'version': version, 'latest': latest}
+    if version and release_number(latest) <= release_number(version):
+        return result
+    wanted = layout['files'] + (layout.get('desktop', []) if graphics_available() else [])
+    assets = {asset['name']: asset for asset in release.get('assets', [])}
+    if missing := [asset_name(item['role']) for item in wanted if asset_name(item['role']) not in assets]:
+        raise ValueError(f'Release {latest} lacks {", ".join(missing)}; nothing was replaced.')
+    # sudo may ask on the terminal; the privileged publisher itself never prompts.
+    if os.geteuid() != 0 and sys.stdin.isatty():
+        subprocess.run(['sudo', '-v'], stdout=sys.stderr)
+    with tempfile.TemporaryFile() as payload_file:
+        records = []
+        for item in wanted:
+            asset = assets[asset_name(item['role'])]
+            download(asset, payload_file)
+            records.append({'role': item['role'], 'size': asset['size']})
+        payload_file.seek(0)
+        result = stage(layout, source, payload_file, {'files': records}, True)
+    return {**result, 'previous': version, 'latest': latest}
+
+
 def main(layout, source):
     try:
-        replace = globals().get('MODE', 'install') == 'upgrade'
+        mode = globals().get('MODE', 'install')
+        replace = mode == 'upgrade'
         if sys.argv[-1] == '--publish':
             publish(layout, sys.stdin.buffer, replace)
             message({'ok': True})
+        elif mode == 'update':
+            message(update(layout, source))
         else:
             message(bootstrap(layout, source, replace))
     except Exception as error:

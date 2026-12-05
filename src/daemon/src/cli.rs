@@ -344,6 +344,7 @@ fn detail(command: Daemon) -> Option<String> {
         Daemon::Recover => Some(RECOVER_HELP.to_owned()),
         Daemon::InstallRemote => Some(crate::remote_install::HELP.to_owned()),
         Daemon::UpgradeRemote => Some(crate::remote_install::UPGRADE_HELP.to_owned()),
+        Daemon::Update => Some(crate::remote_install::UPDATE_HELP.to_owned()),
         _ => None,
     }
 }
@@ -419,6 +420,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
         Some(Daemon::ConnectMaster) => return crate::remote_connect::run(&arguments[2..]),
         Some(Daemon::InstallRemote) => return crate::remote_install::run(&arguments[2..], false),
         Some(Daemon::UpgradeRemote) => return crate::remote_install::run(&arguments[2..], true),
+        Some(Daemon::Update) => return crate::remote_install::update(&arguments[2..]),
         Some(Daemon::Attach) => return attach(scope, &arguments[2..]),
         Some(Daemon::Config) => return crate::config_cli::run(&arguments[2..]),
         Some(Daemon::ListMasters) => return crate::master_history::run(&arguments[2..]),

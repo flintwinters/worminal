@@ -165,6 +165,14 @@ def build(portable: bool = PORTABLE):
     native_build.build_targets()
 
 
+@app.command()
+def release():
+    """Build portable binaries and publish them as GitHub release v<Cargo version>, for `worminald update`."""
+    from tools import release as releases
+    choose_daemon_linkage(True)
+    releases.publish()
+
+
 @app.command("build-site")
 def build_site(refresh_card: bool = typer.Option(False, help="Regenerate the sharing image; requires Pillow.")):
     """Build the public static website under build/site, without native application dependencies."""

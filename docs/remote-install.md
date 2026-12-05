@@ -82,6 +82,18 @@ Outcomes other than "already current" are logged to syslog.
 Run `./manage.py check-remote-install` for private mock-SSH/bootstrap and no-overwrite publication checks.
 It uses neither root nor live remote hosts.
 
+## Update from GitHub
+
+```sh
+worminald update
+```
+
+Downloads the latest published GitHub release and replaces this `/usr/local` installation when its version is newer,
+using the staging, run check, publication and hot swap described above. A graphics-capable machine also gets the
+desktop files. Each download must match GitHub's recorded SHA-256. This needs Linux, Python 3 and sudo, which may
+ask on the terminal. Releases come from `./manage.py release`, run from a clean, pushed commit after bumping the
+Cargo version; it needs the portable toolchain and an authenticated `gh`.
+
 ## Master connection history
 
 ```sh

@@ -47,7 +47,8 @@ sibling GUI host, so either name accepts every command. Add commands only to the
 `manage.py` is internal development tooling only.
 Master views attempt version sync before workspace access and try the installed bridge if sync fails.
 Remote version sync compares Cargo versions: bump the version when remote daemons need a runtime change; equal
-versions never upgrade. Release daemons build `--portable`, linking musl statically so sync works across
+versions never upgrade. `worminald update` installs a newer GitHub release (published by
+`manage.py release`) through the same bootstrap. Release daemons build `--portable`, linking musl statically so sync works across
 distributions; default native builds link glibc. Sync failures notify the desktop. Tests target the current Rust app
 and C engine, without historical application builds.
 Full checks enforce reviewed daemon CPU and network performance ceilings; never raise them automatically.

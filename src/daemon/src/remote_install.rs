@@ -35,6 +35,11 @@ Existing installations/workspaces are refused; no daemon is started and no devic
 Only matching CPU architectures are supported; the staged binary must also run on the target.\n\
 No credentials, source checkout, configuration or user state are transferred.\n";
 
+pub(crate) const UPDATE_HELP: &str = "Usage: worminald update\n\
+Download the latest GitHub release and replace this /usr/local installation when it is newer.\n\
+Requires Linux, Python 3 and sudo. Downloads are checksummed and run-checked before publication.\n\
+Files are replaced atomically; the daemon and windows hand off to them, keeping live shells.\n";
+
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::other(message.into())
 }
@@ -393,6 +398,41 @@ fn pull(
     result
 }
 
+/// The bootstrap downloads and publishes on this node; it reports one result line.
+/// Stdin stays the caller's so sudo can ask on a terminal.
+fn download_latest() -> io::Result<Value> {
+    let mut child = Command::new("python3")
+        .args(["-c", &code("update")])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let output = child.stdout.take().ok_or_else(|| invalid("No updater."));
+    let result = output.and_then(|output| receive(&mut BufReader::new(output)));
+    child.wait()?;
+    result
+}
+
+pub fn update(arguments: &[OsString]) -> io::Result<i32> {
+    match arguments {
+        [argument] if Api::Help.matches(argument) => {
+            print!("{}", cli_output::text(UPDATE_HELP));
+            Ok(0)
+        }
+        [] => Ok(report(download_latest().unwrap_or_else(failure))),
+        _ => Ok(report(failure(invalid(
+            "Run worminald update --help for usage.",
+        )))),
+    }
+}
+
+fn failure(error: io::Error) -> Value {
+    json!({"ok":false,"error":error.to_string()})
+}
+
+fn report(result: Value) -> i32 {
+    print!("{}", worminal_workspace::cli_output::reply(&result));
+    i32::from(result.get("ok").and_then(Value::as_bool) == Some(false))
+}
+
 pub fn run(arguments: &[OsString], upgrading: bool) -> io::Result<i32> {
     if arguments.len() == 1 && Api::Help.matches(&arguments[0]) {
         print!(
@@ -414,10 +454,7 @@ pub fn run(arguments: &[OsString], upgrading: bool) -> io::Result<i32> {
             }),
         _ => Err(invalid("Run worminald install-on-remote --help for usage.")),
     };
-    let mut result = match result {
-        Ok(result) => result,
-        Err(error) => json!({"ok":false,"error":error.to_string()}),
-    };
+    let mut result = result.unwrap_or_else(failure);
     if upgrading && result.get("ok").and_then(Value::as_bool) != Some(false) {
         // Settings follow versions: once both sides run compatible code, merge their worminal.yaml.
         // A failed sync is reported beside the upgrade result but never fails the upgrade.
@@ -440,14 +477,7 @@ pub fn run(arguments: &[OsString], upgrading: bool) -> io::Result<i32> {
         // Detached views discard stdout, so record changes, failures and conflicts where daemon events go.
         crate::process::diagnostic(&format!("Remote upgrade: {result}"));
     }
-    print!("{}", worminal_workspace::cli_output::reply(&result));
-    Ok(
-        if result.get("ok").and_then(Value::as_bool) == Some(false) {
-            1
-        } else {
-            0
-        },
-    )
+    Ok(report(result))
 }
 
 #[cfg(test)]
