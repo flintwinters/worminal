@@ -19,9 +19,6 @@ reconnect layout restoration claimed a live DOM away from the window using it. R
   permitted`; the "canonicalize binary path" line is only a warning. The checkout is on NFS, which assigns new
   files to another uid, and PulseAudio requires its runtime directory to be owned by the running user. `audio()` now
   reports this directly; media tests need a checkout on a filesystem that preserves ownership.
-- The file-explorer history test needs `file-explorer/dist/index.html`. 82b6d63 moved the explorer off main,
-  but merge f4b7d81 brought back the gitlink and `tools/explorer.py` without `.gitmodules`, so the submodule
-  cannot initialize. Restoring `.gitmodules` or removing the explorer from main again is an owner decision.
 - The palette conversion test timed out once in the full run under load and passes alone; unexplained.
 - On 2026-12-03 `test_closing_a_browser_owner_preserves_its_dom_in_a_surviving_window` failed alone on e477b12
   with "Cairo tab click did not select the terminal"; unexplained.

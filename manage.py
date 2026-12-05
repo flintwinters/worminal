@@ -659,19 +659,6 @@ def check_install(installed: bool = typer.Option(False, help='Verify published /
     raise typer.Exit(run([sys.executable, "tests/installation.py", *(['--installed'] if installed else [])]))
 
 
-def explorer_command(command):
-    script = ROOT / "file-explorer/manage.py"
-    if not script.exists():
-        typer.echo("Initialize the file-explorer submodule first: git submodule update --init", err=True)
-        raise typer.Exit(1)
-    from tools import explorer
-    inputs = explorer.environment()
-    status = run([sys.executable, str(script), command], env={**os.environ, **inputs})
-    if not status and command in ("build", "check"):  # Both rebuild dist/index.html.
-        explorer.record(inputs)
-    raise typer.Exit(status)
-
-
 @app.command("check-browser-target")
 def check_browser_target():
     """Check browser target detection, path encoding and terminal conversion privately."""
