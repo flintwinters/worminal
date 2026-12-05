@@ -87,7 +87,7 @@ commands! {
         InstallRemote ["install-on-remote"] "SSH_ENDPOINT" => "Bootstrap a new headless node over SSH.";
         UpgradeRemote ["upgrade-remote"] "SSH_ENDPOINT" => "Sync an older node with a newer peer.";
         ListMasters ["--list-masters"] "" => "List current and previous master connections as JSON.";
-        DetachMaster ["--detach-master"] "HOST" => "Detach this master connection; remote shells keep running.";
+        DetachMaster ["--detach-master"] "[HOST]" => "Detach this master connection, or all without HOST; remote shells keep running.";
         CloseMaster ["--close-master"] "HOST" => "Close this master connection's tabs; terminates their programs.";
         Recover ["recover"] "list | restore ID" => "List saved tab checkpoints or reopen one alongside live tabs.";
         Serve ["--serve"] "" => "Run the persistent workspace service.";

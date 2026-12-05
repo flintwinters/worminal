@@ -268,15 +268,15 @@ fn window_option_help(arguments: &[OsString]) -> Option<String> {
     ))
 }
 
-/// Master links belong to this daemon's workspace; exactly one SSH endpoint names the link.
+/// Master links belong to this daemon's workspace; an SSH endpoint names one. Detaching without an
+/// operand names them all, but an explicitly empty operand (an unset variable) is refused.
 fn master(command: Daemon, operands: &[OsString]) -> io::Result<i32> {
     use worminal_protocol::worp::commands::MasterOperation;
-    let [host] = operands else {
-        return Ok(usage(command));
+    let host = match operands {
+        [] if command == Daemon::DetachMaster => std::ffi::OsStr::new(""),
+        [host] if !host.is_empty() && host.as_bytes()[0] != b'-' => host,
+        _ => return Ok(usage(command)),
     };
-    if host.is_empty() || host.as_bytes()[0] == b'-' {
-        return Ok(usage(command));
-    }
     let operation = if command == Daemon::DetachMaster {
         MasterOperation::Detach
     } else {
@@ -484,7 +484,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
                worminald terminal | --serve | --bridge | --stop\n\
                worminald --handin NAME | --handoff NAME\n       \
                worminald --new-browser-tab [URL|FILE]\n       \
-               worminald --detach-master HOST | --close-master HOST\n       \
+               worminald --detach-master [HOST] | --close-master HOST\n       \
                worminald [OPTIONS] [PROGRAM ARG...]  (window; run worminald --help)"
         )
     );

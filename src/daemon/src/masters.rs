@@ -238,12 +238,17 @@ impl Service {
                 }
             }
             MasterOperation::Detach => {
-                let position = position.ok_or_else(|| self.unknown_master(&host))?;
-                let master = self.masters.remove(position);
+                let detached: Vec<Master> = match position {
+                    Some(position) => vec![self.masters.remove(position)],
+                    None if host.is_empty() && !self.masters.is_empty() => {
+                        std::mem::take(&mut self.masters)
+                    }
+                    None => return Err(self.unknown_master(&host)),
+                };
                 while let Some(index) = self.tabs.iter().position(|tab| {
-                    tab.remote
-                        .as_ref()
-                        .is_some_and(|remote| remote.master == master.serial)
+                    tab.remote.as_ref().is_some_and(|remote| {
+                        detached.iter().any(|master| master.serial == remote.master)
+                    })
                 }) {
                     self.close(index);
                 }
@@ -290,7 +295,9 @@ impl Service {
             .collect();
         io::Error::new(
             io::ErrorKind::NotFound,
-            if names.is_empty() {
+            if names.is_empty() && host.is_empty() {
+                "This daemon has no masters".to_owned()
+            } else if names.is_empty() {
                 format!("Master {host} is not attached; this daemon has no masters")
             } else {
                 format!(

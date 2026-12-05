@@ -450,14 +450,14 @@ class AgentApiTest(AgentApiFixture, unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('worminald api help observe', result.stdout)
             self.assertIn('bracketed paste', result.stdout)
-        for terms, command in [(('--close-master',), '--close-master'),
-                               (('close', 'master'), '--close-master'),
-                               (('close', 'connecttion'), '--close-master'),
-                               (('detach', 'master'), '--detach-master')]:
+        for terms, usage in [(('--close-master',), '--close-master HOST'),
+                             (('close', 'master'), '--close-master HOST'),
+                             (('close', 'connecttion'), '--close-master HOST'),
+                             (('detach', 'master'), '--detach-master [HOST]')]:
             result = search(*terms)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('worminald --help\n', result.stdout)
-            self.assertIn(command + ' HOST', result.stdout)
+            self.assertIn(usage, result.stdout)
         result = search('zzzzzzzzzz')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('No matching API help', result.stdout)

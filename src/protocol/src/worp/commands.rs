@@ -41,7 +41,7 @@ pub enum MasterOperation {
     Attach,
     /// Connect without prompting: restored attachments and automatic retries.
     AttachQuietly,
-    /// Stop showing the master; its tabs keep running there.
+    /// Stop showing the master, or every master if the host is empty; tabs keep running there.
     Detach,
     /// Close every tab of the master.
     Close,
@@ -66,7 +66,12 @@ impl Command {
         let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Invalid Worp command");
         match &self.kind {
             CommandKind::Call(request) => request.validate()?,
-            CommandKind::Master { host, .. } if !valid_master(host) => {
+            // Only a detachment may leave the host empty, which names every attached master.
+            CommandKind::Master {
+                operation, host, ..
+            } if !(valid_master(host)
+                || *operation == MasterOperation::Detach && host.is_empty()) =>
+            {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "Invalid master: name one SSH destination without spaces, up to 255 bytes.",

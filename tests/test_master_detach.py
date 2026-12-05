@@ -254,6 +254,7 @@ class MasterDetachTest(unittest.TestCase):
                 result = subprocess.run([executable, *arguments], env=env,
                                         capture_output=True, timeout=10)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
+                return result
             def api(host, *arguments):
                 target = {**env, 'WORMINAL_SHARED_SOCKET_SCOPE': scopes.get(host, env['WORMINAL_SHARED_SOCKET_SCOPE'])}
                 result = subprocess.run([str(runtime_binary('worminald')), 'api', *arguments],
@@ -296,7 +297,11 @@ class MasterDetachTest(unittest.TestCase):
                                      [tab['shell_pid'] for tab in local])
                     self.assertIsNone(app.poll(), 'Unrelated master window closed')
                     cli('--close-master', 'target-master', success=False)
-                    cli('--detach-master', 'other-master')
+                    # target-master is still attached, so no operand must detach both.
+                    cli('--detach-master')
+                    self.wait(lambda: all(not tab.get('host') for tab in api('', 'list')['tabs']),
+                              'every master detached')
+                    self.assertIn(b'has no masters', cli('--detach-master', success=False).stderr)
                     for tab in local:
                         api('', 'close', str(tab['id']))
                     self.assertEqual(app.wait(timeout=5), 0)

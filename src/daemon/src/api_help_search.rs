@@ -118,7 +118,11 @@ mod tests {
                 "worminald --help",
                 "--close-master HOST",
             ),
-            ("detach master", "worminald --help", "--detach-master HOST"),
+            (
+                "detach master",
+                "worminald --help",
+                "--detach-master [HOST]",
+            ),
             (
                 "--list-masters",
                 "worminald --list-masters --help",

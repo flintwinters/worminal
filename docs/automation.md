@@ -95,6 +95,7 @@ hosts are unaffected. Success means the closes were queued, not that every proce
 disconnected master, or one without tabs, is an error. A transport failure may leave partial closure; inspect the
 remaining tabs before retrying. No SSH connection or workspace is created by this command.
 `--detach-master user@host` instead forgets the master and its tab records and keeps its shells running.
+Without a host it detaches every attached master; it fails if none is attached. An empty argument is refused.
 
 ## CLI presentation
 
