@@ -25,6 +25,7 @@ from preview import audio, broker_check, Fixture, fixture, profile, service, way
 from x11 import isolated_display, close_window
 from test_window_state import private_bus
 from runtime import copy_runtime, RUST_BROWSER_MODULE
+from tools import linux
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = str(runtime_binary("worminal-rust"))
@@ -282,8 +283,8 @@ class RustBrowserTest(unittest.TestCase):
                              if Path(f'/proc/{pid}/comm').read_text().startswith('WebKitWebProces')]
                 self.assertEqual(len(renderers), 1)
                 offset = BROWSER_LOG.stat().st_size
-                identity = os.pidfd_open(renderers[0])
-                try: signal.pidfd_send_signal(identity, signal.SIGKILL)
+                identity = linux.pidfd_open(renderers[0])
+                try: linux.pidfd_send_signal(identity, signal.SIGKILL)
                 finally: os.close(identity)
                 # The owner reports this after answering WebKit's termination signal and showing recovery chrome.
                 stopped = f'worminal: renderer stopped in owner {app.pid} '.encode()

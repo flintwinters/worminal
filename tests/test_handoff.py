@@ -16,6 +16,7 @@ import unittest
 import uuid
 
 from workspace_protocol import number, string, send, wait_kind, catalog_records, stop_workspace
+from tools import linux
 
 ROOT = Path(__file__).resolve().parent.parent
 BINARIES = {2: runtime_binary(os.environ.get("WORMINAL_TEST_PREVIEW_DAEMON", "worminald"))}
@@ -234,7 +235,7 @@ class HandoffTest(HandoffFixture, unittest.TestCase):
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
             peer.settimeout(3)
             peer.connect(f"\0worminal-handoff-{os.getuid()}-{self.token}")
-            fd = os.memfd_create("invalid-handoff", os.MFD_ALLOW_SEALING)
+            fd = linux.memfd("invalid-handoff")
             try:
                 peer.sendmsg([b"H"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [fd]))])
                 self.assertEqual(peer.recv(1), b"")

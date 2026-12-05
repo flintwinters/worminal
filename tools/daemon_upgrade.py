@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # The maintenance and regression clients share one wire/catalog decoder.
 sys.path.insert(0, str(ROOT / 'tests'))
 from workspace_protocol import catalog_records, send, string, wait_kind, service_pid
+from tools import linux
 
 
 def connect(scope):
@@ -72,7 +73,7 @@ def receiver(executable, scope, ids, environment, retiring_pid=0):
     token = 'bootstrap-' + uuid.uuid4().hex
     listener = socket.socket(socket.AF_UNIX)
     receiving = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-    manifest = os.memfd_create('worminal-upgrade-identities', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    manifest = linux.memfd('worminal-upgrade-identities')
     try:
         listener.bind(f'\0worminal-workspace-v2-{os.getuid()}-{scope}')
         listener.listen(16)
@@ -80,8 +81,7 @@ def receiver(executable, scope, ids, environment, retiring_pid=0):
         receiving.listen(1)
         data = [len(ids), max(ids, default=0) + 1, retiring_pid, *ids]
         os.write(manifest, struct.pack(f'={len(data)}I', *data))
-        fcntl.fcntl(manifest, fcntl.F_ADD_SEALS,
-                    fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+        linux.seal(manifest)
         copies = [fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 64)
                   for fd in (listener.fileno(), receiving.fileno(), manifest)]
         try:
@@ -163,7 +163,7 @@ def upgrade(executable=Path('/usr/local/bin/worminald')):
     try:
         # C has committed before the receiver pauses the old donor, which is
         # still waiting for A. Do not wait for that donor's command reply.
-        donor_handle = os.pidfd_open(original)
+        donor_handle = linux.pidfd_open(original)
         try:
             with connect(scope) as donor:
                 send(donor, 27, payload=string(token), version=2)
@@ -173,7 +173,7 @@ def upgrade(executable=Path('/usr/local/bin/worminald')):
                 # Only a verified receiver permits retiring the stopped donor.
                 # SIGKILL closes its duplicate FDs without running shutdown hooks
                 # that might hang up PTYs now owned by the replacement.
-                signal.pidfd_send_signal(donor_handle, signal.SIGKILL)
+                linux.pidfd_send_signal(donor_handle, signal.SIGKILL)
                 while donor.recv(4096):
                     pass
         finally:

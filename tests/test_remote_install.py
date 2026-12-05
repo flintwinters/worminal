@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 from runtime import ROOT, CHECKS
 from tools import build, remote_install
+from tools import linux
 
 MODULES = (build.RUST_FRONTEND_MODULE, build.RUST_BROWSER_MODULE)
 DAEMON = Path(os.environ.get('WORMINAL_TEST_PREVIEW_DAEMON', str(ROOT / 'build/cargo/release/worminal-daemon')))
@@ -357,7 +358,7 @@ class RemoteCommandTest(unittest.TestCase):
                 self.assertIsNone(process.poll())
                 time.sleep(.01)
             self.assertTrue(gate.with_suffix('.waiting').exists())
-            identity = os.pidfd_open(int(pid_file.read_text()))
+            identity = linux.pidfd_open(int(pid_file.read_text()))
             process.terminate()
             process.wait(timeout=5)
             self.assertTrue(select.select([identity], [], [], 5)[0],
@@ -366,7 +367,7 @@ class RemoteCommandTest(unittest.TestCase):
             gate.touch()
             if identity is not None:
                 try:
-                    signal.pidfd_send_signal(identity, signal.SIGTERM)
+                    linux.pidfd_send_signal(identity, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
                 self.assertTrue(select.select([identity], [], [], 5)[0])

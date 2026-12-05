@@ -7,6 +7,7 @@ import socket
 import time
 from pathlib import Path
 from runtime import runtime_binary
+from tools import linux
 
 
 
@@ -128,7 +129,7 @@ def stop_workspace(env, version=2, timeout=5):
                     return  # Most display-only fixtures never start a workspace.
                 # Ask the accepting owner: SO_PEERCRED can name a retired listener creator after an upgrade.
                 pid = service_pid(peer, version)
-                identity = os.pidfd_open(pid)
+                identity = linux.pidfd_open(pid)
                 try:
                     try:
                         send(peer, 13, version=version)

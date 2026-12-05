@@ -18,6 +18,7 @@ import uuid
 
 from runtime import ROOT, RUST_FRONTEND_MODULE, RUST_FRONTEND_SYMBOL, copy_runtime
 from x11 import isolated_display
+from tools import linux
 
 
 class RustModuleTest(unittest.TestCase):
@@ -148,7 +149,7 @@ class RustModuleTest(unittest.TestCase):
                     observer.settimeout(3)
                     observer.connect(f"\0worminal-workspace-v2-{os.getuid()}-{env['WORMINAL_SHARED_SOCKET_SCOPE']}")
                     previous_pid = service_pid(observer)
-                identity = os.pidfd_open(previous_pid)
+                identity = linux.pidfd_open(previous_pid)
                 try:
                     subprocess.run([str(executable.with_name('worminald')), '--stop'], env=env,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=3)

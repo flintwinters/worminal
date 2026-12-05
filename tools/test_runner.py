@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools import timing
 from tools.paths import CHECKS
+from tools import linux
 
 # These modules use private temporary resources and do not publish shared build artifacts.
 # New or renamed suites stay serial until their resource ownership has been reviewed.
@@ -84,11 +85,11 @@ def retire_worker(process, directory):
         identity = None
         try:
             if entry.stat().st_uid != os.getuid(): continue
-            identity = os.pidfd_open(int(entry.name))
+            identity = linux.pidfd_open(int(entry.name))
             if marker not in (entry/'environ').read_bytes().split(b'\0'): continue
             identities.append(identity)
             identity = None
-            signal.pidfd_send_signal(identities[-1], signal.SIGTERM)
+            linux.pidfd_send_signal(identities[-1], signal.SIGTERM)
         except OSError:
             pass
         finally:
@@ -98,7 +99,7 @@ def retire_worker(process, directory):
             ready, _, _ = select.select(identities, [], [], 2)
             for identity in identities:
                 if identity not in ready:
-                    try: signal.pidfd_send_signal(identity, signal.SIGKILL)
+                    try: linux.pidfd_send_signal(identity, signal.SIGKILL)
                     except ProcessLookupError: pass
             deadline = time.monotonic() + 5
             for identity in identities:

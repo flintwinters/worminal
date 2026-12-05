@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 from test_handoff import HandoffFixture, ROOT, BINARIES
 from workspace_protocol import catalog_records, number, send, string, wait_kind, service_pid
+from tools import linux
 
 
 class UpgradeTest(HandoffFixture, unittest.TestCase):
@@ -32,7 +33,7 @@ class UpgradeTest(HandoffFixture, unittest.TestCase):
     def track_receivers(self, constructor):
         def tracked(*args, **kwargs):
             pid, token = constructor(*args, **kwargs)
-            self.addCleanup(self.retire_receiver, pid, os.pidfd_open(pid), args[1])
+            self.addCleanup(self.retire_receiver, pid, linux.pidfd_open(pid), args[1])
             return pid, token
         return tracked
 
@@ -48,7 +49,7 @@ class UpgradeTest(HandoffFixture, unittest.TestCase):
                 except ChildProcessError:
                     break  # The successful bootstrap already reaped its staging receiver.
                 if time.monotonic() >= deadline:
-                    try: signal.pidfd_send_signal(handle, signal.SIGKILL)
+                    try: linux.pidfd_send_signal(handle, signal.SIGKILL)
                     except ProcessLookupError: pass
                     os.waitpid(pid, 0)
                     break

@@ -17,6 +17,7 @@ from preview import profile, service, fixture, Fixture
 from runtime import ROOT, CHECKS, copy_runtime, module_path, runtime_binary, stop_application, RUST_FRONTEND_MODULE, RUST_BROWSER_MODULE
 from test_window_state import private_bus
 from x11 import isolated_display, close_window, normal_windows, window_manager
+from tools import linux
 
 
 def wait(check, message):
@@ -34,7 +35,7 @@ def open_process(pid):
     deadline = time.monotonic() + 5
     while True:
         try:
-            return os.pidfd_open(pid)
+            return linux.pidfd_open(pid)
         except OSError as failure:
             # pidfd_open reports EINVAL for a thread group without its leader; it ends as ESRCH shortly.
             if failure.errno != errno.EINVAL or time.monotonic() > deadline: raise
@@ -52,7 +53,7 @@ def stop_fixture(env):
             identity = open_process(int(process.name))
             if scope not in (process/'environ').read_bytes().split(b'\0'):
                 continue
-            signal.pidfd_send_signal(identity, signal.SIGTERM)
+            linux.pidfd_send_signal(identity, signal.SIGTERM)
             identities.append(identity)
             identity = None
         except (ProcessLookupError, FileNotFoundError, PermissionError):
@@ -65,7 +66,7 @@ def stop_fixture(env):
             poll = select.poll()
             poll.register(identity, select.POLLIN)
             if not poll.poll(5000):
-                signal.pidfd_send_signal(identity, signal.SIGKILL)
+                linux.pidfd_send_signal(identity, signal.SIGKILL)
                 if not poll.poll(5000): raise AssertionError('Private fixture process did not exit')
         finally:
             os.close(identity)

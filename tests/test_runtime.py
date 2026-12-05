@@ -16,6 +16,7 @@ from unittest.mock import patch
 from runtime import CHECKS, runtime_binary, stop_application
 from workspace_protocol import service_pid, stop_workspace
 from x11 import isolated_display
+from tools import linux
 
 
 class RuntimeCleanupTest(unittest.TestCase):
@@ -40,7 +41,7 @@ class RuntimeCleanupTest(unittest.TestCase):
                     continue
                 self.assertEqual(service_pid(peer, version), process.pid)
                 break
-        identity = os.pidfd_open(process.pid)
+        identity = linux.pidfd_open(process.pid)
         cleanup.callback(os.close, identity)
         return process, identity
 
