@@ -239,7 +239,7 @@ impl App {
             star: Box::new(glib::clone!(@weak self as app => move |id| app.toggle_bookmark(id))),
         });
         let files = crate::file_sidebar::FileSidebar::new(Rc::new(
-            glib::clone!(@weak self as app => move |target| app.open_entry(id, target)),
+            glib::clone!(@weak self as app => move |target, click| app.open_entry(id, target, click)),
         ));
         // This daemon lists every tab's files, so the column exists before the first listing arrives.
         if worminal_config::get().file_sidebar {

@@ -3,7 +3,8 @@
 //! (`worminal.file_sidebar`) and sends each listing as a `WIRE_FILES` event; pages keep their latest listing
 //! and a pane builds its column on the first it shows (or at once when the local setting is on), so a window
 //! whose daemon never lists files carries no sidebar at all. Clicking a file opens it; clicking a folder asks
-//! the daemon to expand or collapse it, and the next listing nests its entries one level deeper. Once built the column never hides: a tab without
+//! the daemon to expand or collapse it, and the next listing nests its entries one level deeper; middle-clicking
+//! a folder changes the tab's shell into it. Once built the column never hides: a tab without
 //! a listing yet (a new tab, a browser) shows it empty, so opening and switching tabs never resizes the pages.
 use crate::{
     fonts::Fonts,
@@ -173,8 +174,24 @@ pub fn expand_exec(exec: &str, path: &Path) -> Option<Vec<OsString>> {
     (!command.is_empty()).then_some(command)
 }
 
+/// Which button clicked an entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    Primary,
+    Middle,
+}
+
 /// Acts on a clicked entry.
-pub type Opener = Rc<dyn Fn(&Target)>;
+pub type Opener = Rc<dyn Fn(&Target, Click)>;
+
+/// The shell input that changes into `path`, typed into the tab like a file-manager drop: `--` and quoting keep
+/// any name a literal directory.
+pub fn change_directory(path: &Path) -> Vec<u8> {
+    let mut bytes = b"cd -- ".to_vec();
+    bytes.extend_from_slice(glib::shell_quote(path).as_bytes());
+    bytes.push(b'\r');
+    bytes
+}
 
 /// Pango attributes for a style's typeface and lines, plus an underline under the pointer; colors are painted
 /// separately.
@@ -254,14 +271,14 @@ impl View {
             self.widget.queue_draw();
         }
     }
-    /// Open or toggle the entry at pixel row `y`.
-    fn open(&self, y: f64) {
+    /// Act on the entry at pixel row `y`.
+    fn open(&self, y: f64, click: Click) {
         let Some(index) = self.entry_at(y) else {
             return;
         };
         let target = self.targets.borrow()[index].clone();
         if let Some(target) = target {
-            (self.opener)(&target);
+            (self.opener)(&target, click);
         }
     }
     /// Draw `text` on `line` in the source already set, over `background` when the style has one.
@@ -491,8 +508,13 @@ fn build(
             move |_, event| {
             // GTK follows a quick second press with a separate double-press event; acting on it as well opened
             // a file twice and toggled a folder straight back.
-            if event.button() == 1 && event.event_type() == gdk::EventType::ButtonPress {
-                view.open(event.position().1);
+            let click = match event.button() {
+                1 => Click::Primary,
+                2 => Click::Middle,
+                _ => return glib::Propagation::Stop,
+            };
+            if event.event_type() == gdk::EventType::ButtonPress {
+                view.open(event.position().1, click);
             }
             glib::Propagation::Stop
         }),
@@ -593,6 +615,14 @@ mod tests {
             ]
         );
         assert_eq!(targets(&listing(b"/", 0))[0], folder("/src", true));
+    }
+
+    #[test]
+    fn middle_clicking_a_folder_types_a_quoted_cd() {
+        assert_eq!(
+            change_directory(Path::new("/home/user/-a b'c")),
+            b"cd -- '/home/user/-a b'\\''c'\r"
+        );
     }
 
     #[test]

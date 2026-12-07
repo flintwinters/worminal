@@ -4,7 +4,7 @@ use crate::browser::Browser;
 use gtk::prelude::*;
 use std::{ffi::OsString, rc::Rc};
 use worminal_browser_api::*;
-use worminal_protocol::worp::commands::CommandKind;
+use worminal_protocol::worp::commands::{CommandKind, Control};
 use worminal_workspace::browser_target::{navigate, split_ssh_proxy};
 
 /// Whether any window hosts the tab's live view.
@@ -84,21 +84,40 @@ impl App {
             },
         );
     }
-    /// Act on an entry clicked in pane `pane`'s file sidebar: open a file, or ask the daemon owning the pane's
-    /// selected tab to toggle a folder, since it lists that tab's files and every window shows its tree.
-    pub(super) fn open_entry(self: &Rc<Self>, pane: u32, target: &crate::file_sidebar::Target) {
-        use crate::file_sidebar::Target;
+    /// Act on an entry clicked in pane `pane`'s file sidebar: open a file, ask the daemon owning the pane's
+    /// selected tab to toggle a folder, since it lists that tab's files and every window shows its tree, or on a
+    /// middle click type a `cd` into that folder into the tab, which lists it on the daemon's own host.
+    pub(super) fn open_entry(
+        self: &Rc<Self>,
+        pane: u32,
+        target: &crate::file_sidebar::Target,
+        click: crate::file_sidebar::Click,
+    ) {
+        use crate::file_sidebar::{Click, Target};
         use std::os::unix::ffi::OsStrExt;
-        match target {
-            Target::File(path) => self.open_file(pane, path),
-            Target::Folder { path, expanded } => {
-                if let Some(tab) = self.pane(pane).and_then(|pane| self.active_of(&pane)) {
+        let tab = || self.pane(pane).and_then(|pane| self.active_of(&pane));
+        match (target, click) {
+            (Target::File(path), Click::Primary) => self.open_file(pane, path),
+            (Target::File(_), Click::Middle) => {}
+            (Target::Folder { path, expanded }, Click::Primary) => {
+                if let Some(tab) = tab() {
                     let path = path.as_os_str().as_bytes().to_vec();
                     self.send(
                         tab,
                         CommandKind::ExpandDirectory {
                             path,
                             expanded: !expanded,
+                        },
+                    );
+                }
+            }
+            (Target::Folder { path, .. }, Click::Middle) => {
+                if let Some(tab) = tab() {
+                    self.send(
+                        tab,
+                        CommandKind::Input {
+                            bytes: crate::file_sidebar::change_directory(path),
+                            control: Control::Acquire,
                         },
                     );
                 }
