@@ -1,9 +1,11 @@
 //! The file sidebar: a narrow read-only column along a pane's left edge, beside its tab strip and pages, listing
-//! the files in the selected tab's working directory. The owning daemon decides whether a tab has one
+//! the files in the selected tab's working directory or a folder browsed into. The owning daemon decides whether a tab has one
 //! (`worminal.file_sidebar`) and sends each listing as a `WIRE_FILES` event; pages keep their latest listing
 //! and a pane builds its column on the first it shows (or at once when the local setting is on), so a window
-//! whose daemon never lists files carries no sidebar at all. Clicking a file opens it; clicking a folder asks
-//! the daemon to expand or collapse it, and the next listing nests its entries one level deeper. Once built the column never hides: a tab without
+//! whose daemon never lists files carries no sidebar at all. Clicks become `Action`s: clicking a file opens it;
+//! clicking a folder asks the daemon to expand or collapse it, and the next listing nests its entries one level
+//! deeper; right-clicking a folder browses into it, and the header up to its parent. Once built the column never
+//! hides: a tab without
 //! a listing yet (a new tab, a browser) shows it empty, so opening and switching tabs never resizes the pages.
 use crate::{
     fonts::Fonts,
@@ -63,6 +65,46 @@ pub enum Target {
     File(PathBuf),
     /// Expand or collapse the folder at this absolute path; `expanded` is its current state.
     Folder { path: PathBuf, expanded: bool },
+    /// The header: the listed folder itself.
+    Listed(PathBuf),
+}
+
+/// Which button clicked a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    Primary,
+    Middle,
+    Secondary,
+}
+
+/// What a click asks for. Every path is absolute on the host of the daemon that listed it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Open the file.
+    Open(PathBuf),
+    /// Expand (`true`) or collapse the folder.
+    Expand(PathBuf, bool),
+    /// List the folder at the top until the tab's shell changes directory.
+    Browse(PathBuf),
+    /// Open a new terminal tab in the folder.
+    Terminal(PathBuf),
+}
+
+/// What `click` on a line `target` does: a file opens; a folder toggles, browses on the right button and opens a
+/// terminal on the middle one. The header's right button browses up to the listed folder's parent.
+pub fn action(target: &Target, click: Click) -> Option<Action> {
+    Some(match (target, click) {
+        (Target::File(path), Click::Primary) => Action::Open(path.clone()),
+        (Target::Folder { path, expanded }, Click::Primary) => {
+            Action::Expand(path.clone(), !expanded)
+        }
+        (Target::Folder { path, .. }, Click::Secondary) => Action::Browse(path.clone()),
+        (Target::Listed(path), Click::Secondary) => Action::Browse(path.parent()?.into()),
+        (Target::Folder { path, .. } | Target::Listed(path), Click::Middle) => {
+            Action::Terminal(path.clone())
+        }
+        _ => return None,
+    })
 }
 
 /// What clicking each of `lines` does: open a file or toggle a folder by absolute path, nothing for a marker.
@@ -173,8 +215,8 @@ pub fn expand_exec(exec: &str, path: &Path) -> Option<Vec<OsString>> {
     (!command.is_empty()).then_some(command)
 }
 
-/// Acts on a clicked entry.
-pub type Opener = Rc<dyn Fn(&Target)>;
+/// Carries out a click's action.
+pub type Opener = Rc<dyn Fn(Action)>;
 
 /// Pango attributes for a style's typeface and lines, plus an underline under the pointer; colors are painted
 /// separately.
@@ -254,14 +296,17 @@ impl View {
             self.widget.queue_draw();
         }
     }
-    /// Open or toggle the entry at pixel row `y`.
-    fn open(&self, y: f64) {
-        let Some(index) = self.entry_at(y) else {
-            return;
+    /// Act on the header or entry at pixel row `y`.
+    fn open(&self, y: f64, click: Click) {
+        let target = if y < f64::from(self.metrics().height) {
+            let directory = &self.directory.borrow().0;
+            (!directory.is_empty()).then(|| Target::Listed(OsStr::from_bytes(directory).into()))
+        } else {
+            self.entry_at(y)
+                .and_then(|index| self.targets.borrow()[index].clone())
         };
-        let target = self.targets.borrow()[index].clone();
-        if let Some(target) = target {
-            (self.opener)(&target);
+        if let Some(action) = target.and_then(|target| action(&target, click)) {
+            (self.opener)(action);
         }
     }
     /// Draw `text` on `line` in the source already set, over `background` when the style has one.
@@ -491,8 +536,14 @@ fn build(
             move |_, event| {
             // GTK follows a quick second press with a separate double-press event; acting on it as well opened
             // a file twice and toggled a folder straight back.
-            if event.button() == 1 && event.event_type() == gdk::EventType::ButtonPress {
-                view.open(event.position().1);
+            let click = match event.button() {
+                1 => Click::Primary,
+                2 => Click::Middle,
+                3 => Click::Secondary,
+                _ => return glib::Propagation::Stop,
+            };
+            if event.event_type() == gdk::EventType::ButtonPress {
+                view.open(event.position().1, click);
             }
             glib::Propagation::Stop
         }),
@@ -593,6 +644,43 @@ mod tests {
             ]
         );
         assert_eq!(targets(&listing(b"/", 0))[0], folder("/src", true));
+    }
+
+    #[test]
+    fn each_button_acts_on_files_folders_and_the_header() {
+        let file = Target::File("/a/f".into());
+        let folder = Target::Folder {
+            path: "/a/b".into(),
+            expanded: true,
+        };
+        let listed = Target::Listed("/a".into());
+        let cases = [
+            (&file, Click::Primary, Some(Action::Open("/a/f".into()))),
+            (&file, Click::Middle, None),
+            (&file, Click::Secondary, None),
+            (
+                &folder,
+                Click::Primary,
+                Some(Action::Expand("/a/b".into(), false)),
+            ),
+            (
+                &folder,
+                Click::Middle,
+                Some(Action::Terminal("/a/b".into())),
+            ),
+            (
+                &folder,
+                Click::Secondary,
+                Some(Action::Browse("/a/b".into())),
+            ),
+            (&listed, Click::Primary, None),
+            (&listed, Click::Middle, Some(Action::Terminal("/a".into()))),
+            (&listed, Click::Secondary, Some(Action::Browse("/".into()))),
+            (&Target::Listed("/".into()), Click::Secondary, None),
+        ];
+        for (target, click, expected) in cases {
+            assert_eq!(action(target, click), expected, "{target:?} {click:?}");
+        }
     }
 
     #[test]

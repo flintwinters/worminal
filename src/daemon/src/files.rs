@@ -3,7 +3,8 @@
 //! removed or renamed. Hidden tabs are neither listed nor watched; nothing polls. A tab's listing is decided
 //! by the daemon that owns it: master tabs carry the master's listings (`masters`), whatever this daemon's
 //! configuration says. Folders a view expands (`Sidebar`) are listed and watched the same way, and each tab's
-//! listing nests their entries below them.
+//! listing nests their entries below them. A view may browse a tab's sidebar into another folder, which it lists
+//! instead of the working directory until the shell changes directory.
 //!
 //! The event loop never touches a listed directory. Watching or reading one on an unreachable hard mount (NFS
 //! during an outage) sleeps uninterruptibly until the server answers, so a survey thread per directory adds
@@ -325,12 +326,15 @@ fn parent(path: &[u8]) -> &[u8] {
     }
 }
 
-/// A tab's expanded folders. Each one's parent is the tab's directory (`root`) or itself expanded, so every
-/// expanded folder is reachable from the root and collapsing a folder collapses everything below it.
+/// A tab's listed folders. The `root` is the shell's directory, or one a view browsed into until the shell
+/// changes directory. Each expanded folder's parent is the root or itself expanded, so every expanded folder is
+/// reachable from the root and collapsing a folder collapses everything below it.
 #[derive(Default)]
 pub(crate) struct Sidebar {
     expanded: BTreeSet<Vec<u8>>,
     root: Vec<u8>,
+    /// The shell's directory when the sidebar last followed it.
+    shell: Vec<u8>,
     /// The `Files::generation` the tab's listing was composed at; `None` once it needs composing again.
     composed: Option<u64>,
 }
@@ -354,7 +358,20 @@ impl Sidebar {
         }
     }
 
-    /// Follow the tab into `directory`, keeping the expanded folders still reachable from it.
+    /// Follow the shell into `directory` when it changes directory, leaving any folder a view browsed into.
+    fn follow(&mut self, directory: &[u8]) {
+        if self.shell != directory {
+            self.shell = directory.to_vec();
+            self.enter(directory);
+        }
+    }
+
+    /// List `path` at the top until the shell changes directory.
+    pub fn browse(&mut self, path: Vec<u8>) {
+        self.enter(&path);
+    }
+
+    /// List `directory` at the top, keeping the expanded folders still reachable from it.
     fn enter(&mut self, directory: &[u8]) {
         if self.root != directory {
             self.root = directory.to_vec();
@@ -445,7 +462,7 @@ impl Service {
         };
         let mut directories = BTreeSet::new();
         for tab in self.tabs.iter_mut().filter(|tab| displayed(tab)) {
-            tab.sidebar.enter(&tab.directory);
+            tab.sidebar.follow(&tab.directory);
             directories.extend(tab.sidebar.directories().cloned());
         }
         files.update(&directories, &worminal_config::get().file_colors)?;

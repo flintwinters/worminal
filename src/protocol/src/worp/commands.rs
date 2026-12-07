@@ -106,7 +106,7 @@ impl Command {
                     "Invalid browser URL: supply one nonempty URL up to 65536 bytes.",
                 ))
             }
-            CommandKind::ExpandDirectory { path, .. }
+            CommandKind::ExpandDirectory { path, .. } | CommandKind::BrowseDirectory(path)
                 if !path.starts_with(b"/")
                     || path.len() > MAX_DIRECTORY_PATH
                     || path.contains(&0) =>
@@ -250,6 +250,9 @@ pub enum CommandKind {
         path: Vec<u8>,
         expanded: bool,
     },
+    /// List the folder at this absolute path in the tab's file sidebar until the shell changes directory
+    /// (`WIRE_BROWSE_DIRECTORY`).
+    BrowseDirectory(Vec<u8>),
     /// The sending view alerted this tab at this severity; the daemon relays it to the other views.
     Attention(u32),
     Subscribe,

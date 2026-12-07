@@ -207,6 +207,7 @@ pub fn decode(packet: Packet) -> io::Result<Option<Command>> {
             fields.finish()?;
             CommandKind::ExpandDirectory { path, expanded }
         }
+        WIRE_BROWSE_DIRECTORY => CommandKind::BrowseDirectory(string(&packet.body)?),
         WIRE_ATTACH => CommandKind::Subscribe,
         WIRE_RELEASE => CommandKind::Release,
         WIRE_ATTENTION => CommandKind::Attention(if packet.body.is_empty() {
@@ -430,6 +431,10 @@ pub fn encode(command: &Command) -> io::Result<Packet> {
             body.put_u32(u32::from(*expanded))?;
             body.put_string(path)?;
             WIRE_EXPAND_DIRECTORY
+        }
+        CommandKind::BrowseDirectory(path) => {
+            body.put_string(path)?;
+            WIRE_BROWSE_DIRECTORY
         }
         CommandKind::Subscribe => WIRE_ATTACH,
         CommandKind::Release => WIRE_RELEASE,

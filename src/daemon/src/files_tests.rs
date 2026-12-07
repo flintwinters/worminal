@@ -142,7 +142,7 @@ fn watches_report_entries_added_to_displayed_directories_only() {
 
 fn sidebar(root: &[u8]) -> Sidebar {
     let mut sidebar = Sidebar::default();
-    sidebar.enter(root);
+    sidebar.follow(root);
     sidebar
 }
 
@@ -183,6 +183,25 @@ fn expanded_folders_stay_reachable_from_the_tab_directory() {
     root.expand(b"/usr".to_vec(), true);
     root.expand(b"/usr/lib".to_vec(), true);
     assert_eq!(expanded(&root), ["/usr", "/usr/lib"]);
+}
+
+#[test]
+fn a_browsed_folder_stays_listed_until_the_shell_changes_directory() {
+    let mut tree = sidebar(b"/a");
+    tree.expand(b"/a/b".to_vec(), true);
+    tree.expand(b"/a/b/c".to_vec(), true);
+    tree.browse(b"/a/b".to_vec());
+    assert_eq!(tree.root, b"/a/b");
+    assert_eq!(expanded(&tree), ["/a/b/c"], "browsing keeps what is below");
+    tree.follow(b"/a");
+    assert_eq!(
+        tree.root, b"/a/b",
+        "an unchanged shell leaves the browsed folder"
+    );
+    tree.browse(b"/".to_vec());
+    assert_eq!(tree.root, b"/", "browsing may leave the shell's directory");
+    tree.follow(b"/a/x");
+    assert_eq!(tree.root, b"/a/x", "the shell's cd takes the sidebar along");
 }
 
 #[test]

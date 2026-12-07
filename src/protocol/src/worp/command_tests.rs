@@ -78,6 +78,7 @@ fn variants() -> Vec<CommandKind> {
             path: vec![b'/', 0xff],
             expanded: false,
         },
+        CommandKind::BrowseDirectory(b"/home".to_vec()),
         CommandKind::Attention(2),
         CommandKind::Subscribe,
         CommandKind::Capabilities(7),
@@ -301,6 +302,8 @@ fn v2_bytes_are_unchanged_and_malformed_commands_are_rejected() {
             path: path.to_vec(),
             expanded: true,
         };
+        assert!(v2_commands::encode(&Command::new(7, kind)).is_err());
+        let kind = CommandKind::BrowseDirectory(path.to_vec());
         assert!(v2_commands::encode(&Command::new(7, kind)).is_err());
     }
     assert!(v2_commands::encode(&Command::new(

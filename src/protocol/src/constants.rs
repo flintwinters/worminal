@@ -168,3 +168,6 @@ pub const WIRE_FEATURE_FILES: u32 = 1 << 11;
 /// Expand (u32 1) or collapse (u32 0) the folder at an absolute string path in a terminal tab's file sidebar.
 /// The owning daemon keeps each tab's expanded folders below its working directory, so every view shows them.
 pub const WIRE_EXPAND_DIRECTORY: u32 = 46;
+/// Show the folder at an absolute string path at the top of a terminal tab's file sidebar instead of its working
+/// directory, until the shell changes directory. The owning daemon keeps it, so every view browses together.
+pub const WIRE_BROWSE_DIRECTORY: u32 = 47;

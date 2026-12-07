@@ -75,7 +75,10 @@ daemon log.
   (up to 64, 32 levels deep, dropping those no longer below the tab's directory), so every window shows the same
   tree. Clicking a file opens it on the machine showing the window; hovering underlines it. Images and HTML open
   in a browser tab; a file whose default application runs in a terminal (`Terminal=true`, such as an editor) runs
-  it in a new tab in the file's directory; anything else goes to `xdg-open`.
+  it in a new tab in the file's directory; anything else goes to `xdg-open`. Middle-clicking a folder (or the
+  header) opens a new terminal tab there, on the listing daemon's host. Right-clicking a folder lists it in place of
+  the working directory, and right-clicking the header goes up to its parent; the sidebar follows the shell again
+  when it changes directory. The shell itself never receives input from the sidebar.
 - `worminal.file_colors` styles sidebar names in Worminal words, resolved by the listing daemon so a remote tab
   shows its master's colors. The daemon never reads `LS_COLORS`; `worminald config import-ls-colors` translates
   the invoking shell's value once, replacing earlier `file_colors` and reporting codes it cannot carry.

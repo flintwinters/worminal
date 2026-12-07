@@ -84,40 +84,37 @@ impl App {
             },
         );
     }
-    /// Act on an entry clicked in pane `pane`'s file sidebar: open a file, or ask the daemon owning the pane's
-    /// selected tab to toggle a folder, since it lists that tab's files and every window shows its tree.
-    pub(super) fn open_entry(self: &Rc<Self>, pane: u32, target: &crate::file_sidebar::Target) {
-        use crate::file_sidebar::Target;
+    /// Act on a click in pane `pane`'s file sidebar. Folder requests go to the daemon owning the pane's selected
+    /// tab: it lists that tab's files, so every window shows its tree, and a new terminal opens on its host.
+    pub(super) fn open_entry(self: &Rc<Self>, pane: u32, action: crate::file_sidebar::Action) {
+        use crate::file_sidebar::Action;
         use std::os::unix::ffi::OsStrExt;
-        match target {
-            Target::File(path) => self.open_file(pane, path),
-            Target::Folder { path, expanded } => {
-                if let Some(tab) = self.pane(pane).and_then(|pane| self.active_of(&pane)) {
-                    let path = path.as_os_str().as_bytes().to_vec();
-                    self.send(
-                        tab,
-                        CommandKind::ExpandDirectory {
-                            path,
-                            expanded: !expanded,
-                        },
-                    );
-                }
-            }
+        let Some(tab) = self.pane(pane).and_then(|pane| self.active_of(&pane)) else {
+            return;
+        };
+        let bytes = |path: std::path::PathBuf| path.into_os_string().as_bytes().to_vec();
+        match action {
+            Action::Open(path) => self.open_file(tab, &path),
+            Action::Expand(path, expanded) => self.send(
+                tab,
+                CommandKind::ExpandDirectory {
+                    path: bytes(path),
+                    expanded,
+                },
+            ),
+            Action::Browse(path) => self.send(tab, CommandKind::BrowseDirectory(bytes(path))),
+            Action::Terminal(path) => self.open_terminal(tab, Some(path), Vec::new()),
         }
     }
-    /// Open a file clicked in pane `pane`'s file sidebar: in a new browser tab when the browser displays its type,
-    /// else in its default application. Terminal applications run in a new tab beside that pane's tab, in the
+    /// Open a file clicked in the file sidebar of tab `near`: in a new browser tab when the browser displays its
+    /// type, else in its default application. Terminal applications run in a new tab beside `near`, in the
     /// file's directory, rather than in another terminal window.
-    fn open_file(self: &Rc<Self>, pane: u32, path: &std::path::Path) {
+    fn open_file(self: &Rc<Self>, near: u32, path: &std::path::Path) {
         let opened = if crate::file_sidebar::browser_shows(path) {
             glib::filename_to_uri(path, None)
                 .map(|uri| self.open_browser(&uri))
                 .map_err(|error| error.to_string())
         } else if let Some(command) = crate::file_sidebar::terminal_command(path) {
-            let near = self
-                .pane(pane)
-                .and_then(|pane| self.active_of(&pane))
-                .unwrap_or(self.active.get());
             self.open_terminal(near, path.parent().map(Into::into), command);
             Ok(())
         } else {
