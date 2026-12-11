@@ -744,6 +744,58 @@ class RustApplicationTest(unittest.TestCase):
             wait_for(lambda: str(other) not in saved.read_text(), 'Delete did not remove the bookmark')
             self.assertEqual(len(tabs()), 2)
 
+    def test_the_shared_file_sidebar_follows_the_focused_pane(self):
+        from Xlib import X, display
+        with isolated_display() as env, ExitStack() as cleanup:
+            root = CHECKS / f'focused-sidebar-{os.getpid()}'
+            shutil.rmtree(root, ignore_errors=True)
+            first, second = root / 'first', root / 'second-distinct-directory'
+            first.mkdir(parents=True)
+            second.mkdir()
+            self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+            config = root / 'config/worminal/worminal.yaml'
+            config.parent.mkdir(parents=True)
+            config.write_text('worminal: {file_sidebar: true}\n')
+            env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'),
+                       XDG_STATE_HOME=str(root / 'state'), SHELL='/bin/sh')
+            env.pop('WAYLAND_DISPLAY', None)
+            app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Focused sidebar', '-o', '-',
+                                    '-e', '/bin/sh', '-c', 'while :; do sleep .2; done'],
+                                   env=env, cwd=first, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.addCleanup(lambda: self.stop(app))
+            wid = window(env, app)
+            xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
+            api = lambda *args: subprocess.check_output([str(runtime_binary('worminald')), 'api', *args],
+                                                        env=env, text=True)
+            server = display.Display(env['DISPLAY'])
+            cleanup.callback(server.close)
+            view = server.create_resource_object('window', int(wid))
+            xdo('windowfocus', '--sync', wid)
+            xdo('windowmove', wid, '0', '0')
+            size_window(env, wid, 900, 500)
+            def wait_for(condition, message):
+                deadline = time.monotonic() + 8
+                while not condition():
+                    self.assertIsNone(app.poll())
+                    self.assertLess(time.monotonic(), deadline, message)
+                    time.sleep(.05)
+            header = lambda: image_bytes(view.get_image(0, 0, 300, 40, X.ZPixmap, 0xffffffff))
+            wait_for(lambda: len(json.loads(api('list'))['tabs']) == 1, 'first terminal did not open')
+            time.sleep(.5)
+            first_header = header()
+            api('open', '--cwd', str(second), '--', '/bin/sh', '-c', 'while :; do sleep .2; done')
+            wait_for(lambda: len(json.loads(api('list'))['tabs']) == 2, 'second terminal did not open')
+            xdo('key', '--clearmodifiers', 'alt+2')
+            wait_for(lambda: header() != first_header, 'sidebar did not show the second directory')
+            xdo('key', '--clearmodifiers', 'alt+shift+Right')
+            wait_for(lambda: header() != first_header, 'splitting lost the second directory')
+            time.sleep(.3)
+            second_header = header()
+            xdo('key', '--clearmodifiers', 'ctrl+alt+Left')
+            wait_for(lambda: header() != second_header, 'sidebar did not follow focus to the first pane')
+            xdo('key', '--clearmodifiers', 'ctrl+alt+Right')
+            wait_for(lambda: header() == second_header, 'sidebar did not return to the second pane')
+
     def test_the_file_sidebar_lists_the_tab_directory_and_follows_its_changes(self):
         from Xlib import X, display
         with isolated_display() as env, ExitStack() as cleanup:
@@ -802,6 +854,14 @@ class RustApplicationTest(unittest.TestCase):
             for name in ('alpha', 'beta', 'gamma', 'delta'):
                 (work / name).mkdir()
             wait_for(lambda: inked_lines(window_object, edge) > empty, 'new entries never reached the sidebar')
+            def drag_divider(at, distance):
+                xdo('mousemove', '--window', wid, str(at + 1), '250', 'mousedown', '1')
+                xdo('mousemove', '--sync', '--window', wid, str(at + distance + 1), '250', 'mouseup', '1')
+                xdo('mousemove', '--window', wid, '10', '450')
+            old_edge = edge
+            drag_divider(edge, 80)
+            edge = wait_for(lambda: (value if (value := file_edge()) and value > old_edge + 40 else None),
+                            'dragging the file sidebar did not resize it')
             # The history and bookmarks panel replaces the file column, rather than adding a second one.
             # At the empty middle row each sidebar draws a single faint vertical edge.
             def edges():
@@ -819,6 +879,10 @@ class RustApplicationTest(unittest.TestCase):
             xdo('key', '--clearmodifiers', 'ctrl+shift+b')
             wait_for(lambda: header() != history_header, 'bookmarks did not replace history')
             self.assertFalse(any(x > edge + 40 for x in edges()), 'bookmarks added another sidebar')
+            old_edge = edge
+            drag_divider(edge, -50)
+            edge = wait_for(lambda: (value if (value := file_edge()) and value < old_edge - 25 else None),
+                            'dragging the bookmarks sidebar did not resize it')
             xdo('key', '--clearmodifiers', 'Escape')
             wait_for(lambda: edge in edges() and not any(x > edge + 40 for x in edges())
                      and inked_lines(window_object, edge) > empty,

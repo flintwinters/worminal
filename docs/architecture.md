@@ -146,7 +146,7 @@ activation remains compositor policy.
 
 Ctrl+Shift+B (or P) opens a collapsible side panel beside the panes (`panel.rs`, glue in `app_panel.rs`).
 It is a Cairo list in the terminal's font and palette. Bookmarks is the first tab, and further lists implement
-`PanelTab` (`panel_tabs.rs`). The panel temporarily replaces the per-pane file sidebars, which return when it closes. All sidebars start at the same width and use the same draggable GTK split divider as panes. The list widget exists only while open. Bookmarks are stored in the user's
+`PanelTab` (`panel_tabs.rs`). The window has one sidebar and one draggable divider: the panel and the focused pane’s file listing are interchangeable views of it, sharing its width. The list widget exists only while open. Bookmarks are stored in the user's
 `$XDG_CONFIG_HOME/worminal/bookmarks.yaml` (`workspace/src/bookmarks.rs`; `docs/bookmarks.md`): terminal
 directories with an optional SSH master, URLs, and servers (`host:`, validated SSH endpoints), never commands. Opening a
 server starts `sh -ic 'trap : INT; ssh "$1"; exec "$SHELL"'` in a new local tab with the endpoint as `$1`: ssh gets

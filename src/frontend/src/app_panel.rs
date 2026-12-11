@@ -1,5 +1,5 @@
 //! The side panel's window glue: opening and closing it, the lists it shows and what its actions do; and each
-//! terminal page's file sidebar, which shows the listings its daemon sends.
+//! the file view, which shows the active tab's listing from its daemon.
 use super::{bookmarks::store, App};
 use crate::panel::{BookmarksTab, Callbacks, PanelAction, PanelTab};
 use crate::panel_tabs::HistoryTab;
@@ -8,6 +8,15 @@ use std::rc::Rc;
 use worminal_protocol::worp::events::FileList;
 
 impl App {
+    pub(super) fn initialize_file_sidebar(self: &Rc<Self>) {
+        let files = crate::file_sidebar::FileSidebar::new(Rc::new(
+            glib::clone!(@weak self as app => move |action| app.open_entry(app.focused_pane().id, action)),
+        ));
+        if worminal_config::get().file_sidebar {
+            files.reserve(self.panel.sidebar(), &self.fonts, &Default::default());
+        }
+        assert!(self.files.set(files).is_ok());
+    }
     /// Ctrl+Shift+B (or P): open the panel; if it is open but the keyboard is elsewhere, move the keyboard to it;
     /// if it already has the keyboard, close it.
     pub(super) fn toggle_panel(self: &Rc<Self>) {
@@ -44,7 +53,6 @@ impl App {
                 .map(|page| page.palette.clone())
         };
         let Some(palette) = palette else { return };
-        self.suppress_file_sidebars(true);
         self.panel.open(
             self.fonts.clone(),
             palette,
@@ -60,7 +68,6 @@ impl App {
     /// Free the panel and give the keyboard back to the tab being viewed.
     pub(super) fn close_panel(self: &Rc<Self>) {
         self.panel.close();
-        self.suppress_file_sidebars(false);
         match self.terminal(self.active.get()) {
             Some(terminal) => terminal.widget().grab_focus(),
             None if self.active.get() != 0 => self.claim_browser(self.active.get()),
@@ -115,7 +122,7 @@ impl App {
             }
         }
     }
-    /// A tab's directory listing from the daemon that owns it, shown in its pane's file sidebar.
+    /// A tab's directory listing from its daemon, shown when its pane is active.
     pub(super) fn show_files(&self, tab: u32, list: &FileList) {
         let mut pages = self.pages.borrow_mut();
         let Some(page) = pages

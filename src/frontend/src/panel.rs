@@ -648,6 +648,9 @@ impl SidePanel {
     pub fn widget(&self) -> &gtk::Paned {
         self.sidebar.widget()
     }
+    pub fn sidebar(&self) -> &crate::sidebar::Sidebar {
+        &self.sidebar
+    }
     pub fn is_open(&self) -> bool {
         self.view.borrow().is_some()
     }
@@ -738,6 +741,7 @@ impl SidePanel {
         self.sidebar.show(
             &view.widget,
             crate::sidebar::DEFAULT_CELLS * view.metrics().width,
+            true,
         );
         view.reload();
         view.widget.grab_focus();

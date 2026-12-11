@@ -84,7 +84,7 @@ impl App {
             },
         );
     }
-    /// Act on a click in pane `pane`'s file sidebar. Folder requests go to the daemon owning the pane's selected
+    /// Act on a click in the active pane's file view. Folder requests go to the daemon owning its selected
     /// tab: it lists that tab's files, so every window shows its tree, and a new terminal opens on its host.
     pub(super) fn open_entry(self: &Rc<Self>, pane: u32, action: crate::file_sidebar::Action) {
         use crate::file_sidebar::Action;

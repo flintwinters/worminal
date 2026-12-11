@@ -312,6 +312,8 @@ struct App {
     early_keys: RefCell<VecDeque<gdk::EventKey>>,
     /// The side panel over the panes; hidden until it is opened.
     panel: crate::panel::SidePanel,
+    /// The file view displayed in the same sidebar as the panel.
+    files: std::cell::OnceCell<crate::file_sidebar::FileSidebar>,
     /// The saved bookmarks as last read, for the stars on the tab strip.
     bookmarks: RefCell<Vec<worminal_workspace::bookmarks::Bookmark>>,
 }
@@ -429,8 +431,10 @@ impl App {
             geometry_pending: Cell::new(true),
             early_keys: RefCell::new(VecDeque::new()),
             panel,
+            files: std::cell::OnceCell::new(),
             bookmarks: RefCell::new(bookmarks::load()),
         });
+        app.initialize_file_sidebar();
         app.start_panes();
         app.begin_restore(staged);
         app.window.connect_key_press_event(

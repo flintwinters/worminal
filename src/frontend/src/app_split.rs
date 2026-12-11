@@ -23,11 +23,9 @@ type Rect = (f64, f64, f64, f64);
 /// One tab strip above the notebook holding just its tabs.
 pub(super) struct Pane {
     pub(super) id: u32,
-    widget: gtk::Paned,
-    sidebar: crate::sidebar::Sidebar,
+    widget: gtk::Box,
     pub(super) notebook: gtk::Notebook,
     pub(super) strip: Tabs,
-    files: crate::file_sidebar::FileSidebar,
 }
 /// The content area: the pane tree, whose leaves are pane ids.
 /// Where removed pages lived: the closed active tab's pane keeps focus, and a tab whose kind changes (a terminal
@@ -197,13 +195,9 @@ impl App {
         notebook.set_show_tabs(false);
         notebook.set_show_border(false);
         let strip = Tabs::new(self.fonts.clone());
-        // The file sidebar runs the pane's full height, so the strip spans only the pages beside it.
-        let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        column.pack_start(strip.widget(), false, false, 0);
-        column.pack_start(&notebook, true, true, 0);
-        let sidebar = crate::sidebar::Sidebar::new(&column);
-        sidebar.set_suppressed(self.panel.is_open());
-        let widget = sidebar.widget().clone();
+        let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        widget.pack_start(strip.widget(), false, false, 0);
+        widget.pack_start(&notebook, true, true, 0);
         // GTK maps the new child in its default switch handler. Focus it afterwards.
         notebook.connect_local("switch-page", true, glib::clone!(@weak self as app => @default-return None, move |values| {
             if app.syncing.get() { return None; }
@@ -240,20 +234,11 @@ impl App {
             })),
             star: Box::new(glib::clone!(@weak self as app => move |id| app.toggle_bookmark(id))),
         });
-        let files = crate::file_sidebar::FileSidebar::new(Rc::new(
-            glib::clone!(@weak self as app => move |action| app.open_entry(id, action)),
-        ));
-        // This daemon lists every tab's files, so the column exists before the first listing arrives.
-        if worminal_config::get().file_sidebar {
-            files.reserve(&sidebar, &self.fonts, &Default::default());
-        }
         let pane = Rc::new(Pane {
             id,
             widget,
-            sidebar,
             notebook,
             strip,
-            files,
         });
         self.panes.list.borrow_mut().push(pane.clone());
         pane
@@ -308,10 +293,12 @@ impl App {
             .map(|page| page.id)
             .collect()
     }
-    /// Show the pane's selected tab's listing in its file sidebar.
+    /// The single file view follows the focused pane's selected tab.
     pub(super) fn show_sidebar(&self, pane: &Pane) {
+        if pane.id != self.panes.focused.get() {
+            return;
+        }
         let active = self.active_of(pane);
-        // Clone out of the pages: building the column runs GTK code that may reenter the window.
         let shown = self
             .pages
             .borrow()
@@ -319,14 +306,15 @@ impl App {
             .find(|page| Some(page.id) == active)
             .map(|page| (page.palette.clone(), page.files.clone()));
         if let Some((palette, list)) = shown {
-            pane.files
-                .show(&pane.sidebar, &self.fonts, &palette, list.as_deref());
-        }
-    }
-    /// The window-wide panel replaces pane file sidebars until it closes.
-    pub(super) fn suppress_file_sidebars(&self, suppressed: bool) {
-        for pane in self.panes() {
-            pane.sidebar.set_suppressed(suppressed);
+            if let Some(files) = self.files.get() {
+                files.show(
+                    self.panel.sidebar(),
+                    &self.fonts,
+                    &palette,
+                    list.as_deref(),
+                    !self.panel.is_open(),
+                );
+            }
         }
     }
     pub(super) fn panes(&self) -> Vec<Rc<Pane>> {

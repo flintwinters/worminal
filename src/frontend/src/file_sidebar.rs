@@ -1,12 +1,8 @@
-//! The file sidebar: a narrow read-only column along a pane's left edge, beside its tab strip and pages, listing
-//! the files in the selected tab's working directory or a folder browsed into. The owning daemon decides whether a tab has one
-//! (`worminal.file_sidebar`) and sends each listing as a `WIRE_FILES` event; pages keep their latest listing
-//! and a pane builds its column on the first it shows (or at once when the local setting is on), so a window
-//! whose daemon never lists files carries no sidebar at all. Clicks become `Action`s: clicking a file opens it;
-//! clicking a folder asks the daemon to expand or collapse it, and the next listing nests its entries one level
-//! deeper; right-clicking a folder browses into it, and the header up to its parent. Once built the column never
-//! hides: a tab without
-//! a listing yet (a new tab, a browser) shows it empty, so opening and switching tabs never resizes the pages.
+//! The window sidebar's file view lists the focused terminal's working directory or a browsed folder.
+//! The owning daemon sends listings; pages retain their latest one. The view is created on the first listing,
+//! or reserved when local configuration enables it, and stays empty for tabs without a listing. Folder clicks
+//! send expand or browse requests to the owning daemon; file clicks open the selected entry.
+
 use crate::{
     fonts::Fonts,
     graphics_ffi,
@@ -414,34 +410,39 @@ impl View {
     }
 }
 
-/// A pane's sidebar.
+/// The window's file view.
 pub struct FileSidebar(RefCell<Option<Rc<View>>>, Opener);
 
 impl FileSidebar {
     pub fn new(opener: Opener) -> Self {
         Self(RefCell::default(), opener)
     }
-    /// Build the empty column at the start of `pane` before any listing arrives.
+    /// Reserve the empty file view before any listing arrives.
     pub fn reserve(
         &self,
         pane: &crate::sidebar::Sidebar,
         fonts: &Rc<RefCell<Fonts>>,
         palette: &Rc<RefCell<Palette>>,
     ) {
-        self.0
+        let view = self
+            .0
             .borrow_mut()
             .get_or_insert_with(|| build(pane, fonts, palette, &self.1))
-            .widget
-            .show();
+            .clone();
+        pane.show(
+            &view.widget,
+            crate::sidebar::DEFAULT_CELLS * view.metrics().width,
+            true,
+        );
     }
-    /// Show the selected tab's `list` at the start of `pane` in its `palette`; an existing column stays, empty,
-    /// for a tab without one.
+    /// Update the active tab's listing and palette, selecting the file view unless another view is open.
     pub fn show(
         &self,
         pane: &crate::sidebar::Sidebar,
         fonts: &Rc<RefCell<Fonts>>,
         palette: &Rc<RefCell<Palette>>,
         list: Option<&FileList>,
+        select: bool,
     ) {
         let view = match (&mut *self.0.borrow_mut(), list) {
             (Some(view), _) => view.clone(),
@@ -464,7 +465,11 @@ impl FileSidebar {
         *view.targets.borrow_mut() = targets;
         view.hover.set(None);
         *view.palette.borrow_mut() = palette.clone();
-        view.widget.show();
+        pane.show(
+            &view.widget,
+            crate::sidebar::DEFAULT_CELLS * view.metrics().width,
+            select,
+        );
         view.widget.queue_draw();
     }
 }
@@ -547,6 +552,7 @@ fn build(
     pane.show(
         &view.widget,
         crate::sidebar::DEFAULT_CELLS * view.metrics().width,
+        false,
     );
     view
 }

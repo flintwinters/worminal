@@ -31,7 +31,7 @@ pub struct Settings {
     pub wsl_window_frame: bool,
     /// Windows reopen with the split layout, size and position they last had (`docs/layout-restore.md`).
     pub restore_layout: bool,
-    /// Terminal tabs show their working directory's contents in a column at their left edge. The daemon that
+    /// The window sidebar shows the active terminal's working directory. The daemon that
     /// owns a tab decides, so a master's own configuration governs its tabs in every window.
     pub file_sidebar: bool,
     /// How the file sidebar styles names, resolved by the daemon that lists them.
