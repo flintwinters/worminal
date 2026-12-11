@@ -151,7 +151,7 @@ fn row_label(bookmark: &Bookmark, home: Option<&str>) -> String {
 }
 impl PanelTab for BookmarksTab {
     fn title(&self) -> &str {
-        "Bookmarks"
+        "Pins"
     }
     fn rows(&self) -> Vec<String> {
         self.items
@@ -168,7 +168,7 @@ impl PanelTab for BookmarksTab {
         (local > 0 && local < self.items.len()).then_some((local, "Remote"))
     }
     fn empty(&self) -> &str {
-        "No bookmarks yet. Ctrl+Shift+D bookmarks the current tab; a adds a server."
+        "No pins yet. Ctrl+Shift+D pins the current tab; a adds a server."
     }
     fn add_prompt(&self) -> Option<&str> {
         Some("Add server (user@host or user@host:port; 22 is the default)")

@@ -99,6 +99,13 @@ impl View {
 
     fn update_tab_entries(&mut self) {
         let show_empty_stars = worminal_config::get().unbookmarked_stars;
+        // Restore daemon order before partitioning, so unpinning returns a tab to its original group order.
+        self.tabs
+            .sort_by_key(|tab| self.order.iter().position(|id| *id == tab.id));
+        worminal_workspace::tab_view::pins_first(&mut self.tabs, |tab| {
+            Self::bookmark_target(tab)
+                .is_some_and(|target| self.bookmarks.iter().any(|pin| pin.target == target))
+        });
         self.tab_entries = self
             .tabs
             .iter()

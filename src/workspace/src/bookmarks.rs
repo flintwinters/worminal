@@ -23,7 +23,7 @@ pub const MAX_BOOKMARKS: usize = 256;
 const DEFAULT_SSH_PORT: u16 = 22;
 const PATH_BYTES: usize = 4096;
 const TITLE_BYTES: usize = 256;
-const HEADER: &str = "# Worminal bookmarks: `directory: /abs/path` (optional `master: user@host`), `url: ...` or\n\
+const HEADER: &str = "# Worminal saved entries: `directory: /abs/path` (optional `master: user@host`), `url: ...` or\n\
 # `host: user@host` (optional `port`), each with an optional `title`. Hand edits are fine; the app rewrites this file without comments.\n";
 
 /// What a bookmark opens. Two bookmarks with the same target are the same bookmark.
@@ -79,7 +79,7 @@ pub struct Bookmarks {
 fn invalid(reason: impl std::fmt::Display) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
-        format!("Invalid bookmarks file ({reason}); fix or remove the file, it is never reset."),
+        format!("Invalid pins file ({reason}); fix or remove the file, it is never reset."),
     )
 }
 
@@ -128,14 +128,14 @@ impl Bookmark {
             .is_some_and(|title| !plain(title, TITLE_BYTES))
         {
             return Err(rejected(
-                "Bookmark title must be 1-256 bytes without control characters.",
+                "Pin title must be 1-256 bytes without control characters.",
             ));
         }
         match &self.target {
             Target::Terminal { directory, master } => {
                 if !directory.starts_with('/') || !plain(directory, PATH_BYTES) {
                     return Err(rejected(
-                        "Bookmark directory must be an absolute path of up to 4096 bytes.",
+                        "Pin directory must be an absolute path of up to 4096 bytes.",
                     ));
                 }
                 if let Some(master) = master {
@@ -145,13 +145,13 @@ impl Bookmark {
             Target::Host { endpoint, port } => {
                 validate_endpoint(endpoint)?;
                 if *port == Some(0) {
-                    return Err(rejected("Bookmark port must be 1-65535."));
+                    return Err(rejected("Pin port must be 1-65535."));
                 }
             }
             Target::Web { url } => {
                 if !plain(url, PATH_BYTES) || url.chars().any(char::is_whitespace) {
                     return Err(rejected(
-                        "Bookmark URL must be 1-4096 bytes without spaces or control characters.",
+                        "Pin URL must be 1-4096 bytes without spaces or control characters.",
                     ));
                 }
             }
@@ -171,7 +171,7 @@ fn text(value: &Value) -> Option<String> {
 
 fn decode_entry(entry: Value) -> io::Result<Bookmark> {
     let Value::Mapping(fields) = entry else {
-        return Err(invalid("each bookmark is a mapping"));
+        return Err(invalid("each pin is a mapping"));
     };
     let (mut directory, mut master, mut url, mut host, mut title, mut port) =
         (None, None, None, None, None, None);
@@ -212,7 +212,7 @@ fn decode_entry(entry: Value) -> io::Result<Bookmark> {
         (None, _, _, Some(_)) => return Err(invalid("`master` belongs to a `directory`")),
         _ => {
             return Err(invalid(
-                "each bookmark has exactly one of `directory`, `url` or `host`",
+                "each pin has exactly one of `directory`, `url` or `host`",
             ))
         }
     };
@@ -238,12 +238,12 @@ fn decode(text: &str) -> io::Result<Vec<Bookmark>> {
             _ => return Err(invalid("`bookmarks` must be a list")),
         };
         if entries.len() > MAX_BOOKMARKS {
-            return Err(invalid(format!("more than {MAX_BOOKMARKS} bookmarks")));
+            return Err(invalid(format!("more than {MAX_BOOKMARKS} pins")));
         }
         for entry in entries {
             let bookmark = decode_entry(entry)?;
             if bookmarks.iter().any(|old| old.target == bookmark.target) {
-                return Err(invalid("the same bookmark is listed twice"));
+                return Err(invalid("the same pin is listed twice"));
             }
             bookmarks.push(bookmark);
         }
@@ -305,7 +305,7 @@ impl Bookmarks {
         yamlfile::update(
             &self.path,
             &|reason| invalid(reason),
-            "Bookmarks are busy; try again.",
+            "Pins are busy; try again.",
             || {
                 let mut bookmarks = self.list()?;
                 if !change(&mut bookmarks)? {
@@ -313,7 +313,7 @@ impl Bookmarks {
                 }
                 let bytes = encode(&bookmarks)?;
                 if bytes.len() > FILE_LIMIT {
-                    return Err(rejected("Bookmarks are full; remove one first."));
+                    return Err(rejected("Pins are full; remove one first."));
                 }
                 Ok(Some(bytes))
             },
@@ -328,7 +328,7 @@ impl Bookmarks {
                 return Ok(false);
             }
             if bookmarks.len() >= MAX_BOOKMARKS {
-                return Err(rejected("Bookmarks are full; remove one first."));
+                return Err(rejected("Pins are full; remove one first."));
             }
             bookmarks.push(bookmark);
             Ok(true)
@@ -374,7 +374,7 @@ impl Bookmarks {
             let Some(bookmark) = bookmarks.iter_mut().find(|old| &old.target == target) else {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
-                    "That bookmark no longer exists.",
+                    "That pin no longer exists.",
                 ));
             };
             if bookmark.title == title {
@@ -396,7 +396,7 @@ impl Bookmarks {
             {
                 bookmarks.remove(index);
             } else if bookmarks.len() >= MAX_BOOKMARKS {
-                return Err(rejected("Bookmarks are full; remove one first."));
+                return Err(rejected("Pins are full; remove one first."));
             } else {
                 bookmarks.push(bookmark);
                 bookmarked = true;

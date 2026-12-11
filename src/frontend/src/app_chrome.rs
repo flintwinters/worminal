@@ -80,8 +80,9 @@ impl App {
         if self.syncing.get() {
             return;
         }
+        self.reorder_panes();
         let pages = self.pages.borrow();
-        let entries: Vec<_> = pages
+        let mut entries: Vec<_> = pages
             .iter()
             .map(|page| {
                 let proxy = page.browser.then(|| split_ssh_proxy(&page.url)).flatten();
@@ -116,6 +117,7 @@ impl App {
                 }
             })
             .collect();
+        worminal_workspace::tab_view::pins_first(&mut entries, |tab| tab.starred);
         for pane in self.panes() {
             let members = self.tabs_of(&pane);
             let active = self.active_of(&pane).unwrap_or(0);

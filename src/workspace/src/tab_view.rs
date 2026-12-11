@@ -6,6 +6,11 @@ use worminal_protocol::{
     ATTENTION_DONE, ATTENTION_HELP,
 };
 
+/// Keep pinned tabs first while preserving the daemon order inside each group.
+pub fn pins_first<T>(tabs: &mut [T], mut pinned: impl FnMut(&T) -> bool) {
+    tabs.sort_by_key(|tab| !pinned(tab));
+}
+
 pub const SSH: u32 = 5;
 pub const BUSY: u32 = 8;
 
@@ -223,5 +228,15 @@ pub fn layout(tabs: &[Tab], active: u32, columns: usize, max_rows: usize) -> Str
     Strip {
         tabs: placements,
         rows,
+    }
+}
+
+#[cfg(test)]
+mod pin_order_tests {
+    #[test]
+    fn pinned_tabs_precede_others_without_changing_their_relative_order() {
+        let mut tabs = [(1, false), (2, true), (3, false), (4, true)];
+        super::pins_first(&mut tabs, |tab| tab.1);
+        assert_eq!(tabs, [(2, true), (4, true), (1, false), (3, false)]);
     }
 }

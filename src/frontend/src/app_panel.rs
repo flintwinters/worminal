@@ -139,7 +139,7 @@ impl App {
             });
         }
         entries.extend(
-            [(2, "Bookmarks"), (3, "History")]
+            [(2, "Pins"), (3, "History")]
                 .into_iter()
                 .map(|(id, label)| crate::tabs::Tab {
                     id,

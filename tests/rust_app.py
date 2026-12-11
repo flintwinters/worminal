@@ -360,7 +360,7 @@ class RustApplicationTest(unittest.TestCase):
             saved = root / 'config/worminal/bookmarks.yaml'
             saved.parent.mkdir(parents=True)
             # Unbookmarked tabs show no star by default; this window shows them so the star can be clicked.
-            (saved.parent / 'worminal.yaml').write_text('worminal: {unbookmarked_stars: true}\n')
+            (saved.parent / 'worminal.yaml').write_text('worminal: {unpinned_stars: true}\n')
             env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'))
             env.pop('WAYLAND_DISPLAY', None)
             sizes = root / 'sizes.txt'
@@ -414,11 +414,11 @@ class RustApplicationTest(unittest.TestCase):
             wait_for(lambda: str(cwd) not in bookmarked(), 'clicking the star again did not remove it')
             time.sleep(1.5)
             self.assertEqual(resizes(), quiet, 'clicking the star resized the terminal')
-            # `worminal --bookmark` from the tab's shell bookmarks its directory; repeating it never removes it.
-            for _ in range(2):
-                subprocess.run([str(runtime_binary('worminal-rust')), '--bookmark'], env=env, cwd=cwd,
+            # Both the new command and the legacy alias pin the directory without toggling it off.
+            for flag in ('--pin', '--bookmark'):
+                subprocess.run([str(runtime_binary('worminal-rust')), flag], env=env, cwd=cwd,
                                check=True, timeout=10)
-                wait_for(lambda: f'directory: {cwd}' in bookmarked(), 'worminal --bookmark did not bookmark')
+                wait_for(lambda: f'directory: {cwd}' in bookmarked(), f'worminal {flag} did not pin')
             self.assertEqual(len(json.loads(api('list'))['tabs']), 1)
 
     def test_a_server_is_typed_into_the_panel_and_opens_a_tab_that_runs_ssh_then_a_shell(self):
@@ -741,6 +741,51 @@ class RustApplicationTest(unittest.TestCase):
             wait_for(lambda: str(other) not in saved.read_text(), 'Delete did not remove the bookmark')
             self.assertEqual(len(tabs()), 2)
 
+    def test_pins_sort_before_other_tabs_and_number_keys_follow_the_display(self):
+        with isolated_display() as env:
+            root = CHECKS / f'pin-order-{os.getpid()}'
+            shutil.rmtree(root, ignore_errors=True)
+            first, second = root / 'first', root / 'second'
+            first.mkdir(parents=True)
+            second.mkdir()
+            self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+            env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'),
+                       XDG_STATE_HOME=str(root / 'state'), SHELL='/bin/sh')
+            env.pop('WAYLAND_DISPLAY', None)
+            app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Pin order', '-o', '-',
+                                    '-e', '/bin/sh', '-c', 'while :; do sleep .2; done'],
+                                   env=env, cwd=first, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.addCleanup(lambda: self.stop(app))
+            wid = window(env, app)
+            xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
+            api = lambda *args: subprocess.check_output([str(runtime_binary('worminald')), 'api', *args],
+                                                        env=env, text=True)
+            tabs = lambda: json.loads(api('list'))['tabs']
+            def wait_for(condition, message):
+                deadline = time.monotonic() + 8
+                while not condition():
+                    self.assertIsNone(app.poll())
+                    self.assertLess(time.monotonic(), deadline, message)
+                    time.sleep(.05)
+            shown = lambda directory: any(t['directory'] == str(directory) and t['state']['shown'] for t in tabs())
+            xdo('windowfocus', '--sync', wid)
+            wait_for(lambda: len(tabs()) == 1 and shown(first), 'first terminal did not open')
+            api('open', '--cwd', str(second), '--', '/bin/sh', '-c', 'while :; do sleep .2; done')
+            wait_for(lambda: len(tabs()) == 2, 'second terminal did not open')
+            xdo('key', '--clearmodifiers', 'alt+2')
+            wait_for(lambda: shown(second), 'second terminal was not selected')
+            xdo('key', '--clearmodifiers', 'ctrl+shift+d')
+            pins = root / 'config/worminal/bookmarks.yaml'
+            wait_for(lambda: pins.exists() and str(second) in pins.read_text(), 'the tab was not pinned')
+            xdo('key', '--clearmodifiers', 'alt+2')
+            wait_for(lambda: shown(first), 'unpinned tab did not move to the second position')
+            xdo('key', '--clearmodifiers', 'alt+1')
+            wait_for(lambda: shown(second), 'pinned tab was not first')
+            xdo('key', '--clearmodifiers', 'ctrl+shift+d')
+            wait_for(lambda: str(second) not in pins.read_text(), 'the tab was not unpinned')
+            xdo('key', '--clearmodifiers', 'alt+1')
+            wait_for(lambda: shown(first), 'unpinning did not restore daemon order')
+
     def test_the_shared_file_sidebar_follows_the_focused_pane(self):
         from Xlib import X, display
         with isolated_display() as env, ExitStack() as cleanup:
@@ -856,14 +901,14 @@ class RustApplicationTest(unittest.TestCase):
             # All three labels are in the same strip; clicking one changes only that sidebar's view.
             cell = round(edge / 40)
             xdo('mousemove', '--window', wid, str(10 * cell), '8', 'click', '1')
-            wait_for(lambda: header() != files_header, 'clicking Bookmarks did not switch the sidebar')
+            wait_for(lambda: header() != files_header, 'clicking Pins did not switch the sidebar')
             bookmarks_body = header()
-            xdo('mousemove', '--window', wid, str(22 * cell), '8', 'click', '1')
+            xdo('mousemove', '--window', wid, str(17 * cell), '8', 'click', '1')
             wait_for(lambda: header() != bookmarks_body, 'clicking History did not switch the sidebar')
             xdo('key', '--clearmodifiers', 'Tab')
             wait_for(lambda: header() == files_header, 'Tab did not switch History to Files')
             xdo('mousemove', '--window', wid, str(10 * cell), '8', 'click', '1')
-            wait_for(lambda: header() != files_header, 'clicking Bookmarks did not switch back')
+            wait_for(lambda: header() != files_header, 'clicking Pins did not switch back')
             xdo('mousemove', '--window', wid, str(3 * cell), '8', 'click', '1')
             wait_for(lambda: header() == files_header, 'clicking Files did not restore the explorer')
             xdo('key', '--clearmodifiers', 'alt+Right')

@@ -215,6 +215,24 @@ fn import_cycles_and_bad_types_are_rejected() {
 }
 
 #[test]
+fn pin_star_setting_supports_the_legacy_spelling() {
+    for key in ["unpinned_stars", "unbookmarked_stars"] {
+        let mut worminal = serde_json::Map::new();
+        worminal.insert(key.into(), json!(true));
+        assert!(
+            resolve(json!({"worminal": worminal}))
+                .unwrap()
+                .unbookmarked_stars
+        );
+    }
+    assert!(
+        !resolve(json!({"worminal": {"unpinned_stars": false, "unbookmarked_stars": true}}))
+            .unwrap()
+            .unbookmarked_stars
+    );
+}
+
+#[test]
 fn legacy_bold_setting_at_root_and_notifications_flag() {
     assert!(
         resolve(json!({"draw_bold_text_with_bright_colors": true}))
@@ -358,7 +376,7 @@ fn the_reference_lists_every_command_and_setting() {
         "scrolling.history",
         "colors.indexed_colors",
         "worminal.group_tabs_by_title",
-        "worminal.unbookmarked_stars",
+        "worminal.unpinned_stars",
         "worminal.restore_layout",
         "worminal.file_sidebar",
         "worminal.file_colors.suffixes",

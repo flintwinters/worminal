@@ -93,7 +93,7 @@ impl App {
         let target = target_of(false, "", directory, false, None).ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                format!("{} cannot be bookmarked.", directory.display()),
+                format!("{} cannot be pinned.", directory.display()),
             )
         })?;
         store().add(Bookmark {
@@ -118,7 +118,7 @@ impl App {
             self.message(Some(if ssh {
                 "This tab is running ssh: its directory is on the other host and is not known here."
             } else {
-                "This tab has no directory or page to bookmark."
+                "This tab has no directory or page to pin."
             }));
             return;
         };

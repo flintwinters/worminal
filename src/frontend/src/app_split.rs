@@ -284,14 +284,17 @@ impl App {
             .find(|page| page.widget == widget)
             .map(|page| page.id)
     }
-    /// The pane's tabs in daemon order.
+    /// The pane's tabs in display order, with pins first.
     pub(super) fn tabs_of(&self, pane: &Pane) -> Vec<u32> {
-        self.pages
+        let mut tabs: Vec<_> = self
+            .pages
             .borrow()
             .iter()
             .filter(|page| pane.notebook.page_num(&page.widget).is_some())
             .map(|page| page.id)
-            .collect()
+            .collect();
+        worminal_workspace::tab_view::pins_first(&mut tabs, |id| self.bookmark_state(*id).1);
+        tabs
     }
     /// The single file view follows the focused pane's selected tab.
     pub(super) fn show_sidebar(&self, pane: &Pane) {
@@ -669,8 +672,9 @@ impl App {
         self.rebuild();
         self.select_id(self.active.get());
     }
-    /// Keep each notebook in daemon order.
+    /// Keep notebook positions in display order for keyboard selection.
     pub(super) fn reorder_panes(&self) {
+        let syncing = self.syncing.replace(true);
         for pane in self.panes() {
             for (position, id) in self.tabs_of(&pane).into_iter().enumerate() {
                 if let Some(widget) = self.page_widget(id) {
@@ -678,6 +682,7 @@ impl App {
                 }
             }
         }
+        self.syncing.set(syncing);
     }
     /// Panes left without tabs give their space to a sibling. Reports whether the layout changed.
     pub(super) fn collapse(&self) -> bool {

@@ -135,29 +135,28 @@ remembered between runs by tab position in the daemon's order, never by tab id (
 ordinary case. The daemon only learns the shown set (each pane's selected tab): `Focus` shows one tab, `Pane`
 (feature `PANES`) adds one, and `Resize` never hides neighbours. A browser tab has no frames, so it splits freely, but the daemon's `Focus` is exclusive: while terminals are visible beside it, claiming the browser presents those terminals instead of focusing the browser. Ctrl+Shift+X gathers all tabs into the focused
 pane. GTK and the SSH view draw the same character-cell tab model from `src/workspace/src/tab_view.rs` using
-the tab order reported by the daemon. The model owns wrapping, text runs, colors, and hit regions.
+the daemon's order, stably partitioned with pins first in each view. The model owns wrapping, text runs, colors, and hit regions. Dragging changes the daemon order within that constraint.
 `src/workspace/src/screen_view.rs` interprets terminal glyphs and shared color and cursor-visibility rules.
 The palette comes from `src/config`. Browser file labels
 decode the filename; web tabs retain document titles. D-Bus directory arrays retain original filesystem bytes.
 `docs/window-state.md` defines that read-only public contract. X11 activation uses fresh server timestamps; Wayland
 activation remains compositor policy.
 
-## Side panel and bookmarks
+## Side panel and pins
 
 Ctrl+Shift+B (or P) opens a collapsible side panel beside the panes (`panel.rs`, glue in `app_panel.rs`).
-It is a Cairo list in the terminal's font and palette. Bookmarks is the first tab, and further lists implement
-`PanelTab` (`panel_tabs.rs`). The window has one sidebar and one draggable divider: Files, Bookmarks and History share its tab strip and width. Files follows the focused terminal pane. The sidebar accepts pane-direction focus and routes tab cycling and position shortcuts to its own views while focused. The list widget exists only while open. Bookmarks are stored in the user's
-`$XDG_CONFIG_HOME/worminal/bookmarks.yaml` (`workspace/src/bookmarks.rs`; `docs/bookmarks.md`): terminal
+Its Cairo lists use the terminal's font and palette; Pins and History implement `PanelTab` (`panel_tabs.rs`). The window has one sidebar and one draggable divider: Files, Pins and History share its tab strip and width. Files follows the focused terminal pane. The sidebar accepts pane-direction focus and routes tab cycling and position shortcuts to its own views while focused. The list widget exists only while open. Pins are stored in the user's
+`$XDG_CONFIG_HOME/worminal/bookmarks.yaml` (`workspace/src/bookmarks.rs`; `docs/pins.md`): terminal
 directories with an optional SSH master, URLs, and servers (`host:`, validated SSH endpoints), never commands. Opening a
 server starts `sh -ic 'trap : INT; ssh "$1"; exec "$SHELL"'` in a new local tab with the endpoint as `$1`: ssh gets
-its own foreground process group (so the daemon labels the tab and does not bookmark it as a local directory), and an
+its own foreground process group (so the daemon labels the tab and does not pin it as a local directory), and an
 interrupted or failed ssh leaves the user's shell and its error, not a closed tab. It follows the `devices.yaml` rules through the
 shared `yamlfile.rs`: bounded no-follow reads, a non-blocking lock around read-modify-publish, atomic replacement,
 and a damaged file reported and kept. Windows re-read it on focus; there is no watching or polling. The tab strip's
 star and Ctrl+Shift+D toggle through `app_bookmarks.rs`.
 
 Ctrl+H selects the panel's History tab. Windows record changed terminal catalog directories in a bounded,
-most-recent-first per-user state file using the bookmark store's atomic updates; terminal targets retain their
+most-recent-first per-user state file using the pin store's atomic updates; terminal targets retain their
 master. It records observations while windows are connected, not directory changes while all windows are closed.
 
 ## Browser capabilities

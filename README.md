@@ -30,8 +30,8 @@ and come back without starting over.
 - **Split screen.** Control view splitting with both mouse and keyboard. Windows reopen with their splits, dividers,
   size and position after an accidental close or a crash. [Layout restore](docs/layout-restore.md)
 
-- **Bookmarks.** Star a tab (or press Ctrl+Shift+D) to save a terminal's directory and host, or a web page, then
-  reopen it from a keyboard-driven side panel (Ctrl+Shift+B). [Bookmarks](docs/bookmarks.md)
+- **Pins.** Star a tab (or press Ctrl+Shift+D) to save a terminal's directory and host, or a web page, then
+  reopen it from a keyboard-driven side panel (Ctrl+Shift+B). [Pins](docs/pins.md)
 
 Built with Rust, GTK and WebKitGTK, with a terminal engine derived from [st](https://st.suckless.org/).
 [License](LICENSE).

@@ -74,7 +74,7 @@ commands! {
         Geometry ["-g"] "COLSxROWS" => "Set terminal columns and rows.";
         Output ["-o"] "FILE|-" => "Set printer output; - transfers the caller's stdout.";
         Line ["-l"] "LINE" => "Set the terminal line setting.";
-        Bookmark ["--bookmark"] "" => "Bookmark the directory of the tab this command runs in.";
+        Bookmark ["--pin", "--bookmark"] "" => "Pin the directory of the tab this command runs in.";
         ReplaceOwner ["--replace-owner"] "TOKEN" => "Internal GUI ownership receiver; not a manual update trigger.";
     }
     Daemon("worminald --help", "worminald") {
@@ -212,6 +212,7 @@ mod tests {
         assert!(is_window(&["worminal"]));
         assert!(is_window(&["worminal", "-e", "htop"]));
         assert!(is_window(&["worminal", "htop"]));
+        assert!(is_window(&["worminal", "--pin"]));
         assert!(is_window(&["worminal", "--bookmark"]));
         assert!(!is_window(&["worminal", "api", "list"]));
         assert!(!is_window(&["worminal", "--help"]));

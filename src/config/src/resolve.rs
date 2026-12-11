@@ -267,9 +267,11 @@ impl Settings {
                 "worminal.group_tabs_by_title",
             )?,
             unbookmarked_stars: boolean(
-                worminal.get("unbookmarked_stars"),
+                worminal
+                    .get("unpinned_stars")
+                    .or_else(|| worminal.get("unbookmarked_stars")),
                 false,
-                "worminal.unbookmarked_stars",
+                "worminal.unpinned_stars",
             )?,
             wsl_window_frame: boolean(
                 worminal.get("wsl_window_frame"),
@@ -303,7 +305,7 @@ impl Settings {
             "bold_bright": self.bold_bright,
             "update_notifications": self.update_notifications,
             "group_tabs_by_title": self.group_tabs_by_title,
-            "unbookmarked_stars": self.unbookmarked_stars,
+            "unpinned_stars": self.unbookmarked_stars,
             "wsl_window_frame": self.wsl_window_frame,
             "restore_layout": self.restore_layout,
             "file_sidebar": self.file_sidebar,

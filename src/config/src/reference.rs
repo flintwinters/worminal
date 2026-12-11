@@ -67,7 +67,7 @@ const KEYS: &[(&str, &str, &str)] = &[
     ),
     ("worminal.update_notifications", "boolean", "false"),
     ("worminal.group_tabs_by_title", "boolean", "true"),
-    ("worminal.unbookmarked_stars", "boolean", "false"),
+    ("worminal.unpinned_stars", "boolean", "false"),
     ("worminal.wsl_window_frame", "boolean", "true"),
     ("worminal.restore_layout", "boolean", "true"),
     ("worminal.file_sidebar", "boolean", "false"),
@@ -111,7 +111,7 @@ colors:
 worminal:
   update_notifications: false
   group_tabs_by_title: true
-  unbookmarked_stars: false
+  unpinned_stars: false
   wsl_window_frame: true
   restore_layout: true
   file_sidebar: false
@@ -212,9 +212,9 @@ Files, lowest to highest priority:
   2. worminal.yaml: $XDG_CONFIG_HOME/worminal/worminal.yaml (default ~/.config/worminal/worminal.yaml), or the
      file named by WORMINAL_CONFIG (which must exist).
 Device membership is separate: $XDG_CONFIG_HOME/worminal/devices.yaml, never layered or synced
-(`worminald api help` covers it). So are bookmarks: $XDG_CONFIG_HOME/worminal/bookmarks.yaml holds
+(`worminald api help` covers it). Pins are stored separately: $XDG_CONFIG_HOME/worminal/bookmarks.yaml holds
 `bookmarks:`, a list of {{directory: /abs/path, master: HOST, title: T}} (a terminal; master and title
-optional), {{url: URL, title: T}} (a page) or {{host: user@host, title: T}} (a server); hand-editable, shared by every window, never layered or synced.
+optional), {{url: URL, title: T}} (a page) or {{host: user@host, title: T}} (a server); hand-editable, shared by every window, never layered or synced. The old unbookmarked_stars setting remains an alias for unpinned_stars.
 Layering is per key: worminal.yaml needs only the differences, and a working Alacritty setup keeps working.
 Alacritty keys Worminal does not use (window, keyboard, ...) are ignored. Every other source of settings is
 absent: nothing is compiled in, and each process reads the files itself, also on headless hosts.
@@ -240,7 +240,7 @@ To configure for someone:
 Invalid configuration never stops Worminal: it reports to stderr and runs with defaults, so always validate.
 
 When it applies: each process reads configuration once, at start. New windows pick up appearance and
-update_notifications, unbookmarked_stars, restore_layout (false starts every window fresh: one pane, default size) and wsl_window_frame (WSL only: windows draw their own title bar in the terminal
+update_notifications, unpinned_stars, restore_layout (false starts every window fresh: one pane, default size) and wsl_window_frame (WSL only: windows draw their own title bar in the terminal
 colors; false keeps the WSLg frame). scrolling.history, worminal.group_tabs_by_title and worminal.file_sidebar
 (a column listing each terminal tab's directory; a master's own setting governs its tabs) are the daemon's:
 they take effect when the daemon next restarts (existing shells are preserved by the normal handoff). Running windows never change.

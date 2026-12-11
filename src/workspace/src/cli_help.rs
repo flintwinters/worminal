@@ -12,7 +12,7 @@ pub fn window() -> String {
         Drag a tab to a pane edge: split  Ctrl+Shift+X: gather panes\n\
         Ctrl+Alt/Ctrl+Shift+Arrows: focus pane  Alt+Shift+Arrows: move tab to pane\n\
         Windows reopen with their layout after a crash or close; Ctrl+Shift+Q: close and forget it\n\
-        Ctrl+Shift+D: bookmark tab (or its star)  Ctrl+Shift+B: side panel (`a` adds a server, `r` names)\n\
+        Ctrl+Shift+D: pin tab (or its star)  Ctrl+Shift+B: side panel (`a` adds a server, `r` names)\n\
         Middle click: autoscroll  Shift+middle click: paste selection\n",
         Window::GROUP.reference()
     )

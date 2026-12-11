@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn rejected_launches_carry_the_owners_error_text() {
         let usage = is_bookmark(&["worminal".into(), "--bookmark".into(), "x".into()]).unwrap_err();
-        assert_eq!(usage.to_string(), "usage: worminal --bookmark");
+        assert_eq!(usage.to_string(), "usage: worminal --pin");
         assert!(is_bookmark(&["worminal".into(), "--bookmark".into()]).unwrap());
         let reply = reply(&Err(io::Error::other("Master felix is not connected")));
         let Err(error) = verdict(&mut reply.as_slice()) else {

@@ -151,6 +151,24 @@ class TerminalViewTest(unittest.TestCase):
         self.wait_for(b"\x1b[2;1H")
         self.detach(view)
 
+    def test_pinned_tabs_precede_unpinned_tabs_and_navigation_follows_them(self):
+        view = self.open_view()
+        self.send(f"cd {shlex.quote(str(self.root / 'alpha'))}; printf '\n'\r".encode())
+        self.wait_for(ACTIVE_TAB + tab_text(b"alpha"))
+        self.send(b"\x1dt")
+        self.wait_for(tab_text(b"alpha") + RESET + b"\x1b[1;8H" + ACTIVE_TAB)
+        self.send(f"cd {shlex.quote(str(self.root / 'beta'))}; printf '\n'\r".encode())
+        self.wait_for(ACTIVE_TAB + tab_text(b"beta", column=8))
+        self.send(b"\x1b[100;6u")
+        self.wait_for(ACTIVE_TAB + tab_text(b"beta", star="★") + RESET + b"\x1b[1;9H" + IDLE_TAB)
+        self.send(b"\x1dn")
+        self.wait_for(ACTIVE_TAB + tab_text(b"alpha", column=9))
+        self.send(b"\x1dp")
+        self.wait_for(ACTIVE_TAB + tab_text(b"beta", star="★"))
+        self.send(b"\x1b[100;6u")
+        self.wait_for(IDLE_TAB + tab_text(b"alpha") + RESET + b"\x1b[1;8H" + ACTIVE_TAB)
+        self.detach(view)
+
     def test_tab_mouse_and_modified_keys(self):
         view = self.open_view()
         self.send(f"cd {shlex.quote(str(self.root / 'alpha'))}; printf '\\n'\r".encode())
