@@ -742,6 +742,20 @@ impl SidePanel {
         view.widget.grab_focus();
         *self.view.borrow_mut() = Some(view);
     }
+    /// Select a panel tab and focus it.
+    pub fn select(&self, index: usize) {
+        if let Some(view) = self.view.borrow().as_ref() {
+            if index < view.tabs.borrow().len() {
+                view.active.set(index);
+                *view.cursor.borrow_mut() = Cursor::default();
+                view.reload();
+                view.widget.grab_focus();
+            }
+        }
+    }
+    pub fn selected(&self) -> Option<usize> {
+        self.view.borrow().as_ref().map(|view| view.active.get())
+    }
     /// Free the panel's widget; only the empty slot remains.
     pub fn close(&self) {
         if let Some(view) = self.view.borrow_mut().take() {

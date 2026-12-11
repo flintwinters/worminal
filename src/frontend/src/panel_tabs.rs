@@ -57,6 +57,43 @@ pub trait PanelTab {
     }
 }
 
+/// Recently observed terminal directories, in most-recent-first order.
+pub struct HistoryTab {
+    items: Vec<Bookmark>,
+    home: Option<String>,
+}
+impl HistoryTab {
+    pub fn new(items: Vec<Bookmark>, home: Option<String>) -> Self {
+        Self { items, home }
+    }
+}
+impl PanelTab for HistoryTab {
+    fn title(&self) -> &str {
+        "History"
+    }
+    fn rows(&self) -> Vec<String> {
+        self.items
+            .iter()
+            .map(|item| row_label(item, self.home.as_deref()))
+            .collect()
+    }
+    fn empty(&self) -> &str {
+        "No directory history yet."
+    }
+    fn press(&self, key: PanelKey, row: usize) -> Option<PanelAction> {
+        let Target::Terminal { directory, master } = &self.items.get(row)?.target else {
+            return None;
+        };
+        match key {
+            PanelKey::Open => Some(PanelAction::OpenTerminal {
+                directory: directory.clone(),
+                master: master.clone(),
+            }),
+            PanelKey::Remove => None,
+        }
+    }
+}
+
 /// Saved terminal tabs and web pages.
 pub struct BookmarksTab {
     items: Vec<Bookmark>,

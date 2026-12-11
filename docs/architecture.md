@@ -156,6 +156,10 @@ shared `yamlfile.rs`: bounded no-follow reads, a non-blocking lock around read-m
 and a damaged file reported and kept. Windows re-read it on focus; there is no watching or polling. The tab strip's
 star and Ctrl+Shift+D toggle through `app_bookmarks.rs`.
 
+Ctrl+H selects the panel's History tab. Windows record changed terminal catalog directories in a bounded,
+most-recent-first per-user state file using the bookmark store's atomic updates; terminal targets retain their
+master. It records observations while windows are connected, not directory changes while all windows are closed.
+
 ## Browser capabilities
 
 Browser URL resolution preserves explicit URLs, prefers existing paths and otherwise defaults bare hosts to HTTPS.

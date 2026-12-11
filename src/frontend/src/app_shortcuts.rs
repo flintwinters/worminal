@@ -28,6 +28,11 @@ impl App {
             return true;
         }
         let value = event.keyval().to_lower();
+        let modifiers = event.state() & (Mod::CONTROL_MASK | Mod::SHIFT_MASK | Mod::MOD1_MASK);
+        if modifiers == Mod::CONTROL_MASK && value == key::h {
+            self.toggle_history();
+            return true;
+        }
         // The panel's own keys (Escape, arrows, Enter) must reach it, not the page behind it.
         if let Some(browser) = self
             .browser(self.active.get())

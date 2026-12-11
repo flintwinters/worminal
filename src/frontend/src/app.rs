@@ -60,6 +60,11 @@ mod upgrade;
 mod window_state;
 pub(crate) use upgrade::prepare_runtime;
 
+fn history_store() -> worminal_workspace::bookmarks::Bookmarks {
+    worminal_workspace::bookmarks::Bookmarks::new(
+        worminal_config::state_home().join("worminal/directory-history.yaml"),
+    )
+}
 fn scope() -> Vec<u8> {
     std::env::var_os("WORMINAL_SHARED_SOCKET_SCOPE")
         .unwrap_or_default()
@@ -790,6 +795,25 @@ impl App {
                 .iter()
                 .find(|page| page.id == record.id)
                 .cloned();
+            // Catalog updates carry observed directory changes; do not re-record unchanged tabs on every update.
+            let changed = existing.as_ref().is_none_or(|page| {
+                page.directory != record.directory
+                    || page.ssh_user != record.ssh_user
+                    || page.host != record.host
+            });
+            if changed && !record.browser {
+                if let Some(target) = worminal_workspace::bookmarks::Target::terminal(
+                    &record.directory,
+                    record.ssh_user.is_some(),
+                    record.host.clone(),
+                ) {
+                    if let Err(error) = history_store().record_recent(target) {
+                        eprintln!("worminal: directory history: {error}");
+                    } else {
+                        self.refresh_panel();
+                    }
+                }
+            }
             let page = if let Some(page) = existing {
                 page
             } else {

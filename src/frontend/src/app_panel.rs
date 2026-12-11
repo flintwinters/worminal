@@ -2,6 +2,7 @@
 //! terminal page's file sidebar, which shows the listings its daemon sends.
 use super::{bookmarks::store, App};
 use crate::panel::{BookmarksTab, Callbacks, PanelAction, PanelTab};
+use crate::panel_tabs::HistoryTab;
 use gtk::prelude::*;
 use std::rc::Rc;
 use worminal_protocol::worp::events::FileList;
@@ -17,6 +18,17 @@ impl App {
         } else {
             self.panel.focus();
         }
+    }
+    pub(super) fn toggle_history(self: &Rc<Self>) {
+        if self.panel.is_open() && self.panel.selected() == Some(1) && self.panel.has_focus() {
+            self.close_panel();
+            return;
+        }
+        if !self.panel.is_open() {
+            self.open_panel();
+        }
+        self.refresh_panel();
+        self.panel.select(1);
     }
     fn open_panel(self: &Rc<Self>) {
         // Another window may have changed the list since this one last looked.
@@ -53,10 +65,17 @@ impl App {
     }
     /// The panel's tabs, in order; Bookmarks first. New lists join here.
     fn panel_tabs(&self) -> Vec<Box<dyn PanelTab>> {
-        vec![Box::new(BookmarksTab::new(
-            self.bookmarks.borrow().clone(),
-            std::env::var("HOME").ok(),
-        ))]
+        let home = std::env::var("HOME").ok();
+        vec![
+            Box::new(BookmarksTab::new(
+                self.bookmarks.borrow().clone(),
+                home.clone(),
+            )),
+            Box::new(HistoryTab::new(
+                super::history_store().list().unwrap_or_default(),
+                home,
+            )),
+        ]
     }
     pub(super) fn refresh_panel(&self) {
         if self.panel.is_open() {

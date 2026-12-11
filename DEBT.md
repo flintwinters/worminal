@@ -58,3 +58,9 @@ otherwise passing runs. Find the fixture that fails to await them.
 Clicking a sidebar entry runs `xdg-open` locally on the listing daemon's absolute path. For a tab on a remote
 master that path names a file on the other host, so it opens nothing or the wrong local file. The frontend does
 not know which tab is remote at click time; fetch or refuse remote entries once it does.
+
+# Directory history while windows are closed
+
+Directory history currently records catalog changes in connected windows, so it misses intermediate directory
+changes while no window is connected. Move observation to the owning daemon and provide bounded, asynchronous
+persistence and remote history transport to preserve those visits without blocking its event loop.

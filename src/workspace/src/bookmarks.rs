@@ -335,6 +335,34 @@ impl Bookmarks {
         })
     }
 
+    /// Record a recently visited terminal target in a separate history store, newest first.
+    pub fn record_recent(&self, target: Target) -> io::Result<bool> {
+        let bookmark = Bookmark {
+            target,
+            title: None,
+        };
+        bookmark.validate()?;
+        if !matches!(bookmark.target, Target::Terminal { .. }) {
+            return Err(rejected("History only accepts terminal directories."));
+        }
+        self.update(|items| {
+            if items
+                .first()
+                .is_some_and(|item| item.target == bookmark.target)
+            {
+                return Ok(false);
+            }
+            items.retain(|item| item.target != bookmark.target);
+            items.insert(0, bookmark);
+            items.truncate(100);
+            // Long paths can reach the file size limit before the entry count limit.
+            while encode(items)?.len() > FILE_LIMIT && items.len() > 1 {
+                items.pop();
+            }
+            Ok(true)
+        })
+    }
+
     /// Name the bookmark with this target, or clear its name (`None`). Returns whether anything changed.
     pub fn rename(&self, target: &Target, title: Option<String>) -> io::Result<bool> {
         Bookmark {

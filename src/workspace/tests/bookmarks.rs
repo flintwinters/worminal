@@ -444,3 +444,20 @@ fn typed_servers_split_the_port_off_without_breaking_ipv6() {
         assert!(parse_server(bad).is_err(), "{bad:?} was accepted");
     }
 }
+
+#[test]
+fn recent_directories_are_unique_ordered_and_remember_their_host() {
+    let fixture = Fixture::new();
+    let history = fixture.store();
+    let local = terminal("/a", None);
+    let remote = terminal("/a", Some("me@host"));
+    let other = terminal("/b", None);
+    history.record_recent(local.target.clone()).unwrap();
+    history.record_recent(remote.target.clone()).unwrap();
+    history.record_recent(other.target.clone()).unwrap();
+    history.record_recent(local.target.clone()).unwrap();
+    assert_eq!(history.list().unwrap(), vec![local, other, remote]);
+    assert!(history
+        .record_recent(web("https://example.org").target)
+        .is_err());
+}
