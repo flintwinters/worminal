@@ -266,7 +266,14 @@ impl View {
             let wide = self.layout.pixel_size().0 + 2 * metrics.width;
             let selected = index == self.active.get();
             if selected {
-                paint::source(cr, &foreground);
+                paint::source(
+                    cr,
+                    &mix(
+                        &background,
+                        &foreground,
+                        if self.widget.has_focus() { 1.0 } else { 0.35 },
+                    ),
+                );
                 cr.rectangle(
                     f64::from(x),
                     0.0,
@@ -633,7 +640,6 @@ impl View {
     }
 }
 
-/// The panel's left-aligned overlay slot, filled while the panel is open.
 pub struct SidePanel {
     sidebar: crate::sidebar::Sidebar,
     view: RefCell<Option<Rc<View>>>,

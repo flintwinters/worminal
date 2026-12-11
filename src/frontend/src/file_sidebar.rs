@@ -342,8 +342,15 @@ impl View {
         let (background, foreground) = (palette.color(BG), palette.color(FG));
         paint::source(cr, &background);
         cr.paint()?;
-        // The column's edge, in the same faint line the split panes and side panel use.
-        paint::source(cr, &mix(&background, &foreground, 0.3));
+        // Match pane focus: the sidebar border brightens when it receives keyboard focus.
+        paint::source(
+            cr,
+            &mix(
+                &background,
+                &foreground,
+                if self.widget.has_focus() { 0.65 } else { 0.3 },
+            ),
+        );
         cr.rectangle(f64::from(width - 1), 0.0, 1.0, f64::from(height));
         cr.fill()?;
         self.layout
@@ -417,6 +424,20 @@ impl FileSidebar {
     pub fn new(opener: Opener) -> Self {
         Self(RefCell::default(), opener)
     }
+    pub fn available(&self) -> bool {
+        self.0.borrow().is_some()
+    }
+    pub fn has_focus(&self) -> bool {
+        self.0
+            .borrow()
+            .as_ref()
+            .is_some_and(|view| view.widget.has_focus())
+    }
+    pub fn focus(&self) {
+        if let Some(view) = self.0.borrow().as_ref() {
+            view.widget.grab_focus();
+        }
+    }
     /// Reserve the empty file view before any listing arrives.
     pub fn reserve(
         &self,
@@ -481,6 +502,7 @@ fn build(
     opener: &Opener,
 ) -> Rc<View> {
     let widget = gtk::DrawingArea::new();
+    widget.set_can_focus(true);
     widget.add_events(
         gdk::EventMask::SCROLL_MASK
             | gdk::EventMask::SMOOTH_SCROLL_MASK
@@ -488,6 +510,14 @@ fn build(
             | gdk::EventMask::POINTER_MOTION_MASK
             | gdk::EventMask::LEAVE_NOTIFY_MASK,
     );
+    widget.connect_focus_in_event(|widget, _| {
+        widget.queue_draw();
+        glib::Propagation::Proceed
+    });
+    widget.connect_focus_out_event(|widget, _| {
+        widget.queue_draw();
+        glib::Propagation::Proceed
+    });
     let layout = widget.create_pango_layout(None);
     let view = Rc::new(View {
         widget,
@@ -534,7 +564,8 @@ fn build(
     );
     view.widget.connect_button_press_event(
         glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
-            move |_, event| {
+            move |widget, event| {
+            widget.grab_focus();
             // GTK follows a quick second press with a separate double-press event; acting on it as well opened
             // a file twice and toggled a folder straight back.
             let click = match event.button() {

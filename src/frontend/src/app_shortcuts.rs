@@ -36,7 +36,7 @@ impl App {
         // The panel's own keys (Escape, arrows, Enter) must reach it, not the page behind it.
         if let Some(browser) = self
             .browser(self.active.get())
-            .filter(|_| !self.panel.has_focus())
+            .filter(|_| !self.sidebar_focused())
         {
             if browser.shortcut(event) {
                 return true;
@@ -64,6 +64,13 @@ impl App {
         } else {
             value.to_unicode()
         };
+        if self.sidebar_focused()
+            && tab_key == Some('\t')
+            && (state == Mod::CONTROL_MASK || state == control_shift)
+        {
+            self.cycle_sidebar(state == control_shift);
+            return true;
+        }
         if let Some(action) = tab_key.and_then(|key| tab_controls::shortcut(key, state.bits())) {
             match action {
                 Action::New if browser => {
@@ -74,6 +81,7 @@ impl App {
                     self.send(self.active.get(), CommandKind::Close { receipt: false })
                 }
                 Action::Bookmark => self.toggle_bookmark(self.active.get()),
+                Action::Select(position) if self.sidebar_focused() => self.select_sidebar(position),
                 Action::Select(position) => self.select_position(position),
                 Action::Cycle {
                     previous,
@@ -109,8 +117,25 @@ impl App {
             if let Some(direction) = direction {
                 return if move_tab {
                     self.move_toward(direction)
+                } else if self.sidebar_focused() {
+                    if direction == Direction::Right {
+                        if let Some(terminal) = self.terminal(self.active.get()) {
+                            terminal.widget().grab_focus();
+                        } else {
+                            self.claim_browser(self.active.get());
+                        }
+                        self.sidebar_focus_changed();
+                        true
+                    } else {
+                        false
+                    }
+                } else if self.focus_toward(direction) {
+                    true
+                } else if direction == Direction::Left && self.focus_sidebar() {
+                    self.sidebar_focus_changed();
+                    true
                 } else {
-                    self.focus_toward(direction)
+                    false
                 };
             }
         }

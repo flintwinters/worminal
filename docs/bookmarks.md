@@ -23,6 +23,10 @@ only an SSH host or `user@host`, for quick access to a machine.
   History is stored in `$XDG_STATE_HOME/worminal/directory-history.yaml` (default `~/.local/state`); it records
   directory changes observed by an open window. Foreground SSH sessions are excluded because their remote directory
   is not known to Worminal.
+- Focus the sidebar with **Alt+Left** (or **Ctrl+Shift+Left**) from the leftmost pane; **Alt+Right** returns
+  to the terminal. Click the file list or panel to focus it too. While the sidebar has focus, **Ctrl+Tab** and
+  **Ctrl+Shift+Tab** cycle Files, Bookmarks and History, and **Alt+1–3** selects a view by position. When the
+  file view is unavailable, the positions start with Bookmarks.
 - In the panel: **Up/Down** (or `k`/`j`) move, **Enter** (or a click) opens the bookmark in a new tab and closes the
   panel, **Delete** removes it, **Left/Right** (or `h`/`l`, Tab) switch panel tabs, **Escape** closes the panel. The
   new tab takes the keyboard. Home/End and Page Up/Down jump.

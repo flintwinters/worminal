@@ -16,6 +16,9 @@ impl App {
             files.reserve(self.panel.sidebar(), &self.fonts, &Default::default());
         }
         assert!(self.files.set(files).is_ok());
+        self.window.connect_set_focus(glib::clone!(@weak self as app => move |_, _| {
+            glib::idle_add_local_once(glib::clone!(@weak app => move || app.sidebar_focus_changed()));
+        }));
     }
     /// Ctrl+Shift+B (or P): open the panel; if it is open but the keyboard is elsewhere, move the keyboard to it;
     /// if it already has the keyboard, close it.
@@ -41,7 +44,7 @@ impl App {
         self.refresh_panel();
         self.panel.select(1);
     }
-    fn open_panel(self: &Rc<Self>) {
+    pub(super) fn open_panel(self: &Rc<Self>) {
         // Another window may have changed the list since this one last looked.
         self.reload_bookmarks();
         let palette = {
@@ -64,6 +67,58 @@ impl App {
                 close: Box::new(glib::clone!(@weak self as app => move || app.close_panel())),
             },
         );
+    }
+    pub(super) fn sidebar_focused(&self) -> bool {
+        self.panel.has_focus() || self.files.get().is_some_and(|files| files.has_focus())
+    }
+    pub(super) fn focus_sidebar(&self) -> bool {
+        if self.panel.is_open() {
+            self.panel.focus();
+            return true;
+        }
+        if let Some(files) = self.files.get().filter(|files| files.available()) {
+            files.focus();
+            return true;
+        }
+        false
+    }
+    fn select_sidebar_view(self: &Rc<Self>, index: usize) {
+        if index == 0 {
+            self.panel.close();
+            if let Some(files) = self.files.get() {
+                files.focus();
+            }
+        } else {
+            if !self.panel.is_open() {
+                self.open_panel();
+            }
+            self.panel.select(index - 1);
+        }
+        self.sidebar_focus_changed();
+    }
+    /// The same tab keys operate on the sidebar while it has focus.
+    pub(super) fn select_sidebar(
+        self: &Rc<Self>,
+        position: worminal_workspace::tab_controls::Position,
+    ) {
+        let first = usize::from(!self.files.get().is_some_and(|files| files.available()));
+        if let Some(index) = position.resolve(3 - first) {
+            self.select_sidebar_view(first + index);
+        }
+    }
+    pub(super) fn cycle_sidebar(self: &Rc<Self>, previous: bool) {
+        let first = usize::from(!self.files.get().is_some_and(|files| files.available()));
+        let current = self.panel.selected().map_or(0, |index| index + 1);
+        let count = 3 - first;
+        let next = first + (current - first + if previous { count - 1 } else { 1 }) % count;
+        self.select_sidebar_view(next);
+    }
+    pub(super) fn sidebar_focus_changed(&self) {
+        let in_sidebar = self.sidebar_focused();
+        let focused = self.focused_pane().id;
+        for pane in self.panes() {
+            pane.strip.focus(!in_sidebar && pane.id == focused);
+        }
     }
     /// Free the panel and give the keyboard back to the tab being viewed.
     pub(super) fn close_panel(self: &Rc<Self>) {
