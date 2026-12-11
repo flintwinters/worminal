@@ -29,7 +29,7 @@ pub struct Actions {
     pub land: Box<dyn Fn(u32, Landing)>,
     /// The dragged tab to draw under the pointer; `None` when the drag ends.
     pub ghost: Box<dyn Fn(Option<Ghost>)>,
-    /// The star of a tab was pressed: bookmark it, or remove its bookmark.
+    /// The star of a tab was pressed.
     pub star: Box<dyn Fn(u32)>,
 }
 /// A place in a strip beside one of its tabs, marked by a line on that side.

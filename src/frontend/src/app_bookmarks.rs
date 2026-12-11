@@ -105,6 +105,13 @@ impl App {
         }
         Ok(())
     }
+    /// The tab star only pins: a filled star is inert, so a stray click never loses a pin. Removing one is
+    /// Ctrl+Shift+D or the pins panel.
+    pub(super) fn pin_from_star(self: &Rc<Self>, id: u32) {
+        if !self.bookmark_state(id).1 {
+            self.toggle_bookmark(id);
+        }
+    }
     /// Add the tab's bookmark or remove it.
     pub(super) fn toggle_bookmark(self: &Rc<Self>, id: u32) {
         let Some(target) = self.bookmark_target(id) else {

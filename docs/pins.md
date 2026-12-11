@@ -9,8 +9,8 @@ only an SSH host or `user@host`, for quick access to a machine.
 
 - A tab with a known directory (or a web page with a URL) can be pinned. Press **Ctrl+Shift+D** to pin
   the tab; do it again to remove the pin. Run `worminal --pin` in a tab's shell to pin that shell's
-  directory; running it again keeps the pin. The older `--bookmark` spelling remains accepted. A pinned tab shows a filled star before its name; click it
-  to remove the pin. Pinned tabs appear before unpinned tabs in each pane, preserving their order within each group. With `worminal: {unpinned_stars: true}` in `worminal.yaml`, tabs that could be
+  directory; running it again keeps the pin. The older `--bookmark` spelling remains accepted. A pinned tab shows a filled star before its name; it is inert;
+  Ctrl+Shift+D or the pins panel removes a pin. Pinned tabs appear before unpinned tabs in each pane, preserving their order within each group. With `worminal: {unpinned_stars: true}` in `worminal.yaml`, tabs that could be
   pinned also show a hollow star that pins on a click.
   The older `unbookmarked_stars` setting remains accepted. Tabs that share a directory share its pin. A tab with an `ssh` client in its foreground cannot be pinned:
   the directory Worminal knows for it is the local shell's, not the remote one. Pin

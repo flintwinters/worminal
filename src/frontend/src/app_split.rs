@@ -233,7 +233,7 @@ impl App {
             ghost: Box::new(glib::clone!(@weak self as app, @weak strip_widget => move |ghost| {
                 app.ghost(&strip_widget, ghost)
             })),
-            star: Box::new(glib::clone!(@weak self as app => move |id| app.toggle_bookmark(id))),
+            star: Box::new(glib::clone!(@weak self as app => move |id| app.pin_from_star(id))),
         });
         let pane = Rc::new(Pane {
             id,

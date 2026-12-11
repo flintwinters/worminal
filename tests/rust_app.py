@@ -409,9 +409,12 @@ class RustApplicationTest(unittest.TestCase):
             # selecting anything else.
             xdo('mousemove', '--window', wid, '5', '8', 'click', '1')
             wait_for(lambda: f'directory: {cwd}' in bookmarked(), 'clicking the star did not bookmark the tab')
-            xdo('mousemove', '--window', wid, '5', '8', 'click', '1')
-            # Quick clicks arrive as a press and a double-click event; only the press may toggle.
-            wait_for(lambda: str(cwd) not in bookmarked(), 'clicking the star again did not remove it')
+            # A filled star is inert, including quick clicks (a press and a double-click event).
+            xdo('mousemove', '--window', wid, '5', '8', 'click', '--repeat', '2', '--delay', '50', '1')
+            time.sleep(.5)
+            self.assertIn(f'directory: {cwd}', bookmarked(), 'clicking the filled star removed the pin')
+            xdo('key', '--clearmodifiers', 'ctrl+shift+d')
+            wait_for(lambda: str(cwd) not in bookmarked(), 'ctrl+shift+d did not remove the pin')
             time.sleep(1.5)
             self.assertEqual(resizes(), quiet, 'clicking the star resized the terminal')
             # Both the new command and the legacy alias pin the directory without toggling it off.
