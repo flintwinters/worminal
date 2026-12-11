@@ -859,9 +859,9 @@ class RustApplicationTest(unittest.TestCase):
                 xdo('mousemove', '--sync', '--window', wid, str(at + distance + 1), '250', 'mouseup', '1')
                 xdo('mousemove', '--window', wid, '10', '450')
             old_edge = edge
-            drag_divider(edge, 80)
-            edge = wait_for(lambda: (value if (value := file_edge()) and value > old_edge + 40 else None),
-                            'dragging the file sidebar did not resize it')
+            drag_divider(edge, -120)
+            edge = wait_for(lambda: (value if (value := file_edge()) and value < old_edge - 80 else None),
+                            'dragging the file sidebar did not resize it narrower than the default')
             # The history and bookmarks panel replaces the file column, rather than adding a second one.
             # At the empty middle row each sidebar draws a single faint vertical edge.
             def edges():
@@ -880,8 +880,8 @@ class RustApplicationTest(unittest.TestCase):
             wait_for(lambda: header() != history_header, 'bookmarks did not replace history')
             self.assertFalse(any(x > edge + 40 for x in edges()), 'bookmarks added another sidebar')
             old_edge = edge
-            drag_divider(edge, -50)
-            edge = wait_for(lambda: (value if (value := file_edge()) and value < old_edge - 25 else None),
+            drag_divider(edge, 60)
+            edge = wait_for(lambda: (value if (value := file_edge()) and value > old_edge + 35 else None),
                             'dragging the bookmarks sidebar did not resize it')
             xdo('key', '--clearmodifiers', 'Escape')
             wait_for(lambda: edge in edges() and not any(x > edge + 40 for x in edges())
