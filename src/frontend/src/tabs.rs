@@ -10,7 +10,7 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
-use worminal_protocol::cell::COLOR_DEFAULT_BACKGROUND as BG;
+use worminal_protocol::cell::{COLOR_DEFAULT_BACKGROUND as BG, COLOR_DEFAULT_FOREGROUND as FG};
 use worminal_protocol::{ATTENTION_DONE, ATTENTION_FAILED};
 pub use worminal_workspace::tab_view::Tab;
 use worminal_workspace::tab_view::{self, Placement};
@@ -144,6 +144,10 @@ fn paint_tab(
     }
     Ok(())
 }
+/// How far the faint rule between panes and the sidebar leans from the background toward the foreground.
+pub(super) const RULE: f64 = 0.3;
+/// The same rule around the focused pane, or beside the focused sidebar.
+pub(super) const RULE_FOCUSED: f64 = 0.75;
 pub(super) fn mix(from: &gdk::RGBA, to: &gdk::RGBA, amount: f64) -> gdk::RGBA {
     let blend = |a: f64, b: f64| a + (b - a) * amount;
     gdk::RGBA::new(
@@ -565,6 +569,17 @@ impl Tabs {
             self.0.widget.queue_draw();
         }
     }
+    /// The rule color of the strip's palette, brighter while its pane or sidebar has focus.
+    pub fn rule(&self) -> Option<gdk::RGBA> {
+        let palette = self.0.palette.borrow();
+        let palette = palette.as_ref()?.borrow();
+        let amount = if self.0.focused.get() {
+            RULE_FOCUSED
+        } else {
+            RULE
+        };
+        Some(mix(&palette.color(BG), &palette.color(FG), amount))
+    }
     pub fn focus(&self, focused: bool) {
         if self.0.focused.replace(focused) != focused {
             self.0.widget.queue_draw();
@@ -595,9 +610,9 @@ impl Tabs {
 
 #[cfg(test)]
 mod tests {
-    use super::{colors, Tab, ATTENTION_DONE};
+    use super::{colors, Tab, ATTENTION_DONE, FG};
     use crate::paint::Palette;
-    use worminal_protocol::{cell::COLOR_DEFAULT_FOREGROUND as FG, ATTENTION_HELP};
+    use worminal_protocol::ATTENTION_HELP;
     use worminal_workspace::tab_view::{severity_color, BUSY, SSH};
     fn tab(busy: bool) -> Tab {
         Tab {

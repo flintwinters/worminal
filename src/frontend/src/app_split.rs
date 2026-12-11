@@ -5,7 +5,7 @@ use super::App;
 use crate::{
     layout::{neighbor, Direction, Layout, PaneRect, Target, Zone},
     paint,
-    tabs::{mix, Actions, Ghost, Landing, Tabs},
+    tabs::{mix, Actions, Ghost, Landing, Tabs, RULE, RULE_FOCUSED},
 };
 use gtk::prelude::*;
 use std::{
@@ -173,7 +173,7 @@ impl App {
         let rects = self.pane_rects();
         cr.set_line_width(1.0);
         // Unfocused outlines first: the focused one covers the edges it shares.
-        for (focus, amount) in [(false, 0.3), (true, 0.75)] {
+        for (focus, amount) in [(false, RULE), (true, RULE_FOCUSED)] {
             paint::source(cr, &mix(&background, &foreground, amount));
             for &(id, (x, y, width, height)) in &rects {
                 if (id == focused) == focus {

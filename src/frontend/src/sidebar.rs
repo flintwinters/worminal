@@ -1,5 +1,5 @@
 //! The window's single resizable sidebar, with interchangeable content views.
-use crate::{fonts::Fonts, tabs::Tabs};
+use crate::{fonts::Fonts, paint, tabs::Tabs};
 use gtk::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -26,6 +26,28 @@ impl Sidebar {
         let tabs = Tabs::new(fonts);
         column.pack_start(tabs.widget(), false, false, 0);
         column.pack_start(&slot, true, true, 0);
+        // The column's edge is the sidebar's divider rule. Drawn here, over the strip and the view alike, it
+        // spans the window's full height like the outline of a split pane.
+        column.connect_local("draw", true, {
+            let tabs = tabs.clone();
+            move |values| {
+                let column = values[0].get::<gtk::Box>().ok()?;
+                let cr = values[1].get::<gtk::cairo::Context>().ok()?;
+                if let Some(rule) = tabs.rule() {
+                    paint::source(&cr, &rule);
+                    cr.rectangle(
+                        f64::from(column.allocated_width() - 1),
+                        0.0,
+                        1.0,
+                        f64::from(column.allocated_height()),
+                    );
+                    if let Err(error) = cr.fill() {
+                        eprintln!("worminal: sidebar rule: {error}");
+                    }
+                }
+                Some(false.to_value())
+            }
+        });
         paned.pack1(&column, false, true);
         paned.pack2(content, true, true);
         Self {

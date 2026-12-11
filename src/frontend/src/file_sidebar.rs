@@ -342,17 +342,6 @@ impl View {
         let (background, foreground) = (palette.color(BG), palette.color(FG));
         paint::source(cr, &background);
         cr.paint()?;
-        // Match pane focus: the sidebar border brightens when it receives keyboard focus.
-        paint::source(
-            cr,
-            &mix(
-                &background,
-                &foreground,
-                if self.widget.has_focus() { 0.65 } else { 0.3 },
-            ),
-        );
-        cr.rectangle(f64::from(width - 1), 0.0, 1.0, f64::from(height));
-        cr.fill()?;
         self.layout
             .set_width((width - 2 * metrics.width - 1).max(metrics.width) * pango::SCALE);
         self.layout.set_ellipsize(pango::EllipsizeMode::End);

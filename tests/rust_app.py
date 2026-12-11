@@ -888,7 +888,9 @@ class RustApplicationTest(unittest.TestCase):
             edge = wait_for(file_edge, 'the file sidebar never appeared')
             # The sidebar has its own tab strip, above the file listing.
             pixel = lambda x, y=250: image_bytes(window_object.get_image(x, y, 1, 1, X.ZPixmap, 0xffffffff))[:3]
+            # The divider reaches the window's top like a split pane's outline: the strip above the listing has it too.
             self.assertEqual(pixel(edge, 25), pixel(edge), 'the file listing has no sidebar edge')
+            self.assertEqual(pixel(edge, 6), pixel(edge), 'the sidebar edge stops below its tab strip')
             time.sleep(1)
             empty = inked_lines(window_object, edge)
             # New entries reach the column through the directory watch; the shell itself never moves.
@@ -972,7 +974,7 @@ class RustApplicationTest(unittest.TestCase):
                      'closing the panel did not restore the file sidebar')
             # The column is static: a tab without a listing (a browser) keeps it, empty, so the pages beside it
             # never resize when tabs open or switch.
-            column = lambda: (pixel(edge - 1), pixel(edge))
+            column = lambda: (pixel(edge - 1), pixel(edge) != pixel(edge - 1))
             drawn = column()
             page = root / 'white.html'
             page.write_text('<html style="background:#fff"><body></body></html>')

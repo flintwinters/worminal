@@ -251,10 +251,6 @@ impl View {
         };
         paint::source(cr, &background);
         cr.paint()?;
-        // The panel's own edge, in the same faint line the split panes use.
-        paint::source(cr, &mix(&background, &foreground, 0.3));
-        cr.rectangle(f64::from(width - 1), 0.0, 1.0, f64::from(height));
-        cr.fill()?;
         self.plain();
         let tabs = self.tabs.borrow();
         let text_width = (width - 2 * metrics.width - 1).max(metrics.width);
