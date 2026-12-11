@@ -394,7 +394,7 @@ impl App {
         let fonts = Rc::new(RefCell::new(Fonts::new(config.font.clone(), config.zoom)));
         let status = crate::status_strip::label();
         let panes = split::Panes::new();
-        let panel = crate::panel::SidePanel::new(panes.widget());
+        let panel = crate::panel::SidePanel::new(panes.widget(), fonts.clone());
         let body = gtk::Overlay::new();
         body.add(panel.widget());
         let browser_hover = crate::status_strip::label();

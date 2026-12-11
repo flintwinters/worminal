@@ -1,5 +1,4 @@
-//! The side panel's window glue: opening and closing it, the lists it shows and what its actions do; and each
-//! the file view, which shows the active tab's listing from its daemon.
+//! The window sidebar's shared tab strip, list actions, focus and active file view.
 use super::{bookmarks::store, App};
 use crate::panel::{BookmarksTab, Callbacks, PanelAction, PanelTab};
 use crate::panel_tabs::HistoryTab;
@@ -16,6 +15,17 @@ impl App {
             files.reserve(self.panel.sidebar(), &self.fonts, &Default::default());
         }
         assert!(self.files.set(files).is_ok());
+        self.panel.sidebar().tabs().connect(crate::tabs::Actions {
+            select: Box::new(glib::clone!(@weak self as app => move |id| app.select_sidebar_view(id as usize - 1))),
+            close: Box::new(|_| {}),
+            moved: Box::new(|_, _| {}),
+            locate: Box::new(|_, _, _| None),
+            hover: Box::new(|_| {}),
+            land: Box::new(|_, _| {}),
+            ghost: Box::new(|_| {}),
+            star: Box::new(|_| {}),
+        });
+
         self.window.connect_set_focus(glib::clone!(@weak self as app => move |_, _| {
             glib::idle_add_local_once(glib::clone!(@weak app => move || app.sidebar_focus_changed()));
         }));
@@ -43,6 +53,7 @@ impl App {
         }
         self.refresh_panel();
         self.panel.select(1);
+        self.sidebar_focus_changed();
     }
     pub(super) fn open_panel(self: &Rc<Self>) {
         // Another window may have changed the list since this one last looked.
@@ -65,6 +76,9 @@ impl App {
                     glib::clone!(@weak self as app => move |action| app.panel_action(action)),
                 ),
                 close: Box::new(glib::clone!(@weak self as app => move || app.close_panel())),
+                cycle: Box::new(
+                    glib::clone!(@weak self as app => move |previous| app.cycle_sidebar(previous)),
+                ),
             },
         );
     }
@@ -116,6 +130,35 @@ impl App {
     pub(super) fn sidebar_focus_changed(&self) {
         let in_sidebar = self.sidebar_focused();
         let focused = self.focused_pane().id;
+        let mut entries = Vec::new();
+        if self.files.get().is_some_and(|files| files.available()) {
+            entries.push(crate::tabs::Tab {
+                id: 1,
+                label: "Files".into(),
+                ..Default::default()
+            });
+        }
+        entries.extend(
+            [(2, "Bookmarks"), (3, "History")]
+                .into_iter()
+                .map(|(id, label)| crate::tabs::Tab {
+                    id,
+                    label: label.into(),
+                    ..Default::default()
+                }),
+        );
+        let selected = self.panel.selected().map_or(1, |index| index as u32 + 2);
+        let palette = self
+            .pages
+            .borrow()
+            .iter()
+            .find(|page| page.id == self.active.get())
+            .map(|page| page.palette.clone());
+        self.panel
+            .sidebar()
+            .tabs()
+            .update(entries, selected, palette);
+        self.panel.sidebar().tabs().focus(in_sidebar);
         for pane in self.panes() {
             pane.strip.focus(!in_sidebar && pane.id == focused);
         }

@@ -1,6 +1,5 @@
-//! The collapsible side panel: tabs of one-line rows, drawn with the terminal's font and colors like the tab
-//! strip and driven from the keyboard. A tab is a `PanelTab`; Bookmarks is the first, and any other list joins
-//! by implementing it. The widget exists only while the panel is open and is freed when it closes.
+//! The sidebar's keyboard-driven lists, drawn in the terminal's font and colors. A list implements `PanelTab`;
+//! the shared sidebar tab strip selects it alongside Files. The list widget exists only while open.
 pub use crate::panel_tabs::{BookmarksTab, PanelAction, PanelKey, PanelTab};
 use crate::{
     fonts::Fonts,
@@ -148,6 +147,7 @@ fn command(value: gdk::keys::Key, state: Mod) -> Option<Command> {
 pub struct Callbacks {
     pub act: Box<dyn Fn(PanelAction)>,
     pub close: Box<dyn Fn()>,
+    pub cycle: Box<dyn Fn(bool)>,
 }
 
 struct View {
@@ -174,11 +174,8 @@ struct View {
 fn palette_red(palette: &Rc<RefCell<Palette>>) -> gdk::RGBA {
     palette.borrow().color(1)
 }
-fn header_height(metrics: Metrics) -> i32 {
-    metrics.height + 2
-}
-fn rows_top(metrics: Metrics) -> i32 {
-    header_height(metrics) + 2
+fn rows_top(_metrics: Metrics) -> i32 {
+    2
 }
 /// Rows that fit between the header and the one-line footer.
 fn visible_rows(height: i32, metrics: Metrics) -> usize {
@@ -260,32 +257,6 @@ impl View {
         cr.fill()?;
         self.plain();
         let tabs = self.tabs.borrow();
-        let mut x = 2;
-        for (index, tab) in tabs.iter().enumerate() {
-            self.layout.set_text(tab.title());
-            let wide = self.layout.pixel_size().0 + 2 * metrics.width;
-            let selected = index == self.active.get();
-            if selected {
-                paint::source(
-                    cr,
-                    &mix(
-                        &background,
-                        &foreground,
-                        if self.widget.has_focus() { 1.0 } else { 0.35 },
-                    ),
-                );
-                cr.rectangle(
-                    f64::from(x),
-                    0.0,
-                    f64::from(wide),
-                    f64::from(metrics.height),
-                );
-                cr.fill()?;
-            }
-            paint::source(cr, if selected { &background } else { &foreground });
-            self.show(cr, tab.title(), x + metrics.width, 0, metrics);
-            x += wide;
-        }
         let text_width = (width - 2 * metrics.width - 1).max(metrics.width);
         let rows = self.rows.borrow();
         if rows.is_empty() {
@@ -433,17 +404,6 @@ impl View {
             (self.callbacks.act)(action);
         }
     }
-    fn switch(&self, delta: isize) {
-        let count = self.tabs.borrow().len();
-        if count == 0 {
-            return;
-        }
-        let next = (self.active.get() as isize + delta).rem_euclid(count as isize) as usize;
-        self.active.set(next);
-        self.prompt.borrow_mut().take();
-        *self.cursor.borrow_mut() = Cursor::default();
-        self.reload();
-    }
     fn has_focus_and_paste(self: &Rc<Self>) -> bool {
         self.widget.has_focus() && self.paste()
     }
@@ -588,7 +548,7 @@ impl View {
                 );
             }
             Command::Edge(end) => self.cursor.borrow_mut().jump(end, count, visible),
-            Command::Tab(delta) => self.switch(delta),
+            Command::Tab(delta) => (self.callbacks.cycle)(delta < 0),
             Command::Open => self.press(PanelKey::Open),
             Command::Remove => self.press(PanelKey::Remove),
             Command::Add => self.begin_add(),
@@ -598,29 +558,10 @@ impl View {
         self.widget.queue_draw();
         true
     }
-    /// A click on a tab title switches to it; on a row, opens it.
-    fn click(&self, x: f64, y: f64) {
+    /// A click on a row opens it.
+    fn click(&self, _x: f64, y: f64) {
         self.widget.grab_focus();
         let metrics = self.metrics();
-        if (y as i32) < header_height(metrics) {
-            self.plain();
-            let mut left = 2;
-            let target = {
-                let tabs = self.tabs.borrow();
-                tabs.iter().position(|tab| {
-                    self.layout.set_text(tab.title());
-                    let wide = self.layout.pixel_size().0 + 2 * metrics.width;
-                    left += wide;
-                    x < f64::from(left)
-                })
-            };
-            if let Some(index) = target.filter(|index| *index != self.active.get()) {
-                self.active.set(index);
-                *self.cursor.borrow_mut() = Cursor::default();
-                self.reload();
-            }
-            return;
-        }
         let row = {
             let cursor = self.cursor.borrow();
             let split = self.separator.borrow().as_ref().map(|(row, _)| *row);
@@ -645,9 +586,9 @@ pub struct SidePanel {
     view: RefCell<Option<Rc<View>>>,
 }
 impl SidePanel {
-    pub fn new(content: &impl IsA<gtk::Widget>) -> Self {
+    pub fn new(content: &impl IsA<gtk::Widget>, fonts: Rc<RefCell<Fonts>>) -> Self {
         Self {
-            sidebar: crate::sidebar::Sidebar::new(content),
+            sidebar: crate::sidebar::Sidebar::new(content, fonts),
             view: RefCell::new(None),
         }
     }
@@ -870,15 +811,14 @@ mod tests {
 
     #[test]
     fn presses_map_to_header_and_rows_by_the_same_geometry_as_drawing() {
-        // Header 18 px, then a 2 px gap: rows start at 20 and are 16 px tall.
-        assert_eq!(rows_top(METRICS), 20);
-        assert_eq!(row_at(19, METRICS, 0, 5, None), None);
-        assert_eq!(row_at(20, METRICS, 0, 5, None), Some(0));
-        assert_eq!(row_at(36, METRICS, 0, 5, None), Some(1));
-        assert_eq!(row_at(36, METRICS, 3, 5, None), Some(4));
-        assert_eq!(row_at(36 + 16, METRICS, 3, 5, None), None);
-        // A 100 px panel holds header, rows and the footer line: (100 - 20 - 16) / 16 rows.
-        assert_eq!(visible_rows(100, METRICS), 4);
+        // The common tab strip is outside this view; rows begin after the two-pixel gap.
+        assert_eq!(rows_top(METRICS), 2);
+        assert_eq!(row_at(1, METRICS, 0, 5, None), None);
+        assert_eq!(row_at(2, METRICS, 0, 5, None), Some(0));
+        assert_eq!(row_at(18, METRICS, 0, 5, None), Some(1));
+        assert_eq!(row_at(18, METRICS, 3, 5, None), Some(4));
+        assert_eq!(row_at(18 + 16, METRICS, 3, 5, None), None);
+        assert_eq!(visible_rows(100, METRICS), 5);
         assert_eq!(visible_rows(10, METRICS), 0);
     }
 
@@ -886,7 +826,7 @@ mod tests {
     fn a_separator_is_a_line_of_its_own_that_no_press_can_select() {
         // Rows 0 and 1, the separator line, then rows 2 and 3 (lines 0, 1, 2, 3, 4).
         let split = Some(2);
-        let at = |line: i32, top| row_at(20 + 16 * line, METRICS, top, 4, split);
+        let at = |line: i32, top| row_at(2 + 16 * line, METRICS, top, 4, split);
         assert_eq!(
             [at(0, 0), at(1, 0), at(2, 0), at(3, 0), at(4, 0)],
             [Some(0), Some(1), None, Some(2), Some(3)]

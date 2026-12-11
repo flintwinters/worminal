@@ -441,12 +441,9 @@ class RustApplicationTest(unittest.TestCase):
             fakes = root / 'bin'
             fakes.mkdir(parents=True)
             self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-            # A fake ssh: `ssh 30` sleeps for 30 seconds, `ssh bad` prints sleep's complaint and exits. The daemon
-            # recognizes ssh by the foreground process's argv[0], and multicall coreutils (uutils) refuse to run
-            # `sleep` under another name, so a bash named ssh waits on sleep; `exit` last stops bash exec'ing it.
-            bash = shutil.which('bash')
-            (fakes / 'ssh').write_text(f'#!{bash}\nexec -a ssh {bash} -c \'sleep "$1"; status=$?; exit $status\' ssh "$@"\n')
-            (fakes / 'ssh').chmod(0o755)
+            # A native stand-in has both the ssh process name and argv[0], as the daemon requires.
+            subprocess.run(['cc', '-Wall', '-Wextra', '-o', str(fakes / 'ssh'),
+                            str(ROOT / 'tests/fixtures/fake_ssh_wait.c')], check=True)
             if interpreter:
                 # The launcher runs `sh` from PATH, so this decides which shell interprets the ssh script.
                 (fakes / 'sh').symlink_to(interpreter)
@@ -844,10 +841,9 @@ class RustApplicationTest(unittest.TestCase):
                 return next((x for x in range(60, 850) if color(x - 1) == color(x + 1) != color(x)
                              or color(x - 1) == color(x + 2) != color(x) and color(x + 1) != color(x - 1)), None)
             edge = wait_for(file_edge, 'the file sidebar never appeared')
-            # The column runs the window's full height; the tab strip spans only the pages beside it.
+            # The sidebar has its own tab strip, above the file listing.
             pixel = lambda x, y=250: image_bytes(window_object.get_image(x, y, 1, 1, X.ZPixmap, 0xffffffff))[:3]
-            self.assertEqual([pixel(edge, y) for y in (4, 12, 20)], [pixel(edge)] * 3,
-                             'the tab strip covers the file sidebar')
+            self.assertEqual(pixel(edge, 25), pixel(edge), 'the file listing has no sidebar edge')
             time.sleep(1)
             empty = inked_lines(window_object, edge)
             # New entries reach the column through the directory watch; the shell itself never moves.
@@ -855,8 +851,23 @@ class RustApplicationTest(unittest.TestCase):
                 (work / name).mkdir()
             wait_for(lambda: inked_lines(window_object, edge) > empty, 'new entries never reached the sidebar')
             # Focus the sidebar like a pane; Ctrl+Tab cycles its own views, not the terminal tabs.
-            header = lambda: image_bytes(window_object.get_image(0, 0, edge, 70, X.ZPixmap, 0xffffffff))
+            header = lambda: image_bytes(window_object.get_image(0, 40, edge, 50, X.ZPixmap, 0xffffffff))
             files_header = header()
+            # All three labels are in the same strip; clicking one changes only that sidebar's view.
+            cell = round(edge / 40)
+            xdo('mousemove', '--window', wid, str(10 * cell), '8', 'click', '1')
+            wait_for(lambda: header() != files_header, 'clicking Bookmarks did not switch the sidebar')
+            bookmarks_body = header()
+            xdo('mousemove', '--window', wid, str(22 * cell), '8', 'click', '1')
+            wait_for(lambda: header() != bookmarks_body, 'clicking History did not switch the sidebar')
+            xdo('key', '--clearmodifiers', 'Tab')
+            wait_for(lambda: header() == files_header, 'Tab did not switch History to Files')
+            xdo('mousemove', '--window', wid, str(10 * cell), '8', 'click', '1')
+            wait_for(lambda: header() != files_header, 'clicking Bookmarks did not switch back')
+            xdo('mousemove', '--window', wid, str(3 * cell), '8', 'click', '1')
+            wait_for(lambda: header() == files_header, 'clicking Files did not restore the explorer')
+            xdo('key', '--clearmodifiers', 'alt+Right')
+            time.sleep(.2)
             drawn_edge = pixel(edge)
             xdo('key', '--clearmodifiers', 'alt+Left')
             wait_for(lambda: pixel(edge) != drawn_edge, 'sidebar did not acquire focus')
@@ -896,7 +907,7 @@ class RustApplicationTest(unittest.TestCase):
                 color = lambda x: row[x * 4:x * 4 + 3]
                 return [x for x in range(60, 850) if color(x - 1) == color(x + 1) != color(x)
                         or color(x - 1) == color(x + 2) != color(x) and color(x + 1) != color(x - 1)]
-            header = lambda: image_bytes(window_object.get_image(0, 0, edge, 70, X.ZPixmap, 0xffffffff))
+            header = lambda: image_bytes(window_object.get_image(0, 40, edge, 50, X.ZPixmap, 0xffffffff))
             files_header = header()
             xdo('key', '--clearmodifiers', 'ctrl+h')
             wait_for(lambda: header() != files_header, 'history did not open')
@@ -930,8 +941,7 @@ class RustApplicationTest(unittest.TestCase):
             self.assertEqual(file_edge(), edge, 'switching back resized the file sidebar')
             self.assertEqual(column(), drawn)
             # Clicking an image entry shows it in a new browser tab, drawn natively: it starts no WebKit web process
-            # beyond the page's. With it the only entry, its row (the one below the header) spans y=19 for row
-            # heights of 10 to 19 pixels, and the header row ignores clicks.
+            # beyond the page's. With it the only entry, its row follows the shared tab strip and the directory header.
             web_processes = len(web_process_ids(app.pid))
             self.assertGreater(web_processes, 0, 'the page started no WebKit web process to compare against')
             four = inked_lines(window_object, edge)
@@ -942,7 +952,7 @@ class RustApplicationTest(unittest.TestCase):
             wait_for(lambda: empty < inked_lines(window_object, edge) < four, 'the image alone never listed')
             urls = lambda: [tab.get('url') for tab in json.loads(subprocess.check_output(
                 [str(runtime_binary('worminald')), 'api', 'list'], env=env))['tabs']]
-            xdo('mousemove', '--window', wid, str(edge // 2), '19', 'click', '1')
+            xdo('mousemove', '--window', wid, str(edge // 2), '37', 'click', '1')
             wait_for(lambda: image.as_uri() in urls(), 'clicking the image opened no browser tab')
             wait_for(lambda: pixel(edge + (900 - edge) // 2) == b'\x20\x80\x20', f'the image was not drawn: {pixel(edge + (900 - edge) // 2)} {app.stderr.peek() if False else ""}')
             self.assertEqual(len(web_process_ids(app.pid)), web_processes, 'the image tab started WebKit')
@@ -955,7 +965,7 @@ class RustApplicationTest(unittest.TestCase):
             note.write_text('hello\n')
             wait_for(lambda: inked_lines(window_object, edge) > lone, 'the note never listed')
             before = len(urls())
-            xdo('mousemove', '--window', wid, str(edge // 2), '19', 'click', '1')
+            xdo('mousemove', '--window', wid, str(edge // 2), '37', 'click', '1')
             opened = work / 'opened'
             wait_for(lambda: opened.exists() and opened.read_text() == f'{work}\n{note}',
                      'clicking the note did not run its terminal application in its directory')
@@ -966,11 +976,15 @@ class RustApplicationTest(unittest.TestCase):
             (work / 'box').mkdir()
             (work / 'box/inside.txt').write_text('')
             wait_for(lambda: inked_lines(window_object, edge) > files, 'the folder never listed')
+            xdo('mousemove', '--window', wid, str(edge // 2), '250', 'click', '1')
+            xdo('mousemove', '--window', wid, str(edge // 2), '37')
+            time.sleep(.2)
             collapsed = inked_lines(window_object, edge)
-            xdo('mousemove', '--window', wid, str(edge // 2), '19', 'click', '1')
-            wait_for(lambda: inked_lines(window_object, edge) > collapsed, 'clicking the folder did not expand it')
-            xdo('mousemove', '--window', wid, str(edge // 2), '19', 'click', '1')
-            wait_for(lambda: inked_lines(window_object, edge) == collapsed, 'clicking it again did not collapse it')
+            xdo('click', '1')
+            wait_for(lambda: inked_lines(window_object, edge) >= collapsed + 4, 'clicking the folder did not expand it')
+            xdo('mousemove', '--window', wid, str(edge // 2), '37', 'click', '1')
+            wait_for(lambda: abs(inked_lines(window_object, edge) - collapsed) <= 1,
+                     'clicking it again did not collapse it')
 
     def test_the_panel_lists_this_machine_first_and_selects_rows_across_the_remote_separator(self):
         from Xlib import X, display

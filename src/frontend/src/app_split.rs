@@ -314,6 +314,7 @@ impl App {
                     list.as_deref(),
                     !self.panel.is_open(),
                 );
+                self.sidebar_focus_changed();
             }
         }
     }

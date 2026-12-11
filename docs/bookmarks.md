@@ -16,7 +16,7 @@ only an SSH host or `user@host`, for quick access to a machine.
   the directory Worminal knows for it is the local shell's, not the remote one. Bookmark
   the remote place from a tab whose daemon runs there (`--master`).
 - **Ctrl+Shift+B** (or **Ctrl+Shift+P**, for keyboards that can send it) opens Bookmarks in the side panel.
-  The panel shares the window sidebar with the active pane’s file listing. If Bookmarks is already open, the shortcut moves
+  Files, Bookmarks and History share the window sidebar’s tab strip; Files follows the active pane. If Bookmarks is already open, the shortcut moves
   focus to it or closes it when it already has focus.
 - **Ctrl+H** opens the History tab, or closes it when it already has focus. It lists up to 100 recently
   observed directories, newest first. Enter or a click opens a fresh terminal there, including on its master host.

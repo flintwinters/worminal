@@ -1,6 +1,10 @@
 //! The window's single resizable sidebar, with interchangeable content views.
+use crate::{fonts::Fonts, tabs::Tabs};
 use gtk::prelude::*;
-use std::cell::Cell;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 /// The initial sidebar width in terminal cells.
 pub const DEFAULT_CELLS: i32 = 40;
@@ -8,25 +12,37 @@ pub const DEFAULT_CELLS: i32 = 40;
 pub struct Sidebar {
     paned: gtk::Paned,
     slot: gtk::Stack,
+    column: gtk::Box,
+    tabs: Tabs,
     width: Cell<Option<i32>>,
 }
 
 impl Sidebar {
-    pub fn new(content: &impl IsA<gtk::Widget>) -> Self {
+    pub fn new(content: &impl IsA<gtk::Widget>, fonts: Rc<RefCell<Fonts>>) -> Self {
         let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
         let slot = gtk::Stack::new();
-        slot.set_no_show_all(true);
-        paned.pack1(&slot, false, true);
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        column.set_no_show_all(true);
+        let tabs = Tabs::new(fonts);
+        column.pack_start(tabs.widget(), false, false, 0);
+        column.pack_start(&slot, true, true, 0);
+        paned.pack1(&column, false, true);
         paned.pack2(content, true, true);
         Self {
             paned,
             slot,
+            column,
+            tabs,
             width: Cell::new(None),
         }
     }
 
     pub fn widget(&self) -> &gtk::Paned {
         &self.paned
+    }
+
+    pub fn tabs(&self) -> &Tabs {
+        &self.tabs
     }
 
     /// Register a view and optionally display it. Switching views keeps the same divider and width.
@@ -38,9 +54,11 @@ impl Sidebar {
         if !select {
             return;
         }
-        let was_visible = self.slot.is_visible();
+        let was_visible = self.column.is_visible();
         self.slot.set_visible_child(child);
+        self.tabs.widget().show();
         self.slot.show();
+        self.column.show();
         if !was_visible {
             let width = self.width.get().unwrap_or(width);
             self.width.set(Some(width));
@@ -63,7 +81,7 @@ impl Sidebar {
         }
         self.slot.remove(child);
         if self.slot.children().is_empty() {
-            self.slot.hide();
+            self.column.hide();
         }
     }
 }
