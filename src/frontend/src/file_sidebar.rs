@@ -7,6 +7,7 @@ use crate::{
     fonts::Fonts,
     graphics_ffi,
     paint::{self, Metrics, Palette},
+    sidebar::{scrolled, wheel_lines},
     tabs::mix,
 };
 use gtk::{gdk, gio, prelude::*};
@@ -26,9 +27,6 @@ use worminal_protocol::{
     FILES_TRUNCATED, FILES_UNREADABLE,
 };
 use worminal_workspace::screen_view;
-
-/// Lines one wheel notch scrolls.
-const WHEEL_LINES: f64 = 3.0;
 
 /// The lines drawn below the header, in order: entries in the owning daemon's styles, indented one cell per depth,
 /// folders marked with `/`, then a plain marker for what the listing could not show.
@@ -244,12 +242,6 @@ pub fn header(list: &FileList) -> String {
     .into_owned()
 }
 
-/// The first line shown after scrolling `delta` lines from `top`, keeping the last page full.
-pub fn scrolled(top: usize, delta: isize, count: usize, visible: usize) -> usize {
-    top.saturating_add_signed(delta)
-        .min(count.saturating_sub(visible.max(1)))
-}
-
 struct View {
     widget: gtk::DrawingArea,
     fonts: Rc<RefCell<Fonts>>,
@@ -385,21 +377,11 @@ impl View {
         Ok(())
     }
     fn scroll(&self, event: &gdk::EventScroll) {
-        let lines = match event.direction() {
-            gdk::ScrollDirection::Up => -WHEEL_LINES,
-            gdk::ScrollDirection::Down => WHEEL_LINES,
-            gdk::ScrollDirection::Smooth => event.delta().1 * WHEEL_LINES,
-            _ => return,
-        } + self.wheel.get();
-        let whole = lines.trunc();
-        self.wheel.set(lines - whole);
+        let Some(whole) = wheel_lines(event, &self.wheel) else {
+            return;
+        };
         let count = self.lines.borrow().len();
-        let top = scrolled(
-            self.top.get(),
-            whole as isize,
-            count,
-            self.visible(self.metrics()),
-        );
+        let top = scrolled(self.top.get(), whole, count, self.visible(self.metrics()));
         if top != self.top.replace(top) {
             self.widget.queue_draw();
         }
@@ -773,13 +755,5 @@ mod tests {
         assert_eq!(header(&listing(b"/home/user/project", 0)), "project");
         assert_eq!(header(&listing(b"/home/user/", 0)), "user");
         assert_eq!(header(&listing(b"/", 0)), "/");
-    }
-
-    #[test]
-    fn scrolling_stays_within_the_listing_and_keeps_the_last_page_full() {
-        assert_eq!(scrolled(0, -3, 50, 10), 0);
-        assert_eq!(scrolled(0, 3, 50, 10), 3);
-        assert_eq!(scrolled(38, 3, 50, 10), 40);
-        assert_eq!(scrolled(5, 3, 4, 10), 0, "a short listing never scrolls");
     }
 }

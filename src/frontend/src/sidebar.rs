@@ -1,13 +1,35 @@
 //! The window's single resizable sidebar, with interchangeable content views.
 use crate::{fonts::Fonts, paint, tabs::Tabs};
-use gtk::prelude::*;
+use gtk::{gdk, prelude::*};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
 
 /// The initial sidebar width in terminal cells.
-pub const DEFAULT_CELLS: i32 = 40;
+pub const DEFAULT_CELLS: i32 = 20;
+
+/// Lines one wheel notch scrolls in any sidebar view.
+const WHEEL_LINES: f64 = 3.0;
+
+/// The first line shown after scrolling `delta` lines from `top`, keeping the last page full.
+pub fn scrolled(top: usize, delta: isize, count: usize, visible: usize) -> usize {
+    top.saturating_add_signed(delta)
+        .min(count.saturating_sub(visible.max(1)))
+}
+
+/// Whole lines a wheel event scrolls; `rest` carries the fraction a smooth scroll leaves over.
+pub fn wheel_lines(event: &gdk::EventScroll, rest: &Cell<f64>) -> Option<isize> {
+    let lines = match event.direction() {
+        gdk::ScrollDirection::Up => -WHEEL_LINES,
+        gdk::ScrollDirection::Down => WHEEL_LINES,
+        gdk::ScrollDirection::Smooth => event.delta().1 * WHEEL_LINES,
+        _ => return None,
+    } + rest.get();
+    let whole = lines.trunc();
+    rest.set(lines - whole);
+    Some(whole as isize)
+}
 
 pub struct Sidebar {
     paned: gtk::Paned,
@@ -105,5 +127,18 @@ impl Sidebar {
         if self.slot.children().is_empty() {
             self.column.hide();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scrolled;
+
+    #[test]
+    fn scrolling_stays_within_the_list_and_keeps_the_last_page_full() {
+        assert_eq!(scrolled(0, -3, 50, 10), 0);
+        assert_eq!(scrolled(0, 3, 50, 10), 3);
+        assert_eq!(scrolled(38, 3, 50, 10), 40);
+        assert_eq!(scrolled(5, 3, 4, 10), 0, "a short list never scrolls");
     }
 }

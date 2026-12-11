@@ -5,6 +5,7 @@ use crate::{
     fonts::Fonts,
     graphics_ffi,
     paint::{self, Metrics, Palette},
+    sidebar::{scrolled, wheel_lines},
     tabs::mix,
 };
 use gtk::{
@@ -161,6 +162,8 @@ struct View {
     separator: RefCell<Option<(usize, String)>>,
     active: Cell<usize>,
     cursor: RefCell<Cursor>,
+    /// The part of a smooth wheel scroll not yet worth a whole line.
+    wheel: Cell<f64>,
     callbacks: Rc<Callbacks>,
     /// The text being typed for the active tab's `add`, while the panel is asking.
     prompt: RefCell<Option<String>>,
@@ -223,6 +226,17 @@ impl View {
         self.layout.set_width(-1);
         self.layout.set_ellipsize(pango::EllipsizeMode::None);
         self.layout.set_wrap(pango::WrapMode::Word);
+    }
+    /// Scroll the rows with the wheel, leaving the selection where it is.
+    fn scroll(&self, event: &gdk::EventScroll) {
+        let Some(whole) = wheel_lines(event, &self.wheel) else {
+            return;
+        };
+        let count = self.rows.borrow().len();
+        let top = scrolled(self.cursor.borrow().top, whole, count, self.visible());
+        if top != std::mem::replace(&mut self.cursor.borrow_mut().top, top) {
+            self.widget.queue_draw();
+        }
     }
     /// Rows that stay fully on screen; a separator may take one of the lines.
     fn visible(&self) -> usize {
@@ -638,6 +652,7 @@ impl SidePanel {
             separator: RefCell::new(None),
             active: Cell::new(0),
             cursor: RefCell::new(Cursor::default()),
+            wheel: Cell::new(0.0),
             callbacks: Rc::new(callbacks),
             prompt: RefCell::new(None),
             stage: RefCell::new(Stage::default()),
@@ -655,6 +670,13 @@ impl SidePanel {
         view.widget.connect_key_press_event(
             glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
                 move |_, event| view.key(event).into()),
+        );
+        view.widget.connect_scroll_event(
+            glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
+                move |_, event| {
+                view.scroll(event);
+                glib::Propagation::Stop
+            }),
         );
         view.widget.connect_button_press_event(
             glib::clone!(@weak view => @default-return glib::Propagation::Proceed,

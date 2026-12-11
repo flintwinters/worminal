@@ -898,14 +898,20 @@ class RustApplicationTest(unittest.TestCase):
                 (work / name).mkdir()
             wait_for(lambda: inked_lines(window_object, edge) > empty, 'new entries never reached the sidebar')
             # Focus the sidebar like a pane; Ctrl+Tab cycles its own views, not the terminal tabs.
-            header = lambda: image_bytes(window_object.get_image(0, 40, edge, 50, X.ZPixmap, 0xffffffff))
+            def header():
+                # Park the pointer over the terminal so strip hover never differs between samples.
+                xdo('mousemove', '--window', wid, str(edge + 100), '300')
+                return image_bytes(window_object.get_image(0, 40, edge, 40, X.ZPixmap, 0xffffffff))
             files_header = header()
             # All three labels are in the same strip; clicking one changes only that sidebar's view.
-            cell = round(edge / 40)
+            cell = round(edge / 20)
+            # The first listing row sits below the strip's two rows at the default width.
+            first_row = 37 + 2 * cell
             xdo('mousemove', '--window', wid, str(10 * cell), '8', 'click', '1')
             wait_for(lambda: header() != files_header, 'clicking Pins did not switch the sidebar')
             bookmarks_body = header()
-            xdo('mousemove', '--window', wid, str(17 * cell), '8', 'click', '1')
+            # At the default 20 columns History wraps to the strip's second row.
+            xdo('mousemove', '--window', wid, str(3 * cell), str(8 + 2 * cell), 'click', '1')
             wait_for(lambda: header() != bookmarks_body, 'clicking History did not switch the sidebar')
             xdo('key', '--clearmodifiers', 'Tab')
             wait_for(lambda: header() == files_header, 'Tab did not switch History to Files')
@@ -944,8 +950,8 @@ class RustApplicationTest(unittest.TestCase):
                 xdo('mousemove', '--sync', '--window', wid, str(at + distance + 1), '250', 'mouseup', '1')
                 xdo('mousemove', '--window', wid, '10', '450')
             old_edge = edge
-            drag_divider(edge, -120)
-            edge = wait_for(lambda: (value if (value := file_edge()) and value < old_edge - 80 else None),
+            drag_divider(edge, -60)
+            edge = wait_for(lambda: (value if (value := file_edge()) and value < old_edge - 35 else None),
                             'dragging the file sidebar did not resize it narrower than the default')
             # The history and bookmarks panel replaces the file column, rather than adding a second one.
             # At the empty middle row each sidebar draws a single faint vertical edge.
@@ -954,7 +960,10 @@ class RustApplicationTest(unittest.TestCase):
                 color = lambda x: row[x * 4:x * 4 + 3]
                 return [x for x in range(60, 850) if color(x - 1) == color(x + 1) != color(x)
                         or color(x - 1) == color(x + 2) != color(x) and color(x + 1) != color(x - 1)]
-            header = lambda: image_bytes(window_object.get_image(0, 40, edge, 50, X.ZPixmap, 0xffffffff))
+            def header():
+                # Park the pointer over the terminal so strip hover never differs between samples.
+                xdo('mousemove', '--window', wid, str(edge + 100), '300')
+                return image_bytes(window_object.get_image(0, 40, edge, 40, X.ZPixmap, 0xffffffff))
             files_header = header()
             xdo('key', '--clearmodifiers', 'ctrl+h')
             wait_for(lambda: header() != files_header, 'history did not open')
@@ -999,7 +1008,7 @@ class RustApplicationTest(unittest.TestCase):
             wait_for(lambda: empty < inked_lines(window_object, edge) < four, 'the image alone never listed')
             urls = lambda: [tab.get('url') for tab in json.loads(subprocess.check_output(
                 [str(runtime_binary('worminald')), 'api', 'list'], env=env))['tabs']]
-            xdo('mousemove', '--window', wid, str(edge // 2), '37', 'click', '1')
+            xdo('mousemove', '--window', wid, str(edge // 2), str(first_row), 'click', '1')
             wait_for(lambda: image.as_uri() in urls(), 'clicking the image opened no browser tab')
             wait_for(lambda: pixel(edge + (900 - edge) // 2) == b'\x20\x80\x20', f'the image was not drawn: {pixel(edge + (900 - edge) // 2)} {app.stderr.peek() if False else ""}')
             self.assertEqual(len(web_process_ids(app.pid)), web_processes, 'the image tab started WebKit')
@@ -1012,7 +1021,7 @@ class RustApplicationTest(unittest.TestCase):
             note.write_text('hello\n')
             wait_for(lambda: inked_lines(window_object, edge) > lone, 'the note never listed')
             before = len(urls())
-            xdo('mousemove', '--window', wid, str(edge // 2), '37', 'click', '1')
+            xdo('mousemove', '--window', wid, str(edge // 2), str(first_row), 'click', '1')
             opened = work / 'opened'
             wait_for(lambda: opened.exists() and opened.read_text() == f'{work}\n{note}',
                      'clicking the note did not run its terminal application in its directory')
@@ -1024,12 +1033,12 @@ class RustApplicationTest(unittest.TestCase):
             (work / 'box/inside.txt').write_text('')
             wait_for(lambda: inked_lines(window_object, edge) > files, 'the folder never listed')
             xdo('mousemove', '--window', wid, str(edge // 2), '250', 'click', '1')
-            xdo('mousemove', '--window', wid, str(edge // 2), '37')
+            xdo('mousemove', '--window', wid, str(edge // 2), str(first_row))
             time.sleep(.2)
             collapsed = inked_lines(window_object, edge)
             xdo('click', '1')
             wait_for(lambda: inked_lines(window_object, edge) >= collapsed + 4, 'clicking the folder did not expand it')
-            xdo('mousemove', '--window', wid, str(edge // 2), '37', 'click', '1')
+            xdo('mousemove', '--window', wid, str(edge // 2), str(first_row), 'click', '1')
             wait_for(lambda: abs(inked_lines(window_object, edge) - collapsed) <= 1,
                      'clicking it again did not collapse it')
 

@@ -169,14 +169,15 @@ impl App {
             let palette = palette.borrow();
             (palette.color(BG), palette.color(FG))
         };
-        let focused = self.panes.focused.get();
+        // The sidebar takes the keyboard from every pane, so no outline is the focused one.
+        let focused = (!self.sidebar_focused()).then(|| self.panes.focused.get());
         let rects = self.pane_rects();
         cr.set_line_width(1.0);
         // Unfocused outlines first: the focused one covers the edges it shares.
         for (focus, amount) in [(false, RULE), (true, RULE_FOCUSED)] {
             paint::source(cr, &mix(&background, &foreground, amount));
             for &(id, (x, y, width, height)) in &rects {
-                if (id == focused) == focus {
+                if (Some(id) == focused) == focus {
                     cr.rectangle(
                         f64::from(x) + 0.5,
                         f64::from(y) + 0.5,
