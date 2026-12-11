@@ -19,9 +19,6 @@ use std::{
 use worminal_protocol::cell::{COLOR_DEFAULT_BACKGROUND as BG, COLOR_DEFAULT_FOREGROUND as FG};
 use worminal_workspace::bookmarks::Bookmark;
 
-/// The panel's width in terminal cells.
-const PANEL_CELLS: i32 = 40;
-
 /// The selected row and the first visible one, independent of GTK.
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct Cursor {
@@ -736,8 +733,12 @@ impl SidePanel {
                 view.widget.connect_focus_out_event(handler);
             }
         }
-        self.sidebar
-            .show(&view.widget, PANEL_CELLS * view.metrics().width);
+        // The new paned child maps after the shortcut returns; focus it when it can receive keys.
+        view.widget.connect_map(|widget| widget.grab_focus());
+        self.sidebar.show(
+            &view.widget,
+            crate::sidebar::DEFAULT_CELLS * view.metrics().width,
+        );
         view.reload();
         view.widget.grab_focus();
         *self.view.borrow_mut() = Some(view);

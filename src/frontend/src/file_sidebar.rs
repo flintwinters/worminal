@@ -31,8 +31,6 @@ use worminal_protocol::{
 };
 use worminal_workspace::screen_view;
 
-/// The column's width in terminal cells.
-const SIDEBAR_CELLS: i32 = 24;
 /// Lines one wheel notch scrolls.
 const WHEEL_LINES: f64 = 3.0;
 
@@ -546,7 +544,10 @@ fn build(
             glib::Propagation::Stop
         }),
     );
-    pane.show(&view.widget, SIDEBAR_CELLS * view.metrics().width);
+    pane.show(
+        &view.widget,
+        crate::sidebar::DEFAULT_CELLS * view.metrics().width,
+    );
     view
 }
 

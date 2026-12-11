@@ -49,7 +49,8 @@ def faint_edge(window):
     except error.BadMatch:
         return None
     color = lambda x: row[x * 4:x * 4 + 3]
-    return next((x for x in range(60, 600) if color(x - 1) == color(x + 1) != color(x)), None)
+    return next((x for x in range(60, 850) if color(x - 1) == color(x + 1) != color(x)
+                 or color(x - 1) == color(x + 2) != color(x) and color(x + 1) != color(x - 1)), None)
 
 
 def panel_shown(window):
@@ -785,7 +786,12 @@ class RustApplicationTest(unittest.TestCase):
                     self.assertLess(time.monotonic(), deadline, message)
                     time.sleep(.05)
                 return result
-            edge = wait_for(lambda: faint_edge(window_object), 'the file sidebar never appeared')
+            def file_edge():
+                row = image_bytes(window_object.get_image(0, 250, 900, 1, X.ZPixmap, 0xffffffff))
+                color = lambda x: row[x * 4:x * 4 + 3]
+                return next((x for x in range(60, 850) if color(x - 1) == color(x + 1) != color(x)
+                             or color(x - 1) == color(x + 2) != color(x) and color(x + 1) != color(x - 1)), None)
+            edge = wait_for(file_edge, 'the file sidebar never appeared')
             # The column runs the window's full height; the tab strip spans only the pages beside it.
             pixel = lambda x, y=250: image_bytes(window_object.get_image(x, y, 1, 1, X.ZPixmap, 0xffffffff))[:3]
             self.assertEqual([pixel(edge, y) for y in (4, 12, 20)], [pixel(edge)] * 3,
@@ -796,6 +802,27 @@ class RustApplicationTest(unittest.TestCase):
             for name in ('alpha', 'beta', 'gamma', 'delta'):
                 (work / name).mkdir()
             wait_for(lambda: inked_lines(window_object, edge) > empty, 'new entries never reached the sidebar')
+            # The history and bookmarks panel replaces the file column, rather than adding a second one.
+            # At the empty middle row each sidebar draws a single faint vertical edge.
+            def edges():
+                row = image_bytes(window_object.get_image(0, 250, 900, 1, X.ZPixmap, 0xffffffff))
+                color = lambda x: row[x * 4:x * 4 + 3]
+                return [x for x in range(60, 850) if color(x - 1) == color(x + 1) != color(x)
+                        or color(x - 1) == color(x + 2) != color(x) and color(x + 1) != color(x - 1)]
+            header = lambda: image_bytes(window_object.get_image(0, 0, edge, 70, X.ZPixmap, 0xffffffff))
+            files_header = header()
+            xdo('key', '--clearmodifiers', 'ctrl+h')
+            wait_for(lambda: header() != files_header, 'history did not open')
+            wait_for(lambda: edge in edges() and not any(x > edge + 40 for x in edges()),
+                     'history did not replace the file sidebar at the default width')
+            history_header = header()
+            xdo('key', '--clearmodifiers', 'ctrl+shift+b')
+            wait_for(lambda: header() != history_header, 'bookmarks did not replace history')
+            self.assertFalse(any(x > edge + 40 for x in edges()), 'bookmarks added another sidebar')
+            xdo('key', '--clearmodifiers', 'Escape')
+            wait_for(lambda: edge in edges() and not any(x > edge + 40 for x in edges())
+                     and inked_lines(window_object, edge) > empty,
+                     'closing the panel did not restore the file sidebar')
             # The column is static: a tab without a listing (a browser) keeps it, empty, so the pages beside it
             # never resize when tabs open or switch.
             column = lambda: (pixel(edge - 1), pixel(edge))
@@ -809,7 +836,7 @@ class RustApplicationTest(unittest.TestCase):
             self.assertEqual(column(), drawn, 'the browser tab resized the file sidebar')
             xdo('key', '--clearmodifiers', 'alt+1')
             wait_for(lambda: pixel(edge + 100) != b'\xff\xff\xff', 'the terminal tab was not shown again')
-            self.assertEqual(faint_edge(window_object), edge, 'switching back resized the file sidebar')
+            self.assertEqual(file_edge(), edge, 'switching back resized the file sidebar')
             self.assertEqual(column(), drawn)
             # Clicking an image entry shows it in a new browser tab, drawn natively: it starts no WebKit web process
             # beyond the page's. With it the only entry, its row (the one below the header) spans y=19 for row

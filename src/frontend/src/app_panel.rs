@@ -13,6 +13,8 @@ impl App {
     pub(super) fn toggle_panel(self: &Rc<Self>) {
         if !self.panel.is_open() {
             self.open_panel();
+        } else if self.panel.selected() != Some(0) {
+            self.panel.select(0);
         } else if self.panel.has_focus() {
             self.close_panel();
         } else {
@@ -42,6 +44,7 @@ impl App {
                 .map(|page| page.palette.clone())
         };
         let Some(palette) = palette else { return };
+        self.suppress_file_sidebars(true);
         self.panel.open(
             self.fonts.clone(),
             palette,
@@ -57,6 +60,7 @@ impl App {
     /// Free the panel and give the keyboard back to the tab being viewed.
     pub(super) fn close_panel(self: &Rc<Self>) {
         self.panel.close();
+        self.suppress_file_sidebars(false);
         match self.terminal(self.active.get()) {
             Some(terminal) => terminal.widget().grab_focus(),
             None if self.active.get() != 0 => self.claim_browser(self.active.get()),

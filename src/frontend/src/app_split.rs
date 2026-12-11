@@ -202,6 +202,7 @@ impl App {
         column.pack_start(strip.widget(), false, false, 0);
         column.pack_start(&notebook, true, true, 0);
         let sidebar = crate::sidebar::Sidebar::new(&column);
+        sidebar.set_suppressed(self.panel.is_open());
         let widget = sidebar.widget().clone();
         // GTK maps the new child in its default switch handler. Focus it afterwards.
         notebook.connect_local("switch-page", true, glib::clone!(@weak self as app => @default-return None, move |values| {
@@ -320,6 +321,12 @@ impl App {
         if let Some((palette, list)) = shown {
             pane.files
                 .show(&pane.sidebar, &self.fonts, &palette, list.as_deref());
+        }
+    }
+    /// The window-wide panel replaces pane file sidebars until it closes.
+    pub(super) fn suppress_file_sidebars(&self, suppressed: bool) {
+        for pane in self.panes() {
+            pane.sidebar.set_suppressed(suppressed);
         }
     }
     pub(super) fn panes(&self) -> Vec<Rc<Pane>> {

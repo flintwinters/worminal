@@ -15,9 +15,9 @@ only an SSH host or `user@host`, for quick access to a machine.
   Tabs that share a directory share its bookmark. A tab with an `ssh` client in its foreground cannot be bookmarked:
   the directory Worminal knows for it is the local shell's, not the remote one. Bookmark
   the remote place from a tab whose daemon runs there (`--master`).
-- **Ctrl+Shift+B** (or **Ctrl+Shift+P**, for keyboards that can send it) opens the side panel over the left edge
-  of the panes without resizing them. If the panel is already open, the shortcut moves focus to it or closes it
-  when it already has focus.
+- **Ctrl+Shift+B** (or **Ctrl+Shift+P**, for keyboards that can send it) opens Bookmarks in the side panel.
+  The panel replaces the pane file sidebars until it closes. If Bookmarks is already open, the shortcut moves
+  focus to it or closes it when it already has focus.
 - **Ctrl+H** opens the History tab, or closes it when it already has focus. It lists up to 100 recently
   observed directories, newest first. Enter or a click opens a fresh terminal there, including on its master host.
   History is stored in `$XDG_STATE_HOME/worminal/directory-history.yaml` (default `~/.local/state`); it records
