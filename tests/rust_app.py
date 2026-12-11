@@ -730,8 +730,8 @@ class RustApplicationTest(unittest.TestCase):
             xdo('key', '--clearmodifiers', 'Return')
             wait_for(lambda: (other / 'marker.txt').exists() and (other / 'marker.txt').read_text().strip() == str(other),
                      'the opened tab did not take the keyboard in the bookmarked directory')
-            self.assertEqual(sizes.read_text() if sizes.exists() else '', quiet,
-                             'opening and closing the bookmarks panel resized the original terminal')
+            wait_for(lambda: sizes.exists() and sizes.read_text() != quiet,
+                     'opening the bookmarks panel did not resize the original terminal')
             # Escape closes the panel and gives the keyboard back; Delete removes the selected bookmark.
             xdo('key', '--clearmodifiers', 'ctrl+shift+b')
             wait_for(panel_edge, 'ctrl+shift+b did not reopen the panel')

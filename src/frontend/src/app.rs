@@ -387,10 +387,9 @@ impl App {
         let fonts = Rc::new(RefCell::new(Fonts::new(config.font.clone(), config.zoom)));
         let status = crate::status_strip::label();
         let panes = split::Panes::new();
-        let panel = crate::panel::SidePanel::new();
+        let panel = crate::panel::SidePanel::new(panes.widget());
         let body = gtk::Overlay::new();
-        body.add(panes.widget());
-        body.add_overlay(panel.widget());
+        body.add(panel.widget());
         let browser_hover = crate::status_strip::label();
         browser_hover.set_halign(gtk::Align::Start);
         browser_hover.set_max_width_chars(80);

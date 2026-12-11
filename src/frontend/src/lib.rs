@@ -14,6 +14,7 @@ mod link_action;
 pub mod paint;
 pub mod panel;
 pub mod panel_tabs;
+mod sidebar;
 mod startup;
 mod status_strip;
 pub mod tabs;

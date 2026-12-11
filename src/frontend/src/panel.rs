@@ -638,26 +638,18 @@ impl View {
 
 /// The panel's left-aligned overlay slot, filled while the panel is open.
 pub struct SidePanel {
-    slot: gtk::Box,
+    sidebar: crate::sidebar::Sidebar,
     view: RefCell<Option<Rc<View>>>,
 }
-impl Default for SidePanel {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 impl SidePanel {
-    pub fn new() -> Self {
-        let slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        slot.set_halign(gtk::Align::Start);
-        slot.set_no_show_all(true);
+    pub fn new(content: &impl IsA<gtk::Widget>) -> Self {
         Self {
-            slot,
+            sidebar: crate::sidebar::Sidebar::new(content),
             view: RefCell::new(None),
         }
     }
-    pub fn widget(&self) -> &gtk::Box {
-        &self.slot
+    pub fn widget(&self) -> &gtk::Paned {
+        self.sidebar.widget()
     }
     pub fn is_open(&self) -> bool {
         self.view.borrow().is_some()
@@ -708,8 +700,6 @@ impl SidePanel {
             stage: RefCell::new(Stage::default()),
             notice: RefCell::new(None),
         });
-        view.widget
-            .set_size_request(PANEL_CELLS * view.metrics().width, -1);
         view.widget.connect_draw(
             glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
                 move |widget, cr| {
@@ -746,9 +736,8 @@ impl SidePanel {
                 view.widget.connect_focus_out_event(handler);
             }
         }
-        self.slot.pack_start(&view.widget, false, false, 0);
-        self.slot.show();
-        view.widget.show();
+        self.sidebar
+            .show(&view.widget, PANEL_CELLS * view.metrics().width);
         view.reload();
         view.widget.grab_focus();
         *self.view.borrow_mut() = Some(view);
@@ -756,8 +745,7 @@ impl SidePanel {
     /// Free the panel's widget; only the empty slot remains.
     pub fn close(&self) {
         if let Some(view) = self.view.borrow_mut().take() {
-            self.slot.remove(&view.widget);
-            self.slot.hide();
+            self.sidebar.hide(&view.widget);
         }
     }
     /// The lists changed: show the new rows, keeping the active tab and selection where they still exist.

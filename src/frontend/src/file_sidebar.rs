@@ -426,7 +426,7 @@ impl FileSidebar {
     /// Build the empty column at the start of `pane` before any listing arrives.
     pub fn reserve(
         &self,
-        pane: &gtk::Box,
+        pane: &crate::sidebar::Sidebar,
         fonts: &Rc<RefCell<Fonts>>,
         palette: &Rc<RefCell<Palette>>,
     ) {
@@ -440,7 +440,7 @@ impl FileSidebar {
     /// for a tab without one.
     pub fn show(
         &self,
-        pane: &gtk::Box,
+        pane: &crate::sidebar::Sidebar,
         fonts: &Rc<RefCell<Fonts>>,
         palette: &Rc<RefCell<Palette>>,
         list: Option<&FileList>,
@@ -472,7 +472,7 @@ impl FileSidebar {
 }
 
 fn build(
-    pane: &gtk::Box,
+    pane: &crate::sidebar::Sidebar,
     fonts: &Rc<RefCell<Fonts>>,
     palette: &Rc<RefCell<Palette>>,
     opener: &Opener,
@@ -499,8 +499,6 @@ fn build(
         top: Cell::new(0),
         wheel: Cell::new(0.0),
     });
-    view.widget
-        .set_size_request(SIDEBAR_CELLS * view.metrics().width, -1);
     view.widget.connect_draw(
         glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
             move |widget, cr| {
@@ -548,8 +546,7 @@ fn build(
             glib::Propagation::Stop
         }),
     );
-    pane.pack_start(&view.widget, false, false, 0);
-    pane.reorder_child(&view.widget, 0);
+    pane.show(&view.widget, SIDEBAR_CELLS * view.metrics().width);
     view
 }
 

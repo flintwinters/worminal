@@ -23,7 +23,8 @@ type Rect = (f64, f64, f64, f64);
 /// One tab strip above the notebook holding just its tabs.
 pub(super) struct Pane {
     pub(super) id: u32,
-    widget: gtk::Box,
+    widget: gtk::Paned,
+    sidebar: crate::sidebar::Sidebar,
     pub(super) notebook: gtk::Notebook,
     pub(super) strip: Tabs,
     files: crate::file_sidebar::FileSidebar,
@@ -200,8 +201,8 @@ impl App {
         let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
         column.pack_start(strip.widget(), false, false, 0);
         column.pack_start(&notebook, true, true, 0);
-        let widget = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        widget.pack_start(&column, true, true, 0);
+        let sidebar = crate::sidebar::Sidebar::new(&column);
+        let widget = sidebar.widget().clone();
         // GTK maps the new child in its default switch handler. Focus it afterwards.
         notebook.connect_local("switch-page", true, glib::clone!(@weak self as app => @default-return None, move |values| {
             if app.syncing.get() { return None; }
@@ -243,11 +244,12 @@ impl App {
         ));
         // This daemon lists every tab's files, so the column exists before the first listing arrives.
         if worminal_config::get().file_sidebar {
-            files.reserve(&widget, &self.fonts, &Default::default());
+            files.reserve(&sidebar, &self.fonts, &Default::default());
         }
         let pane = Rc::new(Pane {
             id,
             widget,
+            sidebar,
             notebook,
             strip,
             files,
@@ -317,7 +319,7 @@ impl App {
             .map(|page| (page.palette.clone(), page.files.clone()));
         if let Some((palette, list)) = shown {
             pane.files
-                .show(&pane.widget, &self.fonts, &palette, list.as_deref());
+                .show(&pane.sidebar, &self.fonts, &palette, list.as_deref());
         }
     }
     pub(super) fn panes(&self) -> Vec<Rc<Pane>> {
