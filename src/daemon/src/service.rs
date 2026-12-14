@@ -287,18 +287,24 @@ impl Service {
     }
 
     /// The tab takes `position` (clamped), shifting those between. Shown/controller state is per tab, not per slot.
-    /// A position inside another host's title group is refused: drags and regrouping never cross hosts.
+    /// A position between two members of a title group the tab is not in is refused: drags never cross hosts,
+    /// and never split a group unless `worminal.break_up_tab_groups` allows it.
     pub fn reorder(&mut self, index: usize, position: usize) {
         let tab = self.tabs.remove(index);
         let position = position.min(self.tabs.len());
         let group = |i: usize| self.tabs.get(i).and_then(Tab::group);
         let host = tab.remote.as_ref().map(|remote| remote.host.as_slice());
-        let foreign = position
+        let own = tab.group();
+        let breaking = worminal_config::get().break_up_tab_groups;
+        let refused = position
             .checked_sub(1)
             .and_then(group)
-            .is_some_and(|before| before.0 != host && group(position).as_ref() == Some(&before));
+            .is_some_and(|before| {
+                group(position).as_ref() == Some(&before)
+                    && (before.0 != host || (!breaking && own.as_ref() != Some(&before)))
+            });
         self.tabs
-            .insert(if foreign { index } else { position }, tab);
+            .insert(if refused { index } else { position }, tab);
     }
 
     /// Where a tab whose label changed belongs: beside the nearest tab of its group, unless

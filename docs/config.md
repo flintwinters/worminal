@@ -21,6 +21,7 @@ worminal:
   update_notifications: true   # desktop notification when a window update is postponed, pending or failed
   group_tabs_by_title: true    # keep one host's matching tab names together; see below
   collapse_tab_groups: true    # show a group's first tab in full and each other member as `| `
+  break_up_tab_groups: false   # true lets a drag drop a tab between the members of another group
   unpinned_stars: false    # also show a hollow star on tabs that could be pinned; click it to pin
   restore_layout: true         # reopen windows with their last split layout, size and position (docs/layout-restore.md)
   wsl_window_frame: true       # under WSL, draw a title bar in the terminal colors instead of WSLg's
@@ -41,7 +42,7 @@ foreground the tab is purple and named after the user it connects as (`user@host
 the local user, since `~/.ssh/config` is not consulted).
 
 A title group belongs to one host: this machine and each master group their own tabs, even under the same name.
-No drag or rename moves a tab into another host's group.
+No drag or rename moves a tab into another host's group, and by default none splits a group either.
 
 ## Sync between devices
 

@@ -354,6 +354,33 @@ fn move_command_reorders_tabs_and_publishes_the_new_order() {
 }
 
 #[test]
+fn a_move_never_splits_another_group_but_may_reorder_within_its_own() {
+    let mut fixture = Fixture::sized(9, 80, 24, 4);
+    for (tab, dir) in fixture
+        .service
+        .tabs
+        .iter_mut()
+        .zip(["/a", "/a", "/a", "/b"])
+    {
+        tab.directory = dir.into();
+    }
+    let ids =
+        |fixture: &Fixture| -> Vec<u32> { fixture.service.tabs.iter().map(|t| t.id).collect() };
+    fixture.service.reorder(3, 1);
+    assert_eq!(ids(&fixture), [1, 2, 3, 4], "between /a members is refused");
+    fixture.service.reorder(0, 2);
+    assert_eq!(
+        ids(&fixture),
+        [2, 3, 1, 4],
+        "a member reorders inside its group"
+    );
+    fixture.service.reorder(3, 3);
+    assert_eq!(ids(&fixture), [2, 3, 1, 4], "the group's edges are fine");
+    fixture.service.reorder(3, 0);
+    assert_eq!(ids(&fixture), [4, 2, 3, 1], "the front edge is fine");
+}
+
+#[test]
 fn a_label_change_moves_the_tab_beside_the_nearest_match() {
     let mut fixture = Fixture::sized(9, 80, 24, 5);
     let ids =

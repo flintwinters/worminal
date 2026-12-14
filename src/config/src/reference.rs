@@ -68,6 +68,7 @@ const KEYS: &[(&str, &str, &str)] = &[
     ("worminal.update_notifications", "boolean", "false"),
     ("worminal.group_tabs_by_title", "boolean", "true"),
     ("worminal.collapse_tab_groups", "boolean", "true"),
+    ("worminal.break_up_tab_groups", "boolean", "false"),
     ("worminal.unpinned_stars", "boolean", "false"),
     ("worminal.wsl_window_frame", "boolean", "true"),
     ("worminal.restore_layout", "boolean", "true"),
@@ -113,6 +114,7 @@ worminal:
   update_notifications: false
   group_tabs_by_title: true
   collapse_tab_groups: true
+  break_up_tab_groups: false
   unpinned_stars: false
   wsl_window_frame: true
   restore_layout: true
@@ -243,7 +245,7 @@ Invalid configuration never stops Worminal: it reports to stderr and runs with d
 
 When it applies: each process reads configuration once, at start. New windows pick up appearance and
 update_notifications, unpinned_stars, restore_layout (false starts every window fresh: one pane, default size) and wsl_window_frame (WSL only: windows draw their own title bar in the terminal
-colors; false keeps the WSLg frame) and collapse_tab_groups (a group's first tab keeps its name and star; the rest show `| ` each; false lists every tab in full). scrolling.history, worminal.group_tabs_by_title and worminal.file_sidebar
+colors; false keeps the WSLg frame) and collapse_tab_groups (a group's first tab keeps its name and star; the rest show `| ` each; false lists every tab in full). scrolling.history, worminal.group_tabs_by_title, worminal.break_up_tab_groups (true lets a drag drop a tab between another group's members) and worminal.file_sidebar
 (a column listing each terminal tab's directory; a master's own setting governs its tabs) are the daemon's:
 they take effect when the daemon next restarts (existing shells are preserved by the normal handoff). Running windows never change.
 Other devices: `worminald config sync` (views also sync after updating on each master connection).

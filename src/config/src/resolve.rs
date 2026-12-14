@@ -27,6 +27,8 @@ pub struct Settings {
     pub group_tabs_by_title: bool,
     /// Tab strips show a group's first tab in full and each other member as `| `.
     pub collapse_tab_groups: bool,
+    /// A drag may drop a tab between two members of another group, splitting it. Resolved by the daemon.
+    pub break_up_tab_groups: bool,
     /// Tabs that can be bookmarked but are not show a hollow star; bookmarked tabs always show a filled one.
     pub unbookmarked_stars: bool,
     /// Under WSLg the Windows side draws each window's frame; the frontend restyles it to match the terminal.
@@ -273,6 +275,11 @@ impl Settings {
                 true,
                 "worminal.collapse_tab_groups",
             )?,
+            break_up_tab_groups: boolean(
+                worminal.get("break_up_tab_groups"),
+                false,
+                "worminal.break_up_tab_groups",
+            )?,
             unbookmarked_stars: boolean(
                 worminal
                     .get("unpinned_stars")
@@ -313,6 +320,7 @@ impl Settings {
             "update_notifications": self.update_notifications,
             "group_tabs_by_title": self.group_tabs_by_title,
             "collapse_tab_groups": self.collapse_tab_groups,
+            "break_up_tab_groups": self.break_up_tab_groups,
             "unpinned_stars": self.unbookmarked_stars,
             "wsl_window_frame": self.wsl_window_frame,
             "restore_layout": self.restore_layout,
