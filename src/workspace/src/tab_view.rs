@@ -165,7 +165,7 @@ pub struct Placement {
     pub column: usize,
     pub width: usize,
     label_bytes: usize,
-    /// A collapsed group member: one `|` cell standing for the tab.
+    /// A collapsed group member: a `|` cell and a space standing for the tab.
     collapsed: bool,
 }
 
@@ -214,7 +214,7 @@ impl Strip {
 const COLLAPSED: &str = "|";
 
 /// Wrap in catalog order and show the selected row when the display can only show part of the strip. With
-/// `collapse`, every tab after the first of its group takes one cell showing `|`; the first keeps its name and star.
+/// `collapse`, every tab after the first of its group takes a `|` cell and a space; the first keeps its name and star.
 pub fn layout(tabs: &[Tab], active: u32, columns: usize, max_rows: usize, collapse: bool) -> Strip {
     let columns = columns.max(1);
     let max_rows = max_rows.max(1);
@@ -294,7 +294,7 @@ mod collapse_tests {
         }
     }
     #[test]
-    fn collapsed_group_members_take_one_pipe_cell_after_the_first() {
+    fn collapsed_group_members_take_a_pipe_and_a_space_after_the_first() {
         let tabs = [
             tab(1, "src", false),
             tab(2, "src", false),
@@ -303,7 +303,7 @@ mod collapse_tests {
         ];
         let strip = layout(&tabs, 1, 80, 1, true);
         let widths: Vec<_> = strip.tabs.iter().map(|place| place.width).collect();
-        assert_eq!(widths, [7, 1, 7, 7], "only the same-host repeat collapses");
+        assert_eq!(widths, [7, 2, 7, 7], "only the same-host repeat collapses");
         let texts = |i: usize| strip.tabs[i].text(&tabs[i]).collect::<Vec<_>>();
         assert_eq!(texts(0), [(1, "☆"), (3, "src")]);
         assert_eq!(texts(1), [(0, "|")]);

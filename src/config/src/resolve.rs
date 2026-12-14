@@ -25,7 +25,7 @@ pub struct Settings {
     pub update_notifications: bool,
     /// The daemon moves a tab beside another with the same title when its title changes.
     pub group_tabs_by_title: bool,
-    /// Tab strips show a group's first tab in full and each other member as a single `|` cell.
+    /// Tab strips show a group's first tab in full and each other member as `| `.
     pub collapse_tab_groups: bool,
     /// Tabs that can be bookmarked but are not show a hollow star; bookmarked tabs always show a filled one.
     pub unbookmarked_stars: bool,
