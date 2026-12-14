@@ -210,7 +210,7 @@ impl Strip {
     }
 }
 
-/// What a collapsed group member shows in its single cell.
+/// What a collapsed group member shows in its first cell.
 const COLLAPSED: &str = "|";
 
 /// Wrap in catalog order and show the selected row when the display can only show part of the strip. With
@@ -232,11 +232,7 @@ pub fn layout(tabs: &[Tab], active: u32, columns: usize, max_rows: usize, collap
             width = next;
             label_bytes += character.len_utf8();
         }
-        let width = if collapsed {
-            1
-        } else {
-            (width + 1).min(columns)
-        };
+        let width = (width + 1).min(columns);
         if column != 0 && column + width > columns {
             row += 1;
             column = 0;
