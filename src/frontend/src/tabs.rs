@@ -195,7 +195,7 @@ fn group_spans(entries: &[Tab], places: &[Placement], metrics: Metrics) -> Vec<(
     spans
 }
 /// Opacity of a tab group's hash color at its leftmost cell, drawn over the tab's own fill.
-const GROUP_TINT: f64 = 0.3;
+const GROUP_TINT: f64 = 0.15;
 pub(super) fn mix(from: &gdk::RGBA, to: &gdk::RGBA, amount: f64) -> gdk::RGBA {
     let blend = |a: f64, b: f64| a + (b - a) * amount;
     gdk::RGBA::new(
