@@ -134,16 +134,13 @@ fn paint_tab(
         paint::source(cr, &fill);
         cr.rectangle(area.0, area.1, area.2, area.3);
         cr.fill()?;
-    } else if let Some(Wash {
-        tint,
-        background,
-        span,
-    }) = wash
-    {
-        // The group's color at its leftmost cell, fading to the plain background at its rightmost edge.
+    }
+    if let Some(Wash { tint, span }) = wash {
+        // Translucent, so busy and alert fills show through: the group's color at its leftmost cell,
+        // fading to nothing at its rightmost edge.
         let gradient = cairo::LinearGradient::new(span.0, 0.0, span.1, 0.0);
-        gradient.add_color_stop_rgb(0.0, tint.red(), tint.green(), tint.blue());
-        gradient.add_color_stop_rgb(1.0, background.red(), background.green(), background.blue());
+        gradient.add_color_stop_rgba(0.0, tint.red(), tint.green(), tint.blue(), GROUP_TINT);
+        gradient.add_color_stop_rgba(1.0, tint.red(), tint.green(), tint.blue(), 0.0);
         cr.set_source(&gradient)?;
         cr.rectangle(area.0, area.1, area.2, area.3);
         cr.fill()?;
@@ -163,10 +160,9 @@ fn paint_tab(
 pub(super) const RULE: f64 = 0.3;
 /// The same rule around the focused pane, or beside the focused sidebar.
 pub(super) const RULE_FOCUSED: f64 = 0.75;
-/// A tab group's gradient: `tint` at `span.0` fading to `background` at `span.1`, in the strip's pixels.
+/// A tab group's gradient: `tint` at `span.0` fading out by `span.1`, in the strip's pixels.
 struct Wash {
     tint: gdk::RGBA,
-    background: gdk::RGBA,
     span: (f64, f64),
 }
 /// The pixel extent of each placement's group: a run of neighboring tabs on one row with the same name and
@@ -196,7 +192,7 @@ fn group_spans(entries: &[Tab], places: &[Placement], metrics: Metrics) -> Vec<(
     }
     spans
 }
-/// How far a tab group's gradient leans from the background toward its hash color at the leftmost cell.
+/// Opacity of a tab group's hash color at its leftmost cell, drawn over the tab's own fill.
 const GROUP_TINT: f64 = 0.3;
 pub(super) fn mix(from: &gdk::RGBA, to: &gdk::RGBA, amount: f64) -> gdk::RGBA {
     let blend = |a: f64, b: f64| a + (b - a) * amount;
@@ -265,14 +261,9 @@ impl State {
                 selected && self.focused.get(),
                 self.severity(entry.id),
             );
-            let background = palette.color(BG);
-            let wash = tab_view::group_color(&entry.label).map(|[red, green, blue]| {
-                let tint = gdk::RGBA::new(red, green, blue, 1.0);
-                Wash {
-                    tint: mix(&background, &tint, GROUP_TINT),
-                    background,
-                    span,
-                }
+            let wash = tab_view::group_color(&entry.label).map(|[red, green, blue]| Wash {
+                tint: gdk::RGBA::new(red, green, blue, 1.0),
+                span,
             });
             paint_tab(
                 cr,
