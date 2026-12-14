@@ -100,6 +100,24 @@ impl Tab {
     }
 }
 
+/// The color that identifies a tab group, derived from its name: an FNV-1a hash picks the hue, so equal names
+/// always agree across windows and hosts. Returns sRGB components in 0..=1; `None` for an unnamed tab.
+pub fn group_color(label: &str) -> Option<[f64; 3]> {
+    if label.is_empty() {
+        return None;
+    }
+    let hash = label.bytes().fold(0xcbf29ce484222325u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    });
+    let hue = (hash % 360) as f64 / 60.0;
+    // HSV with full saturation and value; the strip blends it toward the background.
+    let channel = |n: f64| {
+        let k = (n + hue) % 6.0;
+        1.0 - k.min(4.0 - k).clamp(0.0, 1.0)
+    };
+    Some([channel(5.0), channel(3.0), channel(1.0)])
+}
+
 /// Palette color of an alert, green when finished, yellow when help is needed, or red on failure.
 pub fn severity_color(severity: u32) -> u32 {
     match severity {
@@ -238,5 +256,17 @@ mod pin_order_tests {
         let mut tabs = [(1, false), (2, true), (3, false), (4, true)];
         super::pins_first(&mut tabs, |tab| tab.1);
         assert_eq!(tabs, [(2, true), (4, true), (1, false), (3, false)]);
+    }
+}
+
+#[cfg(test)]
+mod group_color_tests {
+    #[test]
+    fn a_group_name_always_maps_to_the_same_saturated_color() {
+        let color = super::group_color("~/src").unwrap();
+        assert_eq!(Some(color), super::group_color("~/src"));
+        assert!(color.iter().any(|&c| c == 1.0) && color.iter().any(|&c| c == 0.0));
+        assert_eq!(super::group_color(""), None);
+        assert_ne!(super::group_color("a"), super::group_color("b"));
     }
 }

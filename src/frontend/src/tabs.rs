@@ -120,17 +120,27 @@ fn paint_tab(
     right: i32,
     selected: bool,
     place: Placement,
+    wash: Option<(gdk::RGBA, gdk::RGBA)>,
 ) -> Result<(), cairo::Error> {
     label(layout, selected);
     let baseline = top + (metrics.height - metrics.ink_height) / 2 + metrics.ascent;
+    let area = (
+        f64::from(x),
+        f64::from(top),
+        f64::from(width.min(right - x)),
+        f64::from(metrics.height),
+    );
     if let Some(fill) = fill {
         paint::source(cr, &fill);
-        cr.rectangle(
-            f64::from(x),
-            f64::from(top),
-            f64::from(width.min(right - x)),
-            f64::from(metrics.height),
-        );
+        cr.rectangle(area.0, area.1, area.2, area.3);
+        cr.fill()?;
+    } else if let Some((tint, background)) = wash {
+        // The group's color on the leftmost cell, fading to the plain background at the tab's right edge.
+        let gradient = cairo::LinearGradient::new(area.0, 0.0, f64::from(x + width), 0.0);
+        gradient.add_color_stop_rgb(0.0, tint.red(), tint.green(), tint.blue());
+        gradient.add_color_stop_rgb(1.0, background.red(), background.green(), background.blue());
+        cr.set_source(&gradient)?;
+        cr.rectangle(area.0, area.1, area.2, area.3);
         cr.fill()?;
     }
     paint::source(cr, &text);
@@ -148,6 +158,8 @@ fn paint_tab(
 pub(super) const RULE: f64 = 0.3;
 /// The same rule around the focused pane, or beside the focused sidebar.
 pub(super) const RULE_FOCUSED: f64 = 0.75;
+/// How far a tab group's gradient leans from the background toward its hash color at the leftmost cell.
+const GROUP_TINT: f64 = 0.3;
 pub(super) fn mix(from: &gdk::RGBA, to: &gdk::RGBA, amount: f64) -> gdk::RGBA {
     let blend = |a: f64, b: f64| a + (b - a) * amount;
     gdk::RGBA::new(
@@ -214,6 +226,11 @@ impl State {
                 selected && self.focused.get(),
                 self.severity(entry.id),
             );
+            let background = palette.color(BG);
+            let wash = tab_view::group_color(&entry.label).map(|[red, green, blue]| {
+                let tint = gdk::RGBA::new(red, green, blue, 1.0);
+                (mix(&background, &tint, GROUP_TINT), background)
+            });
             paint_tab(
                 cr,
                 layout,
@@ -224,6 +241,7 @@ impl State {
                 right,
                 selected,
                 place,
+                wash,
             )?;
             if let Some(Slot { after, .. }) = marker.filter(|slot| slot.tab == entry.id) {
                 paint::source(cr, &palette.color(3));
@@ -322,6 +340,7 @@ impl State {
             left + width,
             true,
             place,
+            None,
         )
         .ok()?;
         drop(cr);

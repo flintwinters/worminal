@@ -36,7 +36,7 @@ metadata/payload events go only to capable controlling views; those views assemb
 and deliver them asynchronously on their desktop, including for remote tabs. OSC 7501 agent status (working) and OSC
 9;4 progress (normal or indeterminate) set the engine's `MODE_BUSY` bit, carried in the catalog mode word to every
 view; the daemon clears it when the shell regains the foreground. Busy tabs get a static gray background; live
-background or stopped shell jobs get cyan, observed by the daemon through shell child process groups. Click targets
+background or stopped shell jobs get cyan, observed by the daemon through shell child process groups. Otherwise-unfilled GTK tabs wash from a color hashed from the tab name (`tab_view::group_color`) at the leftmost cell to the background at the right edge; the VT strip has no wash. Click targets
 retain weak window ownership and use the existing tab-selection and platform activation paths. The Rust engine
 wrapper owns key, mouse, paste and wheel encoding; the daemon applies it to semantic Worp input with live modes,
 and views use it for local effects and older daemons. The frontend owns GUI shortcuts.
