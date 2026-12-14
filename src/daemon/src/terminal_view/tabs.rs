@@ -26,7 +26,13 @@ pub(super) fn draw(
     severity: impl Fn(u32) -> u32,
     palette: &[Option<u32>],
 ) -> io::Result<Bar> {
-    let strip = tab_view::layout(tabs, active, columns as usize, max_rows as usize);
+    let strip = tab_view::layout(
+        tabs,
+        active,
+        columns as usize,
+        max_rows as usize,
+        worminal_config::get().collapse_tab_groups,
+    );
     let mut bytes = Vec::new();
     for row in 1..=strip.rows {
         write!(bytes, "\x1b[{row};1H\x1b[0")?;

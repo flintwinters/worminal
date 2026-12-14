@@ -148,6 +148,11 @@ impl Tab {
         }
     }
 
+    /// Whether this tab continues the group `previous` belongs to: the same non-empty name on the same host.
+    pub fn continues(&self, previous: &Tab) -> bool {
+        !self.label.is_empty() && self.label == previous.label && self.remote == previous.remote
+    }
+
     pub fn label_column(&self) -> usize {
         1 + usize::from(self.starrable) * STAR_CELLS
     }
@@ -160,6 +165,8 @@ pub struct Placement {
     pub column: usize,
     pub width: usize,
     label_bytes: usize,
+    /// A collapsed group member: one `|` cell standing for the tab.
+    collapsed: bool,
 }
 
 impl Placement {
@@ -169,6 +176,9 @@ impl Placement {
 
     /// Text runs in character-cell coordinates relative to the tab.
     pub fn text(self, tab: &Tab) -> impl Iterator<Item = (usize, &str)> {
+        if self.collapsed {
+            return vec![(0, COLLAPSED)].into_iter();
+        }
         let star = if tab.starred { "★" } else { "☆" };
         [
             self.shows_star(tab).then_some((1, star)),
@@ -177,6 +187,8 @@ impl Placement {
         ]
         .into_iter()
         .flatten()
+        .collect::<Vec<_>>()
+        .into_iter()
     }
 }
 
@@ -198,16 +210,21 @@ impl Strip {
     }
 }
 
-/// Wrap in catalog order and show the selected row when the display can only show part of the strip.
-pub fn layout(tabs: &[Tab], active: u32, columns: usize, max_rows: usize) -> Strip {
+/// What a collapsed group member shows in its single cell.
+const COLLAPSED: &str = "|";
+
+/// Wrap in catalog order and show the selected row when the display can only show part of the strip. With
+/// `collapse`, every tab after the first of its group takes one cell showing `|`; the first keeps its name and star.
+pub fn layout(tabs: &[Tab], active: u32, columns: usize, max_rows: usize, collapse: bool) -> Strip {
     let columns = columns.max(1);
     let max_rows = max_rows.max(1);
     let (mut row, mut column) = (0, 0);
     let mut placements = Vec::with_capacity(tabs.len());
     for (index, tab) in tabs.iter().enumerate() {
-        let mut width = tab.label_column();
+        let collapsed = collapse && index > 0 && tab.continues(&tabs[index - 1]);
+        let mut width = if collapsed { 1 } else { tab.label_column() };
         let mut label_bytes = 0;
-        for character in tab.caption().chars() {
+        for character in tab.caption().chars().take_while(|_| !collapsed) {
             let next = width + cell_width(character);
             if next >= columns {
                 break;
@@ -215,7 +232,11 @@ pub fn layout(tabs: &[Tab], active: u32, columns: usize, max_rows: usize) -> Str
             width = next;
             label_bytes += character.len_utf8();
         }
-        let width = (width + 1).min(columns);
+        let width = if collapsed {
+            1
+        } else {
+            (width + 1).min(columns)
+        };
         if column != 0 && column + width > columns {
             row += 1;
             column = 0;
@@ -226,6 +247,7 @@ pub fn layout(tabs: &[Tab], active: u32, columns: usize, max_rows: usize) -> Str
             column,
             width,
             label_bytes,
+            collapsed,
         });
         column += width;
     }
@@ -260,12 +282,44 @@ mod pin_order_tests {
 }
 
 #[cfg(test)]
+mod collapse_tests {
+    use super::{layout, Tab};
+    fn tab(id: u32, label: &str, remote: bool) -> Tab {
+        Tab {
+            id,
+            label: label.into(),
+            remote,
+            starrable: true,
+            ..Tab::default()
+        }
+    }
+    #[test]
+    fn collapsed_group_members_take_one_pipe_cell_after_the_first() {
+        let tabs = [
+            tab(1, "src", false),
+            tab(2, "src", false),
+            tab(3, "src", true),
+            tab(4, "doc", false),
+        ];
+        let strip = layout(&tabs, 1, 80, 1, true);
+        let widths: Vec<_> = strip.tabs.iter().map(|place| place.width).collect();
+        assert_eq!(widths, [7, 1, 7, 7], "only the same-host repeat collapses");
+        let texts = |i: usize| strip.tabs[i].text(&tabs[i]).collect::<Vec<_>>();
+        assert_eq!(texts(0), [(1, "☆"), (3, "src")]);
+        assert_eq!(texts(1), [(0, "|")]);
+        assert_eq!(strip.hit(strip.tabs[1].column, 0, &tabs), Some((2, false)));
+        let open = layout(&tabs, 1, 80, 1, false);
+        assert!(open.tabs.iter().all(|place| place.width > 1));
+    }
+}
+
+#[cfg(test)]
 mod group_color_tests {
     #[test]
     fn a_group_name_always_maps_to_the_same_saturated_color() {
         let color = super::group_color("~/src").unwrap();
         assert_eq!(Some(color), super::group_color("~/src"));
-        assert!(color.iter().any(|&c| c == 1.0) && color.iter().any(|&c| c == 0.0));
+        assert!(color.contains(&1.0) && color.contains(&0.0));
         assert_eq!(super::group_color(""), None);
         assert_ne!(super::group_color("a"), super::group_color("b"));
     }

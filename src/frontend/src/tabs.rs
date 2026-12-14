@@ -97,7 +97,13 @@ fn label(layout: &pango::Layout, selected: bool) {
 }
 fn placed(entries: &[Tab], active: u32, metrics: Metrics, right: i32) -> tab_view::Strip {
     let columns = ((right - 2) / metrics.width).max(1) as usize;
-    tab_view::layout(entries, active, columns, usize::MAX)
+    tab_view::layout(
+        entries,
+        active,
+        columns,
+        usize::MAX,
+        worminal_config::get().collapse_tab_groups,
+    )
 }
 
 fn pixels(place: Placement, metrics: Metrics) -> (i32, i32, i32) {
@@ -169,11 +175,7 @@ struct Wash {
 /// host. Wrapped groups get one gradient per row. Unnamed tabs form no group.
 fn group_spans(entries: &[Tab], places: &[Placement], metrics: Metrics) -> Vec<(f64, f64)> {
     let same = |a: &Placement, b: &Placement| {
-        let (a_tab, b_tab) = (&entries[a.index], &entries[b.index]);
-        a.row == b.row
-            && !a_tab.label.is_empty()
-            && a_tab.label == b_tab.label
-            && a_tab.remote == b_tab.remote
+        a.row == b.row && entries[b.index].continues(&entries[a.index])
     };
     let edges = |place: &Placement| {
         let (x, _, width) = pixels(*place, metrics);

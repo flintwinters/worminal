@@ -25,6 +25,8 @@ pub struct Settings {
     pub update_notifications: bool,
     /// The daemon moves a tab beside another with the same title when its title changes.
     pub group_tabs_by_title: bool,
+    /// Tab strips show a group's first tab in full and each other member as a single `|` cell.
+    pub collapse_tab_groups: bool,
     /// Tabs that can be bookmarked but are not show a hollow star; bookmarked tabs always show a filled one.
     pub unbookmarked_stars: bool,
     /// Under WSLg the Windows side draws each window's frame; the frontend restyles it to match the terminal.
@@ -266,6 +268,11 @@ impl Settings {
                 true,
                 "worminal.group_tabs_by_title",
             )?,
+            collapse_tab_groups: boolean(
+                worminal.get("collapse_tab_groups"),
+                true,
+                "worminal.collapse_tab_groups",
+            )?,
             unbookmarked_stars: boolean(
                 worminal
                     .get("unpinned_stars")
@@ -305,6 +312,7 @@ impl Settings {
             "bold_bright": self.bold_bright,
             "update_notifications": self.update_notifications,
             "group_tabs_by_title": self.group_tabs_by_title,
+            "collapse_tab_groups": self.collapse_tab_groups,
             "unpinned_stars": self.unbookmarked_stars,
             "wsl_window_frame": self.wsl_window_frame,
             "restore_layout": self.restore_layout,
