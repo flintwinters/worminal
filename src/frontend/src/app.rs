@@ -529,7 +529,7 @@ impl App {
         self.show_title(id);
         if self.replacing.get() {
             self.refresh_tabs();
-            window_state::changed();
+            window_state::changed_soon();
             return;
         }
         if let Some(terminal) = self.terminal(id) {
@@ -541,7 +541,7 @@ impl App {
             self.claim_browser(id);
         }
         self.refresh_tabs();
-        window_state::changed();
+        window_state::changed_soon();
     }
     /// Fade the tab here and, as it rises, in the daemon's other views until input answers it.
     fn alert(self: &Rc<Self>, id: u32, severity: u32) {

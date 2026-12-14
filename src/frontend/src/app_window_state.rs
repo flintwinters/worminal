@@ -26,6 +26,7 @@ impl Drop for Bus {
 thread_local! {
     static BUS: RefCell<Option<Bus>> = const { RefCell::new(None) };
     static NEXT_ID: Cell<u32> = const { Cell::new(0) };
+    static DEFERRED: Cell<bool> = const { Cell::new(false) };
 }
 pub(super) fn next_id() -> io::Result<u32> {
     NEXT_ID.with(|next| {
@@ -68,6 +69,17 @@ fn snapshot() -> Variant {
     // Check the D-Bus result type even when the window list is empty.
     assert_eq!(snapshot.type_().as_str(), WORMINAL_STATE_WINDOWS);
     Variant::tuple_from_iter([snapshot])
+}
+/// Publish after the pending repaint: GDK redraws outrank default idle, so a tab switch paints before the
+/// snapshot and D-Bus write. Bursts coalesce into one publish; lifecycle changes keep using `changed`.
+pub(super) fn changed_soon() {
+    if DEFERRED.with(|deferred| deferred.replace(true)) {
+        return;
+    }
+    glib::idle_add_local_once(|| {
+        DEFERRED.with(|deferred| deferred.set(false));
+        changed();
+    });
 }
 pub(super) fn changed() {
     if BUS.with(|slot| slot.borrow().is_none()) {
