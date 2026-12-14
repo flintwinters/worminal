@@ -120,7 +120,7 @@ fn paint_tab(
     right: i32,
     selected: bool,
     place: Placement,
-    wash: Option<(gdk::RGBA, gdk::RGBA)>,
+    wash: Option<Wash>,
 ) -> Result<(), cairo::Error> {
     label(layout, selected);
     let baseline = top + (metrics.height - metrics.ink_height) / 2 + metrics.ascent;
@@ -134,9 +134,14 @@ fn paint_tab(
         paint::source(cr, &fill);
         cr.rectangle(area.0, area.1, area.2, area.3);
         cr.fill()?;
-    } else if let Some((tint, background)) = wash {
-        // The group's color on the leftmost cell, fading to the plain background at the tab's right edge.
-        let gradient = cairo::LinearGradient::new(area.0, 0.0, f64::from(x + width), 0.0);
+    } else if let Some(Wash {
+        tint,
+        background,
+        span,
+    }) = wash
+    {
+        // The group's color at its leftmost cell, fading to the plain background at its rightmost edge.
+        let gradient = cairo::LinearGradient::new(span.0, 0.0, span.1, 0.0);
         gradient.add_color_stop_rgb(0.0, tint.red(), tint.green(), tint.blue());
         gradient.add_color_stop_rgb(1.0, background.red(), background.green(), background.blue());
         cr.set_source(&gradient)?;
@@ -158,6 +163,39 @@ fn paint_tab(
 pub(super) const RULE: f64 = 0.3;
 /// The same rule around the focused pane, or beside the focused sidebar.
 pub(super) const RULE_FOCUSED: f64 = 0.75;
+/// A tab group's gradient: `tint` at `span.0` fading to `background` at `span.1`, in the strip's pixels.
+struct Wash {
+    tint: gdk::RGBA,
+    background: gdk::RGBA,
+    span: (f64, f64),
+}
+/// The pixel extent of each placement's group: a run of neighboring tabs on one row with the same name and
+/// host. Wrapped groups get one gradient per row. Unnamed tabs form no group.
+fn group_spans(entries: &[Tab], places: &[Placement], metrics: Metrics) -> Vec<(f64, f64)> {
+    let same = |a: &Placement, b: &Placement| {
+        let (a_tab, b_tab) = (&entries[a.index], &entries[b.index]);
+        a.row == b.row
+            && !a_tab.label.is_empty()
+            && a_tab.label == b_tab.label
+            && a_tab.remote == b_tab.remote
+    };
+    let edges = |place: &Placement| {
+        let (x, _, width) = pixels(*place, metrics);
+        (f64::from(x), f64::from(x + width))
+    };
+    let mut spans = Vec::with_capacity(places.len());
+    let mut start = 0;
+    while start < places.len() {
+        let mut end = start + 1;
+        while end < places.len() && same(&places[start], &places[end]) {
+            end += 1;
+        }
+        let span = (edges(&places[start]).0, edges(&places[end - 1]).1);
+        spans.extend(std::iter::repeat_n(span, end - start));
+        start = end;
+    }
+    spans
+}
 /// How far a tab group's gradient leans from the background toward its hash color at the leftmost cell.
 const GROUP_TINT: f64 = 0.3;
 pub(super) fn mix(from: &gdk::RGBA, to: &gdk::RGBA, amount: f64) -> gdk::RGBA {
@@ -208,7 +246,8 @@ impl State {
             .and_then(|drag| drag.over)
             .or(self.hint.get());
         let strip = placed(&entries, self.active.get(), metrics, right);
-        for place in strip.tabs {
+        let spans = group_spans(&entries, &strip.tabs, metrics);
+        for (place, span) in strip.tabs.into_iter().zip(spans) {
             let entry = &entries[place.index];
             let (x, top, width) = pixels(place, metrics);
             cr.save()?;
@@ -229,7 +268,11 @@ impl State {
             let background = palette.color(BG);
             let wash = tab_view::group_color(&entry.label).map(|[red, green, blue]| {
                 let tint = gdk::RGBA::new(red, green, blue, 1.0);
-                (mix(&background, &tint, GROUP_TINT), background)
+                Wash {
+                    tint: mix(&background, &tint, GROUP_TINT),
+                    background,
+                    span,
+                }
             });
             paint_tab(
                 cr,
@@ -646,6 +689,31 @@ mod tests {
             starrable: false,
             starred: false,
         }
+    }
+    #[test]
+    fn a_group_gradient_spans_every_adjacent_tab_of_that_name() {
+        let named = |id: u32, label: &str| Tab {
+            id,
+            label: label.into(),
+            ..tab(false)
+        };
+        let entries = [named(1, "a"), named(2, "a"), named(3, "b"), named(4, "")];
+        let metrics = super::Metrics {
+            width: 10,
+            height: 20,
+            ink_height: 16,
+            ascent: 15,
+        };
+        let strip = super::placed(&entries, 1, metrics, 400);
+        let spans = super::group_spans(&entries, &strip.tabs, metrics);
+        let right = |index: usize| {
+            let (x, _, width) = super::pixels(strip.tabs[index], metrics);
+            f64::from(x + width)
+        };
+        assert_eq!(spans[0], (2.0, right(1)), "the group runs to its last tab");
+        assert_eq!(spans[1], spans[0]);
+        assert_eq!(spans[2].1, right(2), "the next name starts its own group");
+        assert_eq!(spans[3].1, right(3));
     }
     #[test]
     fn the_star_is_the_padding_and_its_own_cells_before_the_label() {
