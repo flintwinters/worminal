@@ -68,8 +68,9 @@ daemon log.
   terminal, so changing `scrolling.history` needs a daemon restart (shells are preserved by the usual handoff).
 - Under WSL (WSLg), Weston's X11 window manager draws a white title bar and grey border inside the Windows window
   (Windows itself draws no caption). With `worminal.wsl_window_frame` (default on) windows instead draw a compact
-  GTK title bar in the terminal colors with a close button; Weston then leaves them undecorated. Drag the bar to
-  move, double-click it to maximize, drag the edges to resize. Nothing changes outside WSL.
+  GTK title bar in the terminal colors with minimize, maximize and close buttons; Weston then leaves them undecorated. Drag the bar to
+  move, double-click it to maximize, drag the outer 6px of the window edges (14px at corners) to resize; the frame hit-tests those
+  itself because Weston offers no compositing for GTK's usual shadow-margin handles. Nothing changes outside WSL.
 - `worminal.file_sidebar` belongs to the daemon that owns each tab: it takes effect when that daemon restarts,
   and a master's own `worminal.yaml` decides for its tabs in every window. Config sync spreads the key like any
   other; per-device keys under sync are deferred (`DEBT.md`).
