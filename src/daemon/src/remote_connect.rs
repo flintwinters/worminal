@@ -65,10 +65,29 @@ fn connect(arguments: &[OsString], report: &mut Option<File>) -> io::Result<i32>
     let endpoint = endpoint
         .to_str()
         .ok_or_else(|| io::Error::other("SSH endpoint must be UTF-8."))?;
+    let (stream, _child) = link(endpoint, existing, report)?;
+    let mut history = crate::master_history::Observer::new(endpoint);
+    crate::cli::relay_observed(stream, |bytes| history.observe(bytes))?;
+    Ok(0)
+}
+
+/// Authenticate, attempt version and configuration sync, then open the node's workspace bridge.
+/// SSH prompts on the controlling terminal before this returns, so a caller can take it over afterward.
+/// When sync fails, the installed daemon still serves the bridge over a fresh connection.
+pub(crate) fn link(
+    endpoint: &str,
+    existing: bool,
+    report: &mut Option<File>,
+) -> io::Result<(UnixStream, ssh::Child)> {
     validate_endpoint(endpoint)?;
+    let mode = if existing {
+        Daemon::BridgeExisting
+    } else {
+        Daemon::Bridge
+    };
     let executable = std::env::current_exe()?;
-    let (stream, _child) = match synchronized_bridge(endpoint, bridge, executable.as_os_str()) {
-        Ok(connection) => connection,
+    match synchronized_bridge(endpoint, OsStr::new(mode.name()), executable.as_os_str()) {
+        Ok(connection) => Ok(connection),
         Err(error) => {
             if error.kind() == io::ErrorKind::NotConnected {
                 // No bootstrap reply can mean the user cancelled SSH authentication.
@@ -84,12 +103,9 @@ fn connect(arguments: &[OsString], report: &mut Option<File>) -> io::Result<i32>
             crate::process::diagnostic(&format!("{detail}; trying the installed daemon"));
             // A failed phase can leave installer or config bytes in flight. Drop that SSH
             // connection before opening a bridge so those bytes can never reach the view.
-            ssh::connect_bridge_guarded(endpoint.as_ref(), existing, executable.as_os_str())?
+            ssh::connect_bridge_guarded(endpoint.as_ref(), existing, executable.as_os_str())
         }
-    };
-    let mut history = crate::master_history::Observer::new(endpoint);
-    crate::cli::relay_observed(stream, |bytes| history.observe(bytes))?;
-    Ok(0)
+    }
 }
 
 fn synchronized_bridge(

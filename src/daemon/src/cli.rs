@@ -19,7 +19,7 @@ use worminal_protocol::worp::{
 use worminal_protocol::*;
 use worminal_workspace::{
     browser_target, cli_output,
-    cli_schema::{AttachOption, Daemon, Window},
+    cli_schema::{AttachOption, Daemon, TerminalOption, Window},
     socket,
 };
 
@@ -171,6 +171,26 @@ fn attach(scope: &[u8], arguments: &[OsString]) -> io::Result<i32> {
         Daemon::Bridge
     };
     crate::remote_connect::run(&[endpoint.clone(), mode.name().into()])
+}
+
+/// The view speaks the same Worp stream to a local daemon or to a master's synchronized bridge.
+/// SSH authenticates before the view takes over the terminal; the link lives as long as the view.
+fn terminal(scope: &[u8], arguments: &[OsString]) -> io::Result<i32> {
+    match arguments {
+        [] => crate::terminal_view::run(|| ensure(scope).map(|(socket, _)| socket))?,
+        [option, endpoint] if TerminalOption::Master.matches(option) => {
+            let endpoint = endpoint.to_str().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "SSH endpoint must be UTF-8.")
+            })?;
+            let (socket, _ssh) = crate::remote_connect::link(endpoint, false, &mut None)?;
+            crate::terminal_view::run(|| Ok(socket))?;
+        }
+        _ => {
+            eprintln!("{}", cli_output::error(reference(Daemon::Terminal)));
+            return Ok(2);
+        }
+    }
+    Ok(0)
 }
 
 const ATTACH_HELP: &str = "\
@@ -338,7 +358,11 @@ fn detail(command: Daemon) -> Option<String> {
             crate::api_help::index()
         )),
         Daemon::Attach => Some(format!("{ATTACH_HELP}{}", AttachOption::GROUP.reference())),
-        Daemon::Terminal => Some(crate::terminal_view::HELP.to_owned()),
+        Daemon::Terminal => Some(format!(
+            "{}{}",
+            crate::terminal_view::HELP,
+            TerminalOption::GROUP.reference()
+        )),
         Daemon::Config => Some(crate::config_cli::reference()),
         Daemon::ListMasters => Some(crate::master_history::HELP.to_owned()),
         Daemon::Recover => Some(RECOVER_HELP.to_owned()),
@@ -390,9 +414,6 @@ fn service_command(scope: &[u8], command: Option<Daemon>) -> io::Result<Option<i
         Some(Daemon::Bridge | Daemon::BridgeExisting) => {
             bridge(scope, command == Some(Daemon::BridgeExisting))?;
         }
-        Some(Daemon::Terminal) => {
-            crate::terminal_view::run(|| ensure(scope).map(|(socket, _)| socket))?;
-        }
         Some(Daemon::Stop) => {
             let socket = connect(scope)?;
             Session::new(socket.try_clone()?, socket).send(&Command::new(0, CommandKind::Stop))?;
@@ -422,6 +443,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
         Some(Daemon::UpgradeRemote) => return crate::remote_install::run(&arguments[2..], true),
         Some(Daemon::Update) => return crate::remote_install::update(&arguments[2..]),
         Some(Daemon::Attach) => return attach(scope, &arguments[2..]),
+        Some(Daemon::Terminal) => return terminal(scope, &arguments[2..]),
         Some(Daemon::Config) => return crate::config_cli::run(&arguments[2..]),
         Some(Daemon::ListMasters) => return crate::master_history::run(&arguments[2..]),
         Some(Daemon::Recover) => return recover(scope, &arguments[2..]),
@@ -483,7 +505,7 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
         cli_output::error(
             "usage: worminald api COMMAND (run 'worminald api help' for commands)\n\
                worminald attach [--master HOST] [--existing]\n       \
-               worminald terminal | --serve | --bridge | --stop\n\
+               worminald terminal [--master HOST] | --serve | --bridge | --stop\n\
                worminald --handin NAME | --handoff NAME\n       \
                worminald --new-browser-tab [URL|FILE]\n       \
                worminald --detach-master [HOST] | --close-master HOST\n       \

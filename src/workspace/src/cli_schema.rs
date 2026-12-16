@@ -82,7 +82,7 @@ commands! {
         Version ["--version", "-v"] "" => "Print the installed version.";
         Api ["api"] "COMMAND" => "Headless workspace commands; use api help for reference topics.";
         Attach ["attach"] "[--master HOST] [--existing]" => "Frontend Worp session on stdin/stdout; see attach --help.";
-        Terminal ["terminal"] "" => "Open a terminal-only workspace view; see terminal --help.";
+        Terminal ["terminal"] "[--master HOST]" => "Open a terminal-only workspace view, here or on an SSH node; see terminal --help.";
         Config ["config"] "[OPTIONS]|sync SSH_ENDPOINT" => "Inspect, validate or synchronize runtime configuration.";
         InstallRemote ["install-on-remote"] "SSH_ENDPOINT" => "Bootstrap a new headless node over SSH.";
         UpgradeRemote ["upgrade-remote"] "SSH_ENDPOINT" => "Sync an older node with a newer peer.";
@@ -145,6 +145,9 @@ commands! {
     AttachOption("worminald attach --help", "worminald attach") {
         Master ["--master"] "HOST" => "Attach to this SSH node after version and configuration sync.";
         Existing ["--existing"] "" => "Never start a daemon; fail when none is running.";
+    }
+    TerminalOption("worminald terminal --help", "worminald terminal") {
+        Master ["--master"] "HOST" => "View this SSH node's workspace after version and configuration sync.";
     }
     Config("worminald config --help", "worminald config") {
         Sync ["sync"] "[--prefer local|remote] SSH_ENDPOINT" => "Merge configuration per key with an SSH peer.";

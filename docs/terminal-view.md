@@ -6,7 +6,17 @@ On a Linux host with Worminal installed, run:
 worminald terminal
 ```
 
-From Windows Terminal or another terminal with an SSH client, run:
+To view another node's workspace from a machine with Worminal installed, run:
+
+```sh
+worminald terminal --master USER@HOST
+```
+
+SSH authenticates first, prompting on your terminal if needed. Worminal then syncs versions and configuration
+exactly as `worminal --master` windows do, and the local view takes over the terminal. If sync fails, it uses
+the daemon installed on the host. `worminal terminal --master` is the same command.
+
+From Windows Terminal or another client without Worminal, run:
 
 ```sh
 ssh -t USER@HOST worminald terminal

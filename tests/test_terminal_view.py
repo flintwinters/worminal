@@ -1,5 +1,6 @@
 """Drive the terminal-only frontend and a real daemon with a private PTY."""
-from runtime import CHECKS, runtime_binary
+from runtime import CHECKS, ROOT, runtime_binary
+from workspace_protocol import master_scope
 
 import fcntl
 import os
@@ -78,8 +79,8 @@ class TerminalViewTest(unittest.TestCase):
     def resize(self, columns, rows):
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
 
-    def open_view(self):
-        process = subprocess.Popen([DAEMON, "terminal"], env=self.env, stdin=self.slave,
+    def open_view(self, *arguments, env=None):
+        process = subprocess.Popen([DAEMON, "terminal", *arguments], env=env or self.env, stdin=self.slave,
                                    stdout=self.slave, stderr=self.slave, preexec_fn=controlling_tty)
         self.addCleanup(stop, process)
         self.wait_for(b"\x1b[?25h")
@@ -223,4 +224,17 @@ class TerminalViewTest(unittest.TestCase):
         self.send(b"\x1b[200")
         self.send(b"~\x1dq\x1b[201~")
         self.wait_for(b"1d 71")
+        self.detach(view)
+
+    def test_master_view_shows_the_remote_workspace(self):
+        # The fixture SSH runs the real bootstrap against a separate daemon scope and state, as on a host.
+        env = {**self.env, "WORMINAL_TEST_DAEMON": str(DAEMON),
+               "PATH": str(ROOT / "tests/fixtures/preview-master") + os.pathsep + self.env["PATH"]}
+        remote = {**self.env, "WORMINAL_SHARED_SOCKET_SCOPE": master_scope(self.env["WORMINAL_SHARED_SOCKET_SCOPE"]),
+                  "XDG_STATE_HOME": os.path.join(self.env["XDG_STATE_HOME"], "master-host")}
+        self.addCleanup(subprocess.run, [DAEMON, "--stop"], env=remote, timeout=10,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        view = self.open_view("--master", "preview-test", env=env)
+        self.send(b"printf 'host-%s\\n' \"${XDG_STATE_HOME##*/}\"\r")
+        self.wait_for(b"host-master-host")
         self.detach(view)
