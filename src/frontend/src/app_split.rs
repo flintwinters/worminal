@@ -112,14 +112,15 @@ impl Panes {
         &self.root
     }
 }
-/// The tab a pane selects after losing its active tab: the daemon's choice when the pane holds it, otherwise the
-/// pane's own current page. The daemon picks from all its tabs, so following it alone would switch panes.
-pub(super) fn successor(tabs: &[u32], current: Option<u32>, fallback: u32) -> Option<u32> {
-    if tabs.contains(&fallback) {
-        Some(fallback)
-    } else {
-        current.filter(|id| tabs.contains(id))
-    }
+/// Choose the nearest surviving tab in the pane's displayed order, preferring the left.
+pub(super) fn successor(tabs: &[u32], closed: u32, remaining: &[u32]) -> Option<u32> {
+    let index = tabs.iter().position(|id| *id == closed)?;
+    tabs[..index]
+        .iter()
+        .rev()
+        .chain(tabs[index + 1..].iter())
+        .copied()
+        .find(|id| remaining.contains(id))
 }
 /// Take a widget out of whatever holds it.
 fn detach(widget: &gtk::Widget) {
@@ -420,12 +421,6 @@ impl App {
                 .filter_map(|page| Some((page.id, self.pane_of(page.id)?)))
                 .collect(),
         )
-    }
-    /// The successor of the closed active tab within its surviving `home` pane.
-    pub(super) fn successor(&self, home: Option<Rc<Pane>>, fallback: u32) -> Option<u32> {
-        let home = home?;
-        // A pane emptied by the close has collapsed and yields nothing.
-        successor(&self.tabs_of(&home), self.active_of(&home), fallback)
     }
     /// Mark where a drag would land until it moves elsewhere: a slot in a strip, or a region of content.
     pub(super) fn mark(&self, landing: Option<Landing>) {
@@ -839,10 +834,10 @@ mod tests {
     use super::successor;
 
     #[test]
-    fn a_closed_tab_is_succeeded_within_its_pane() {
-        assert_eq!(successor(&[3, 4], Some(4), 3), Some(3));
-        // The daemon's neighbor sits in another pane.
-        assert_eq!(successor(&[3, 4], Some(4), 7), Some(4));
-        assert_eq!(successor(&[], None, 7), None);
+    fn a_closed_tab_is_succeeded_in_display_order() {
+        assert_eq!(successor(&[3, 7, 4], 4, &[3, 7]), Some(7));
+        assert_eq!(successor(&[3, 7, 4], 3, &[7, 4]), Some(7));
+        assert_eq!(successor(&[3, 7, 4], 4, &[3]), Some(3));
+        assert_eq!(successor(&[3], 3, &[]), None);
     }
 }

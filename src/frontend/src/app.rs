@@ -783,7 +783,9 @@ impl App {
             .cloned()
             .collect();
         let homes = self.homes(&obsolete);
-        let home = homes.of(self.active.get());
+        // Capture the painted order before removing pages: pins and pane membership can differ
+        // from the daemon's global order, so its fallback is not necessarily the visible neighbor.
+        let previous_tabs = homes.of(self.active.get()).map(|pane| self.tabs_of(&pane));
         for page in obsolete {
             replaced_active |= page.id == self.active.get();
             if let Some(pane) = self.pane_of(page.id) {
@@ -898,7 +900,10 @@ impl App {
             followed
         } else if records.iter().any(|record| record.id == active) {
             active
-        } else if let Some(successor) = self.successor(home, fallback) {
+        } else if let Some(successor) = previous_tabs.as_ref().and_then(|tabs| {
+            let remaining: Vec<_> = records.iter().map(|record| record.id).collect();
+            split::successor(tabs, active, &remaining)
+        }) {
             successor
         } else if records.iter().any(|record| record.id == fallback) {
             fallback
