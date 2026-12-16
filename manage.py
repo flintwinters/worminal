@@ -200,7 +200,7 @@ def check_engine():
 
 def run_rust_workspace_checks():
     return run(["cargo", "test", "--locked", "--quiet", "-p", "worminal-protocol", "-p", "worminal-workspace",
-                "-p", "worminal-config"])
+                "-p", "worminal-config", "-p", "worminal-launcher"])
 
 
 @app.command("check-rust-workspace")

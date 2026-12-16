@@ -15,20 +15,34 @@ mod bindings {
     include!(concat!(env!("OUT_DIR"), "/rust_frontend.rs"));
 }
 
+// The three GLib calls the launcher needs, declared directly so it avoids glib-sys and its system-deps build tree.
+#[link(name = "glib-2.0")]
+unsafe extern "C" {
+    fn g_free(pointer: *mut libc::c_void);
+    fn g_compute_checksum_for_data(
+        kind: libc::c_int,
+        data: *const u8,
+        length: usize,
+    ) -> *mut libc::c_char;
+    fn g_get_monotonic_time() -> i64;
+}
+/// `GChecksumType` value of `G_CHECKSUM_SHA256` in glib/gchecksum.h (a stable ABI enum).
+const G_CHECKSUM_SHA256: libc::c_int = 2;
+
 unsafe fn glib_bytes(pointer: *mut libc::c_char) -> io::Result<Vec<u8>> {
     if pointer.is_null() {
         return Err(io::Error::other("GLib did not return a value"));
     }
     // Only call with newly allocated GLib strings; copy before releasing their GLib allocation.
     let result = unsafe { CStr::from_ptr(pointer).to_bytes().to_vec() };
-    unsafe { glib_sys::g_free(pointer.cast()) };
+    unsafe { g_free(pointer.cast()) };
     Ok(result)
 }
 
 pub fn hash(key: &[u8]) -> io::Result<Vec<u8>> {
     unsafe {
-        glib_bytes(glib_sys::g_compute_checksum_for_data(
-            glib_sys::G_CHECKSUM_SHA256,
+        glib_bytes(g_compute_checksum_for_data(
+            G_CHECKSUM_SHA256,
             key.as_ptr(),
             key.len(),
         ))
@@ -37,7 +51,7 @@ pub fn hash(key: &[u8]) -> io::Result<Vec<u8>> {
 
 pub fn timing(phase: &str) {
     if std::env::var_os("WORMINAL_TRACE_TIMING").is_some() {
-        let now = unsafe { glib_sys::g_get_monotonic_time() } * 1000;
+        let now = unsafe { g_get_monotonic_time() } * 1000;
         eprintln!("worminal-timing {phase} {now}");
     }
 }
@@ -137,4 +151,17 @@ pub fn enter(
     };
     // Keep argv storage alive through any native exit callbacks. The frontend now owns its listener.
     std::process::exit(result)
+}
+
+#[cfg(test)]
+mod tests {
+    // The hash names the broker socket the GUI owner listens on; a wrong GChecksumType value would
+    // silently stop forwarding, so pin the SHA-256 known answer.
+    #[test]
+    fn hash_is_sha256_hex() {
+        assert_eq!(
+            super::hash(b"abc").unwrap(),
+            b"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
 }

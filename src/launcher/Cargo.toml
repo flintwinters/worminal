@@ -8,7 +8,6 @@ publish.workspace = true
 worminal-protocol = { path = "../protocol" }
 worminal-workspace = { path = "../workspace" }
 libc.workspace = true
-glib-sys.workspace = true
 
 [build-dependencies]
 bindgen.workspace = true

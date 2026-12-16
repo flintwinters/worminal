@@ -1106,7 +1106,6 @@ name = "worminal-launcher"
 version = "1.1.4"
 dependencies = [
  "bindgen",
- "glib-sys",
  "libc",
  "worminal-protocol",
  "worminal-workspace",
