@@ -166,11 +166,12 @@ def build(portable: bool = PORTABLE):
 
 
 @app.command()
-def release():
+def release(notes: Path = typer.Option(None, exists=True, dir_okay=False,
+                                       help="Markdown release notes; GitHub generates them when omitted.")):
     """Build portable binaries and publish them as GitHub release v<Cargo version>, for `worminald update`."""
     from tools import release as releases
     choose_daemon_linkage(True)
-    releases.publish()
+    releases.publish(notes)
 
 
 @app.command("build-site")

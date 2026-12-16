@@ -28,7 +28,8 @@ def assets(directory):
     return paths
 
 
-def publish():
+def publish(notes=None):
+    """`notes` is a Markdown file of release notes; without one GitHub generates them from merged changes."""
     def output(*command):
         return subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
 
@@ -37,4 +38,4 @@ def publish():
     build.build_targets()
     files = assets(BUILD / 'release')
     subprocess.run(['gh', 'release', 'create', 'v' + build.VERSION, '--target', output('git', 'rev-parse', 'HEAD'),
-                    '--generate-notes', *map(str, files)], cwd=ROOT, check=True)
+                    *(['--notes-file', str(notes)] if notes else ['--generate-notes']), *map(str, files)], cwd=ROOT, check=True)
