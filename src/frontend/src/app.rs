@@ -391,7 +391,11 @@ impl App {
             ensure()?;
         }
         let window = Self::replacement_window(&config);
-        let fonts = Rc::new(RefCell::new(Fonts::new(config.font.clone(), config.zoom)));
+        // Zoom is shared by every window of this process, so a window opened later starts at the same size.
+        let zoom = upgrade::windows()
+            .first()
+            .map_or(config.zoom, |app| app.fonts.borrow().zoom());
+        let fonts = Rc::new(RefCell::new(Fonts::new(config.font.clone(), zoom)));
         let status = crate::status_strip::label();
         let panes = split::Panes::new();
         let panel = crate::panel::SidePanel::new(panes.widget(), fonts.clone());

@@ -415,3 +415,26 @@ fn concurrent_sync_writes_to_one_peer_all_succeed() {
     assert!(text.ends_with(":199\n"), "torn or stale write: {text:?}");
     std::fs::remove_dir_all(&directory).unwrap();
 }
+
+#[test]
+fn saving_a_key_keeps_the_rest_of_worminal_yaml() {
+    // Zoom saves `font.size` on every settled change; it must not disturb neighbouring keys or fail on a new file.
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/checks/config-set-key");
+    let _ = std::fs::remove_dir_all(&directory);
+    let path = directory.join("worminal.yaml");
+    crate::sync::set_key_in(&path, &["font", "size"], 13.0.into()).unwrap();
+    std::fs::write(
+        &path,
+        format!(
+            "{}worminal:\n  file_sidebar: true\n",
+            std::fs::read_to_string(&path).unwrap()
+        ),
+    )
+    .unwrap();
+    crate::sync::set_key_in(&path, &["font", "size"], 15.5.into()).unwrap();
+    let value: serde_json::Value =
+        serde_yaml_ng::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(value["font"]["size"], 15.5);
+    assert_eq!(value["worminal"]["file_sidebar"], true);
+    std::fs::remove_dir_all(&directory).unwrap();
+}

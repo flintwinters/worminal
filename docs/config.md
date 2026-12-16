@@ -71,6 +71,10 @@ daemon log.
   GTK title bar in the terminal colors with minimize, maximize and close buttons; Weston then leaves them undecorated. Drag the bar to
   move, double-click it to maximize, drag the outer 6px of the window edges (14px at corners) to resize; the frame hit-tests those
   itself because Weston offers no compositing for GTK's usual shadow-margin handles. Nothing changes outside WSL.
+- Zoom (Ctrl+=, Ctrl+-, Ctrl+Shift+Page Up/Down/Home) resizes every window of the GUI process at once and, once it
+  settles, saves the resulting size as `font.size` in `worminal.yaml` (rewriting the file without comments, like a
+  sync), so later windows and restarts keep it. Ctrl+Shift+Home returns to the size the process started with. A
+  failed save is reported in the status strip and the unsaved zoom still carries across a window update.
 - `worminal.file_sidebar` belongs to the daemon that owns each tab: it takes effect when that daemon restarts,
   and a master's own `worminal.yaml` decides for its tabs in every window. Config sync spreads the key like any
   other; per-device keys under sync are deferred (`DEBT.md`).

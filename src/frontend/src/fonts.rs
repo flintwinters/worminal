@@ -1,4 +1,17 @@
 use crate::paint::Font;
+use std::cell::Cell;
+
+thread_local! {
+    /// The part of the zoom already written to `worminal.yaml`'s `font.size`: a process started from that file
+    /// begins at zero zoom again, so a window handoff carries only what is not saved.
+    static SAVED_ZOOM: Cell<f64> = const { Cell::new(0.0) };
+}
+pub fn saved_zoom() -> f64 {
+    SAVED_ZOOM.get()
+}
+pub fn set_saved_zoom(zoom: f64) {
+    SAVED_ZOOM.set(zoom);
+}
 
 /// One immutable pattern per window; zoom invalidates its shared metrics and description.
 pub struct Fonts {

@@ -134,6 +134,18 @@ pub fn target_path() -> PathBuf {
         )
 }
 
+/// Set one key of this node's `worminal.yaml` (`path` is the dotted key split into names), creating the
+/// file if needed. The text is rewritten canonically, so comments are lost as they are by a sync.
+pub fn set_key(path: &[&str], value: Value) -> Result<(), String> {
+    set_key_in(&target_path(), path, value)
+}
+
+pub(crate) fn set_key_in(target: &Path, path: &[&str], value: Value) -> Result<(), String> {
+    let mut flat = parse(&read_text(target)?)?;
+    flat.insert(path.iter().map(|name| (*name).into()).collect(), value);
+    write_atomic(target, &render(&flat))
+}
+
 /// Last agreed content with one peer, kept beside daemon state rather than in the user's config.
 pub fn base_path(peer: &str) -> PathBuf {
     let name: String = peer

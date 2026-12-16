@@ -245,9 +245,31 @@ impl App {
         }
     }
 
+    /// Zoom every window of this process and save the resulting size as `font.size`, so the next window or
+    /// process starts there too. Pango clamps below 4pt (`Font::resolve`), and so does the saved size.
     pub(super) fn set_zoom(self: &Rc<Self>, zoom: f64) {
         // Every page must receive the same bounded zoom, including browser views.
         let zoom = zoom.clamp(-10.0, 40.0);
+        for app in super::upgrade::windows() {
+            app.apply_zoom(zoom);
+        }
+        // Key repeat changes the zoom many times a second; write once it settles.
+        static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let app = self.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+            if GENERATION.load(std::sync::atomic::Ordering::Relaxed) != generation {
+                return;
+            }
+            let size = (worminal_config::get().font_size + zoom).max(4.0);
+            match worminal_config::sync::set_key(&["font", "size"], size.into()) {
+                Ok(()) => crate::fonts::set_saved_zoom(zoom),
+                Err(error) => app.message(Some(&format!("Could not save the font size: {error}"))),
+            }
+        });
+    }
+
+    fn apply_zoom(self: &Rc<Self>, zoom: f64) {
         self.fonts.borrow_mut().set_zoom(zoom);
         let terminals: Vec<_> = self
             .pages

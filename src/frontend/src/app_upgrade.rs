@@ -164,7 +164,7 @@ fn snapshot() -> io::Result<Vec<Window>> {
                 | (u32::from(state.contains(gtk::gdk::WindowState::FULLSCREEN)) << 1)
                 | (u32::from(app.window.is_active()) << 2)
                 | (u32::from(app.close_after_update.get()) * gui_handoff::CLOSE_REQUESTED);
-            let zoom = app.fonts.borrow().zoom();
+            let zoom = app.fonts.borrow().zoom() - crate::fonts::saved_zoom();
             Ok(Window {
                 id: app.state_id,
                 request: app.config.replacement_request()?,
