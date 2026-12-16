@@ -340,6 +340,7 @@ impl Service {
         };
         if let CommandKind::Move { position } = command.kind {
             self.reorder(index, position as usize);
+            self.forward_move(command.tab, now);
             return self.publish(now);
         }
         if let CommandKind::Attention(severity) = command.kind {

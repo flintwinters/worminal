@@ -183,7 +183,7 @@ impl Service {
     /// terminal and browser tabs opened from a view land beside it. Headless opens (`None`) append. A new
     /// terminal inherits the shown tab's directory, so it joins that group rather than waiting at the end for a
     /// title change that never comes (the label is already settled at creation).
-    fn beside_shown(&self, client: Option<ClientId>) -> usize {
+    pub(crate) fn beside_shown(&self, client: Option<ClientId>) -> usize {
         let active = client.and_then(|client| {
             self.tabs
                 .iter()

@@ -54,7 +54,8 @@ The per-user v2 daemon owns ordered tabs, PTYs and bounded scrollback. Views con
 `--master user@host`. A terminal has one live painting view and can outlive every window. Windows are pure views
 with one link, to the local daemon, and own no tabs. The local daemon owns attached masters (`src/daemon/src/masters.rs`):
 it holds each master link, lists the master's tabs in its own catalog under local ids with their host, relays
-frames and input, shows on the master exactly what local views show, persists the set and the records beside the
+frames and input, shows on the master exactly what local views show, follows the master's order of its tabs
+(relaying local moves to it, `master_order.rs`) while keeping their place among other tabs local, persists the set and the records beside the
 recovery recipes, and reconnects with backoff, prompting for a password only on an explicit attach. So a new window
 knows master tabs at once, and they never move the selection unless the user asked for that master. An ordinary new
 window selects the source window's current tab and starts with its split. Frontend replicas import

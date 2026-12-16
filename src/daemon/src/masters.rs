@@ -13,7 +13,7 @@ use crate::{
     state::{ClientId, Tab, CLIENT_QUEUE},
 };
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     ffi::OsStr,
     io::{self, Read},
     os::unix::{ffi::OsStrExt, net::UnixStream},
@@ -54,6 +54,9 @@ pub(crate) struct RemoteTab {
     pub host: Vec<u8>,
     /// The master's id for the tab.
     pub id: u32,
+    /// The tab's index in the master's last catalog (which also lists tabs this daemon does not import),
+    /// so a local move can name the master's position for it.
+    position: u32,
     pub columns: u32,
     pub rows: u32,
     /// What the master was last told: shown for this local controller at this size, or not shown.
@@ -69,6 +72,7 @@ impl RemoteTab {
             master,
             host,
             id,
+            position: 0,
             columns: 0,
             rows: 0,
             sent: None,
@@ -308,7 +312,7 @@ impl Service {
         )
     }
 
-    /// Forward a view's command for a master tab. Control, visibility and order stay local.
+    /// Forward a view's command for a master tab. Control and visibility stay local; `forward_move` relays order.
     pub fn remote_command(
         &mut self,
         index: usize,
@@ -583,7 +587,11 @@ impl Service {
                 let client = self.masters[position].opens.pop_front();
                 let index = match index {
                     Some(index) => Some(index),
-                    None if packet.tab != 0 => Some(self.remote_record(serial, packet.tab, b"")?.0),
+                    None if packet.tab != 0 => Some(self.created_record(
+                        serial,
+                        packet.tab,
+                        client.map(|client| client.0),
+                    )?),
                     None => None,
                 };
                 if let (Some((client, columns, rows)), Some(index)) = (client, index) {
@@ -722,25 +730,28 @@ impl Service {
         master.retry_delay = RETRY_INITIAL_NS;
         master.alerted = None;
         let mut changed = false;
-        let catalog = Catalog {
-            tabs: catalog
-                .tabs
-                .into_iter()
-                .filter(|record| record.host.is_empty())
-                .collect(),
-            ..catalog
-        };
-        for record in &catalog.tabs {
+        // The master's own tabs, with their indices among all it lists.
+        let records: Vec<_> = catalog
+            .tabs
+            .into_iter()
+            .enumerate()
+            .filter(|(_, record)| record.host.is_empty())
+            .collect();
+        let mut fresh = HashSet::new();
+        for (position, record) in &records {
             let (index, created) = self.remote_record(serial, record.id, &record.title)?;
+            if created {
+                fresh.insert(record.id);
+            }
             changed |= created;
             let tab = &mut self.tabs[index];
-            let previous_label = tab.label();
+            tab.remote.as_mut().unwrap().position = *position as u32;
             let (directory, user) = split_directory_field(&record.directory);
             tab.title.clone_from(&record.title);
             tab.directory = directory.to_vec();
             tab.ssh_user = user.map(<[u8]>::to_vec);
             tab.url = (record.kind == TabKind::Browser).then(|| record.url.clone());
-            tab.regroup |= !created && tab.label() != previous_label;
+            // No local regrouping: the master groups its own tabs, and `arrange` follows its order.
             tab.mode = record.mode;
             tab.cursor = record.cursor;
             tab.colors = Some(
@@ -755,7 +766,7 @@ impl Service {
         let mut index = 0;
         while index < self.tabs.len() {
             let gone = self.tabs[index].remote.as_ref().is_some_and(|remote| {
-                remote.master == serial && !catalog.tabs.iter().any(|tab| tab.id == remote.id)
+                remote.master == serial && !records.iter().any(|(_, tab)| tab.id == remote.id)
             });
             if gone {
                 self.close(index);
@@ -764,6 +775,10 @@ impl Service {
                 index += 1;
             }
         }
+        let before: Vec<u32> = self.tabs.iter().map(|tab| tab.id).collect();
+        let order: Vec<u32> = records.iter().map(|(_, record)| record.id).collect();
+        arrange(&mut self.tabs, serial, &order, &fresh);
+        changed |= self.tabs.iter().map(|tab| tab.id).ne(before);
         if first {
             // A new link holds no baselines: every shown master tab is claimed afresh.
             for tab in &mut self.tabs {
@@ -929,15 +944,7 @@ impl Service {
             let mut tab = Tab::record(id, &string(&record["title"]));
             tab.directory = string(&record["directory"]);
             tab.url = record["url"].is_string().then(|| string(&record["url"]));
-            tab.remote = Some(RemoteTab {
-                master: serial,
-                host,
-                id: remote,
-                columns: 0,
-                rows: 0,
-                sent: None,
-                target: None,
-            });
+            tab.remote = Some(RemoteTab::new(serial, host, remote));
             let after = record["after"].as_u64().and_then(|a| u32::try_from(a).ok());
             let position = match after.filter(|_| upgrade) {
                 Some(0) => 0,
@@ -956,27 +963,6 @@ pub(crate) fn path(recovery: &std::path::Path) -> PathBuf {
     recovery.with_file_name(name.replacen("tabs-", "masters-", 1) + ".json")
 }
 
-/// Run `operation` on the local tabs only: handoffs carry live processes, never master records,
-/// which the receiver restores from the saved master list. Records return to their positions.
-pub(crate) fn without_remote<T>(
-    tabs: &mut Vec<Tab>,
-    operation: impl FnOnce(&mut Vec<Tab>) -> T,
-) -> T {
-    let mut held = Vec::new();
-    let mut index = 0;
-    let mut position = 0;
-    while index < tabs.len() {
-        if tabs[index].remote.is_some() {
-            held.push((position, tabs.remove(index)));
-        } else {
-            index += 1;
-        }
-        position += 1;
-    }
-    let result = operation(tabs);
-    for (position, tab) in held {
-        let position = position.min(tabs.len());
-        tabs.insert(position, tab);
-    }
-    result
-}
+#[path = "master_order.rs"]
+mod order;
+pub(crate) use order::{arrange, without_remote};
