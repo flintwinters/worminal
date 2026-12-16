@@ -5,7 +5,6 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-worminal-protocol = { path = "../protocol" }
 worminal-workspace = { path = "../workspace" }
 libc.workspace = true
 

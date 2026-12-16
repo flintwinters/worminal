@@ -15,7 +15,7 @@ worminal-workspace = { path = "../workspace" }
 worminal-browser-api = { path = "../browser-api" }
 gtk.workspace = true
 pango.workspace = true
-cairo-rs = { workspace = true, features = ["png"] }
+cairo-rs.workspace = true
 # URI parsing matches the GLib API already required by the frontend.
 glib = { workspace = true, features = ["v2_66"] }
 libc.workspace = true
