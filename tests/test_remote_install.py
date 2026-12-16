@@ -134,7 +134,8 @@ class RemoteCommandTest(unittest.TestCase):
         # Execute the actual embedded bootstrap against an isolated target prefix. sudo
         # is a local fixture: it runs the publisher as this test user, never escalates.
         (self.root/'sudo').write_text('#!/usr/bin/python3\nimport os,sys\n'
-                                     'if sys.argv[1:]==["-n","true"]: sys.exit(0)\n'
+                                     # A sudo that relays stdin through a pty can hold an inherited stdin until EOF; so does this probe.
+                                     'if sys.argv[1:]==["-n","true"]: sys.stdin.buffer.read(); sys.exit(0)\n'
                                      'assert sys.argv[1]=="-n"\n'
                                      'os.execv(sys.argv[2],sys.argv[2:])\n')
         (self.root/'sudo').chmod(0o700)

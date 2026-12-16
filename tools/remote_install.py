@@ -288,7 +288,14 @@ def stage(layout, source, stream, first, replace, accept=lambda: None):
     if not replace:
         refuse_existing(layout)
     if os.geteuid() != 0:
-        if subprocess.run(['sudo', '-n', 'true'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        # stdin carries this protocol and stays open while the controller awaits our answer. A sudo that relays
+        # stdin through a pty, or an authentication module that waits, must not hold the connection forever.
+        try:
+            denied = subprocess.run(['sudo', '-n', 'true'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=30).returncode
+        except subprocess.TimeoutExpired:
+            denied = True
+        if denied:
             raise ValueError('Non-interactive sudo is required on the target; nothing was installed.')
     accept()
     cache = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'worminal'

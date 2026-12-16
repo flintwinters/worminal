@@ -5,7 +5,8 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{self, BufReader, Read, Write},
-    os::unix::net::UnixStream,
+    net::Shutdown,
+    os::{fd::OwnedFd, unix::net::UnixStream},
     process::{Command, Stdio},
     time::Duration,
 };
@@ -333,23 +334,18 @@ fn pull(
     reader: &mut BufReader<UnixStream>,
     theirs: &str,
 ) -> io::Result<Value> {
+    // A socket, unlike a pipe, takes the peer link's timeouts: a stalled local step (e.g. a sudo
+    // probe that never answers) must fail this attempt, not hold the master connection forever.
+    let (mut input, bootstrap) = UnixStream::pair()?;
+    timeouts(&input)?;
     let mut local = Command::new("python3")
         .args(["-c", &code("upgrade")])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .stdin(OwnedFd::from(bootstrap.try_clone()?))
+        .stdout(OwnedFd::from(bootstrap))
         .stderr(Stdio::null())
         .spawn()?;
     let result = (|| {
-        let mut input = local
-            .stdin
-            .take()
-            .ok_or_else(|| invalid("No local bootstrap."))?;
-        let mut output = BufReader::new(
-            local
-                .stdout
-                .take()
-                .ok_or_else(|| invalid("No local bootstrap."))?,
-        );
+        let mut output = BufReader::new(input.try_clone()?);
         let ours = receive(&mut output)?;
         if compare(ours.get("version").and_then(Value::as_str), theirs)? != Ordering::Less {
             writeln!(input, "{}", json!({"cancel":true}))?;
@@ -382,7 +378,7 @@ fn pull(
                 return Err(invalid("Peer transfer interrupted; nothing was replaced."));
             }
         }
-        drop(input);
+        input.shutdown(Shutdown::Write)?;
         receive(reader)?;
         let mut result = receive(&mut output)?;
         if result.get("installed").and_then(Value::as_bool) != Some(true) {
