@@ -33,23 +33,33 @@ Tabs wrap in order, with the active tab visible when the display can only fit pa
 workspace has no terminal tabs. It borrows the active tab's viewport and releases it when switching or detaching.
 The daemon keeps the shells and their scrollback alive between connections.
 
-| Type Ctrl+] then | Action |
+The view has the graphical window's hotkeys, decoded by the same shared table:
+
+| Keys | Action |
 | --- | --- |
-| `n` or `p` | Select the next or previous terminal tab |
-| `t` | Open a shell |
-| `k` or `j` | Scroll up or down |
-| `q` | Detach |
-| Ctrl+] | Send a literal Ctrl+] to the shell |
+| Ctrl+T or Ctrl+Shift+T | Open a shell |
+| Ctrl+W or Ctrl+Shift+W | Close the active tab |
+| Ctrl+Tab or Ctrl+Shift+Tab | Select the next or previous terminal tab |
+| Alt+Tab or Alt+Shift+Tab | Visit tabs with unread activity |
+| Alt or Ctrl with 1..8, 9, 0 | Select a tab by position, the last tab or the tenth |
+| Ctrl+Shift+D | Toggle the active directory's pin |
+| Shift+PageUp or Shift+PageDown | Scroll history by a page |
+| Ctrl+Shift+Q | Detach, leaving the shells running |
+
+Window-only keys such as zoom, splits and the bookmark panel reach the shell. Legacy terminals send Ctrl+Shift
+chords as their Ctrl byte and Ctrl+digit as the digit, so Ctrl+Shift+Q and Ctrl+digit need an outer terminal with
+the Kitty keyboard protocol (or xterm modifyOtherKeys). Without it, detach by closing the outer terminal or the SSH
+session. Inside a Worminal window the outer window takes every hotkey it shares, so use the inner tab bar's mouse
+controls there.
 
 The view displays one pane and skips browser tabs, including local image tabs. It forwards VT keyboard sequences and mirrors application
 cursor, keypad, and bracketed paste modes. The outer terminal supplies the font.
 
 Click a tab to select it, drag it onto another tab to reorder it, or middle-click it to close its shell.
-Scroll over the bar or use Ctrl+wheel to cycle. Ctrl+T and Ctrl+W open and close tabs when forwarded by the client.
+Scroll over the bar or use Ctrl+wheel to cycle.
 Click a visible star or use Ctrl+Shift+D to toggle a directory pin.
 Mouse reporting uses SGR mouse mode. In terminals that reserve Shift+drag for local selection, use that gesture
 to select text in the outer terminal.
 
-Alt+1..8 select a tab by position and Alt+9 the last tab; Alt+digit arrives as ESC and the digit, so any
-other ESC pair still reaches the shell. Ctrl+Tab and Ctrl+Shift+Tab cycle when the client forwards them (most terminals do not). Use the
-tab bar or Ctrl+] then n/p when the client handles those keys itself.
+Alt+digit arrives as ESC and the digit, so any other ESC pair still reaches the shell. Ctrl+Tab reaches the view
+only when the client forwards it (many terminals do not); the tab bar always works.

@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use worminal_protocol::{
-    input::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOUSE_WHEEL_DOWN, MOUSE_WHEEL_UP},
+    input::{page_rows, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOUSE_WHEEL_DOWN, MOUSE_WHEEL_UP},
     worp::{
         commands::{Command, CommandKind, Control, MouseAction, OpenMode},
         events::{split_directory_field, Event, EventKind, TabKind, TabRecord},
@@ -35,9 +35,11 @@ With --master, first authenticate over SSH and sync versions and configuration, 
 views do, then show that node's workspace. Without a local install, ssh -t USER@HOST worminald terminal
 shows the same view rendered on the host.
 Click to select, drag to reorder, middle-click to close, and scroll the tab bar to cycle.
-Ctrl+Tab and Ctrl+Shift+Tab cycle when the outer terminal forwards them; Alt+1..8 select a tab, Alt+9 the last.
-Type Ctrl+] then n/p to switch tabs, t to open a shell, k/j to scroll, or q to detach.
-Type Ctrl+] twice to send it to the shell. Detaching keeps the workspace running.
+Hotkeys are the graphical window's: Ctrl+T or Ctrl+Shift+T opens a shell, Ctrl+W or Ctrl+Shift+W closes the tab,
+Ctrl+Tab and Ctrl+Shift+Tab cycle, Alt+Tab visits tabs with activity, Ctrl+Shift+D bookmarks, Alt or Ctrl with
+1..8 selects a tab, 9 the last and 0 the tenth, Shift+PageUp/PageDown scroll, and Ctrl+Shift+Q detaches, keeping
+the workspace running. Chords with Shift or Ctrl+digit need an outer terminal with the Kitty keyboard protocol;
+inside a Worminal window, that window takes the hotkeys it shares.
 ";
 
 type Sender = Session<io::Empty, UnixStream>;
@@ -288,7 +290,7 @@ impl View {
                     self.open()?;
                 } else {
                     self.active = 0;
-                    self.message("Ctrl+] t opens a shell. Ctrl+] q detaches.", output)?;
+                    self.message("Ctrl+T opens a shell. Ctrl+Shift+Q detaches.", output)?;
                 }
                 self.draw_tabs(output)?;
             }
@@ -319,7 +321,7 @@ impl View {
 
     fn tab_action(&mut self, action: TabAction, output: &mut impl Write) -> io::Result<()> {
         match action {
-            TabAction::New => self.open(),
+            TabAction::New { .. } => self.open(),
             TabAction::Close if self.active != 0 => self.close(self.active),
             TabAction::Bookmark if self.active != 0 => self.toggle_bookmark(self.active, output),
             TabAction::Select(position) => match position
@@ -456,7 +458,7 @@ impl View {
     fn input(&mut self, action: input::Action, output: &mut impl Write) -> io::Result<bool> {
         use input::Action;
         match action {
-            Action::Detach => return Ok(false),
+            Action::Tab(TabAction::Leave) => return Ok(false),
             Action::Tab(action) => self.tab_action(action, output)?,
             Action::Pointer(pointer) => self.pointer(pointer, output)?,
             Action::Key(kind) if self.active != 0 => {
@@ -465,8 +467,9 @@ impl View {
                 }
                 self.send(self.active, kind)?;
             }
-            Action::Scroll(up) if self.active != 0 => {
-                self.send(self.active, CommandKind::Scroll { up, amount: 3 })?;
+            Action::Page(up) if self.active != 0 => {
+                let amount = page_rows(self.body_size().rows);
+                self.send(self.active, CommandKind::Scroll { up, amount })?;
             }
             Action::Bytes(bytes) if self.active != 0 => {
                 if !self.screen.live() {

@@ -89,14 +89,16 @@ impl App {
         }
         if let Some(action) = tab_key.and_then(|key| tab_controls::shortcut(key, state.bits())) {
             match action {
-                Action::New if browser => {
+                Action::New { terminal: false } if browser => {
                     self.open_browser(worminal_workspace::WORKSPACE_BROWSER_HOME)
                 }
-                Action::New => self.new_tab(),
+                Action::New { .. } => self.new_tab(),
                 Action::Close => {
                     self.send(self.active.get(), CommandKind::Close { receipt: false })
                 }
                 Action::Bookmark => self.toggle_bookmark(self.active.get()),
+                // Close the window and forget its layout, so the next start is fresh.
+                Action::Leave => self.close_without_layout(),
                 Action::Select(position) if self.sidebar_focused() => self.select_sidebar(position),
                 Action::Select(position) => self.select_position(position),
                 Action::Cycle {
@@ -162,10 +164,6 @@ impl App {
                 return true;
             }
             match value {
-                key::t => {
-                    self.new_tab();
-                    return true;
-                }
                 key::n => {
                     let mut config = self.config.clone();
                     config.command.clear();
@@ -185,17 +183,8 @@ impl App {
                     }
                     return true;
                 }
-                key::w => {
-                    self.send(self.active.get(), CommandKind::Close { receipt: false });
-                    return true;
-                }
                 key::x => {
                     self.unsplit();
-                    return true;
-                }
-                // Close the window and forget its layout, so the next start is fresh.
-                key::q => {
-                    self.close_without_layout();
                     return true;
                 }
                 // B for bookmarks; P also works for keyboards that can send it (a membrane keyboard may not).
@@ -226,12 +215,6 @@ impl App {
             }
         } else if state == Mod::CONTROL_MASK && [key::equal, key::minus].contains(&value) {
             zoom += if value == key::equal { 1.0 } else { -1.0 };
-        } else if state == Mod::CONTROL_MASK || state == Mod::MOD1_MASK {
-            if let Some(position) = value.to_unicode().and_then(Position::digit) {
-                self.select_position(position);
-                return true;
-            }
-            return false;
         } else {
             return false;
         }

@@ -3,7 +3,10 @@ use gtk::gdk::{
     keys::{constants as key, Key},
     ModifierType as Mod,
 };
-use worminal_protocol::{input::MOD_KEYS, worp::commands::CommandKind};
+use worminal_protocol::{
+    input::{page_rows, MOD_KEYS},
+    worp::commands::CommandKind,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum KeyAction {
@@ -49,7 +52,7 @@ impl Keyboard {
         if state.contains(Mod::SHIFT_MASK) && (value == key::Page_Up || value == key::Page_Down) {
             return KeyAction::Scroll {
                 up: value == key::Page_Up,
-                rows: rows.saturating_sub(1).max(1),
+                rows: page_rows(rows),
             };
         }
         // The daemon encodes the key against its live modes; the view's modes only decide that

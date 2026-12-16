@@ -22,6 +22,11 @@ DAEMON = runtime_binary(os.environ.get("WORMINAL_TEST_WORKSPACE_DAEMON", "wormin
 ACTIVE_TAB = b"\x1b[0;1;38;2;24;24;24;48;2;216;216;216m"
 IDLE_TAB = b"\x1b[0;38;2;216;216;216;48;2;24;24;24m"
 RESET = b"\x1b[0m"
+# Kitty keyboard spellings of the graphical window's hotkeys, which the view shares.
+CTRL_SHIFT_T = b"\x1b[116;6u"
+CTRL_SHIFT_Q = b"\x1b[113;6u"
+CTRL_TAB = b"\x1b[9;5u"
+CTRL_SHIFT_TAB = b"\x1b[9;6u"
 
 
 def tab_text(label, column=1, row=1, star=None):
@@ -99,7 +104,7 @@ class TerminalViewTest(unittest.TestCase):
         os.write(self.master, data)
 
     def detach(self, process):
-        self.send(b"\x1d" + b"q")
+        self.send(CTRL_SHIFT_Q)
         self.wait_for(b"\x1b[?1049l")
         self.assertEqual(process.wait(timeout=5), 0)
         self.assertEqual(termios.tcgetattr(self.slave), self.original)
@@ -114,13 +119,13 @@ class TerminalViewTest(unittest.TestCase):
         self.send(b"stty size\r")
         self.wait_for(b"18 67")
 
-        self.send(b"\x1dt")
+        self.send(CTRL_SHIFT_T)
         self.wait_for(b"\x1b[19;1H")
         self.send(b"retained=second; printf 'ready-%s\\n' \"$retained\"\r")
         self.wait_for(b"ready-second")
-        self.send(b"\x1dp")
+        self.send(CTRL_SHIFT_TAB)
         self.wait_for(b"ready-first")
-        self.send(b"\x1dn")
+        self.send(CTRL_TAB)
         self.wait_for(b"ready-second")
         self.detach(view)
 
@@ -133,14 +138,14 @@ class TerminalViewTest(unittest.TestCase):
         view = self.open_view()
         self.send(f"cd {shlex.quote(str(self.root / 'alpha'))}; printf '\\n'\r".encode())
         self.wait_for(ACTIVE_TAB + tab_text(b"alpha") + RESET)
-        self.send(b"\x1dt")
+        self.send(CTRL_SHIFT_T)
         self.wait_for(tab_text(b"alpha") + RESET + b"\x1b[1;8H" + ACTIVE_TAB)
         self.send(f"cd {shlex.quote(str(self.root / 'beta'))}; printf '\\n'\r".encode())
         bar = self.wait_for(ACTIVE_TAB + tab_text(b"beta", column=8) + RESET)
         self.assertIn(tab_text(b"alpha") + RESET + b"\x1b[1;8H" + ACTIVE_TAB + tab_text(b"beta", column=8), bar)
-        self.send(b"\x1dp")
+        self.send(CTRL_SHIFT_TAB)
         self.wait_for(ACTIVE_TAB + tab_text(b"alpha") + RESET + b"\x1b[1;8H" + IDLE_TAB + tab_text(b"beta", column=8))
-        self.send(b"\x1dn")
+        self.send(CTRL_TAB)
         self.wait_for(ACTIVE_TAB + tab_text(b"beta", column=8) + RESET)
         self.resize(8, 19)
         self.wait_for(b"\x1b[2;1H" + ACTIVE_TAB + tab_text(b"beta", row=2))
@@ -156,15 +161,15 @@ class TerminalViewTest(unittest.TestCase):
         view = self.open_view()
         self.send(f"cd {shlex.quote(str(self.root / 'alpha'))}; printf '\n'\r".encode())
         self.wait_for(ACTIVE_TAB + tab_text(b"alpha"))
-        self.send(b"\x1dt")
+        self.send(CTRL_SHIFT_T)
         self.wait_for(tab_text(b"alpha") + RESET + b"\x1b[1;8H" + ACTIVE_TAB)
         self.send(f"cd {shlex.quote(str(self.root / 'beta'))}; printf '\n'\r".encode())
         self.wait_for(ACTIVE_TAB + tab_text(b"beta", column=8))
         self.send(b"\x1b[100;6u")
         self.wait_for(ACTIVE_TAB + tab_text(b"beta", star="★") + RESET + b"\x1b[1;9H" + IDLE_TAB)
-        self.send(b"\x1dn")
+        self.send(CTRL_TAB)
         self.wait_for(ACTIVE_TAB + tab_text(b"alpha", column=9))
-        self.send(b"\x1dp")
+        self.send(CTRL_SHIFT_TAB)
         self.wait_for(ACTIVE_TAB + tab_text(b"beta", star="★"))
         self.send(b"\x1b[100;6u")
         self.wait_for(IDLE_TAB + tab_text(b"alpha") + RESET + b"\x1b[1;8H" + ACTIVE_TAB)
@@ -193,7 +198,8 @@ class TerminalViewTest(unittest.TestCase):
         self.assertNotIn(b"alpha ", bar.split(b"\x1b[1;1H")[-1])
         self.send(b"printf 'KEY-%s\\n' OK\x1b[13u")
         self.wait_for(b"KEY-OK")
-        self.send(b"\x1b[93;5uq")
+        # xterm modifyOtherKeys spelling of Ctrl+Shift+Q.
+        self.send(b"\x1b[27;6;113~")
         self.wait_for(b"\x1b[?1049l")
         self.assertEqual(view.wait(timeout=5), 0)
 
@@ -214,7 +220,7 @@ class TerminalViewTest(unittest.TestCase):
         self.assertNotIn(str(self.root / "alpha"), bookmarks.read_text())
         self.detach(view)
 
-    def test_bracketed_paste_keeps_command_prefix_literal(self):
+    def test_bracketed_paste_keeps_hotkeys_literal(self):
         view = self.open_view()
         self.send(
             b"stty raw -echo; printf '\\033[?2004h'; "
@@ -222,8 +228,8 @@ class TerminalViewTest(unittest.TestCase):
         )
         self.wait_for(b"\x1b[?2004h")
         self.send(b"\x1b[200")
-        self.send(b"~\x1dq\x1b[201~")
-        self.wait_for(b"1d 71")
+        self.send(b"~\x14\x1d\x1b[201~")
+        self.wait_for(b"14 1d")
         self.detach(view)
 
     def test_master_view_shows_the_remote_workspace(self):

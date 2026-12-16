@@ -1,12 +1,18 @@
-//! Tab actions shared by graphical and terminal presentations.
+//! Workspace hotkeys shared by graphical and terminal presentations: both decode keys through `shortcut`, so a
+//! terminal view nested in a graphical window has the same keys, and the outer window takes any it also handles.
 use worminal_protocol::input::{MOD_ALT, MOD_CONTROL, MOD_SHIFT};
 
 #[derive(Clone, Copy)]
 pub enum Action {
-    New,
+    /// Ctrl+T opens a tab like the active one; Ctrl+Shift+T (`terminal`) always opens a shell.
+    New {
+        terminal: bool,
+    },
     Close,
     Bookmark,
-    /// Select a tab by digit (Alt+1..9).
+    /// Ctrl+Shift+Q leaves this view and keeps its shells running.
+    Leave,
+    /// Select a tab by digit (Ctrl or Alt with 0..9).
     Select(Position),
     Cycle {
         previous: bool,
@@ -44,15 +50,16 @@ impl Position {
 pub fn shortcut(key: char, modifiers: u32) -> Option<Action> {
     let shift = modifiers & MOD_SHIFT != 0;
     match (key.to_ascii_lowercase(), modifiers & !MOD_SHIFT) {
-        ('t', MOD_CONTROL) if !shift => Some(Action::New),
-        ('w', MOD_CONTROL) if !shift => Some(Action::Close),
+        ('t', MOD_CONTROL) => Some(Action::New { terminal: shift }),
+        ('w', MOD_CONTROL) => Some(Action::Close),
         ('d', MOD_CONTROL) if shift => Some(Action::Bookmark),
+        ('q', MOD_CONTROL) if shift => Some(Action::Leave),
         // `|` alternates here: Ctrl+Tab visits every tab and Alt+Tab only tabs with unread activity.
         ('\t', MOD_CONTROL | MOD_ALT) => Some(Action::Cycle {
             previous: shift,
             tinted_only: modifiers & MOD_ALT != 0,
         }),
-        (digit @ '1'..='9', MOD_ALT) if !shift => Position::digit(digit).map(Action::Select),
+        (digit, MOD_CONTROL | MOD_ALT) if !shift => Position::digit(digit).map(Action::Select),
         _ => None,
     }
 }
@@ -116,9 +123,35 @@ mod tests {
             shortcut('9', MOD_ALT),
             Some(Action::Select(Position::Last))
         ));
-        assert!(shortcut('0', MOD_ALT).is_none());
-        assert!(shortcut('1', MOD_CONTROL).is_none());
+        assert!(matches!(
+            shortcut('0', MOD_CONTROL),
+            Some(Action::Select(Position::Index(9)))
+        ));
         assert!(shortcut('1', MOD_ALT | MOD_SHIFT).is_none());
+        assert!(shortcut('1', MOD_CONTROL | MOD_ALT).is_none());
+    }
+
+    #[test]
+    fn shift_distinguishes_a_new_shell_and_leaving_from_application_keys() {
+        assert!(matches!(
+            shortcut('t', MOD_CONTROL),
+            Some(Action::New { terminal: false })
+        ));
+        assert!(matches!(
+            shortcut('T', MOD_CONTROL | MOD_SHIFT),
+            Some(Action::New { terminal: true })
+        ));
+        assert!(matches!(
+            shortcut('w', MOD_CONTROL | MOD_SHIFT),
+            Some(Action::Close)
+        ));
+        assert!(matches!(
+            shortcut('q', MOD_CONTROL | MOD_SHIFT),
+            Some(Action::Leave)
+        ));
+        // Ctrl+Q (XON) and Ctrl+D (EOF) belong to the shell.
+        assert!(shortcut('q', MOD_CONTROL).is_none());
+        assert!(shortcut('d', MOD_CONTROL).is_none());
     }
 
     /// Regression: 9a1a285 mapped Alt+9 to the ninth tab, shadowing the long-standing "9 is the last tab".

@@ -1,18 +1,18 @@
-//! Translate outer terminal events and keep ordinary VT input and bracketed paste byte-exact.
+//! Translate outer terminal events and keep ordinary VT input and bracketed paste byte-exact. Workspace hotkeys are
+//! exactly the graphical frontend's (`tab_controls::shortcut`); keys the outer terminal cannot distinguish without
+//! the Kitty keyboard protocol, such as Ctrl+Shift+Q, reach the shell as their legacy bytes.
 use worminal_protocol::input::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_SUPER};
 use worminal_protocol::worp::commands::CommandKind;
 use worminal_workspace::tab_controls::{self, Action as TabAction};
 
-const PREFIX: u8 = 0x1d;
 const PASTE_START: &[u8] = b"\x1b[200~";
 const PASTE_END: &[u8] = b"\x1b[201~";
 
 pub(super) enum Action {
     Bytes(Vec<u8>),
-    Detach,
-    Prefix,
     Tab(TabAction),
-    Scroll(bool),
+    /// Shift+PageUp or Shift+PageDown: scroll history by a page.
+    Page(bool),
     Pointer(Pointer),
     Key(CommandKind),
 }
@@ -26,7 +26,6 @@ pub(super) struct Pointer {
 
 #[derive(Default)]
 pub(super) struct Input {
-    prefix: bool,
     paste: Option<usize>,
     escape: Vec<u8>,
 }
@@ -37,11 +36,7 @@ impl Input {
     }
 
     pub fn flush_escape(&mut self) -> Action {
-        let mut bytes = std::mem::take(&mut self.escape);
-        if std::mem::take(&mut self.prefix) {
-            bytes.insert(0, PREFIX);
-        }
-        Action::Bytes(bytes)
+        Action::Bytes(std::mem::take(&mut self.escape))
     }
 
     pub fn feed(&mut self, input: &[u8]) -> Vec<Action> {
@@ -63,9 +58,8 @@ impl Input {
                 if byte != 0x1b {
                     self.escape.push(byte);
                     // Alt+digit arrives as ESC and the digit; any other ESC pair belongs to the application.
-                    if let [0x1b, digit @ b'1'..=b'9'] = self.escape[..] {
+                    if let [0x1b, digit @ b'0'..=b'9'] = self.escape[..] {
                         if let Some(action) = tab_controls::shortcut(char::from(digit), MOD_ALT) {
-                            self.literal_prefix(&mut bytes);
                             self.escape.clear();
                             append(&mut actions, &mut bytes, Action::Tab(action));
                             continue;
@@ -80,38 +74,19 @@ impl Input {
                     {
                         continue;
                     } else if let Some(action) = csi(&self.escape) {
-                        if matches!(action, Action::Prefix) {
-                            self.push_prefix(&mut bytes);
-                        } else {
-                            self.literal_prefix(&mut bytes);
-                            append(&mut actions, &mut bytes, action);
-                        }
+                        append(&mut actions, &mut bytes, action);
                         self.escape.clear();
                         continue;
                     }
-                    self.literal_prefix(&mut bytes);
                     bytes.append(&mut self.escape);
                     continue;
                 }
-                self.literal_prefix(&mut bytes);
                 bytes.append(&mut self.escape);
             }
 
             if byte == 0x1b {
                 self.escape.push(byte);
                 continue;
-            }
-            if byte == PREFIX {
-                self.push_prefix(&mut bytes);
-                continue;
-            }
-            if self.prefix {
-                if let Some(action) = prefix(byte) {
-                    self.prefix = false;
-                    append(&mut actions, &mut bytes, action);
-                    continue;
-                }
-                self.literal_prefix(&mut bytes);
             }
             match byte {
                 1..=26 => {
@@ -130,19 +105,6 @@ impl Input {
         }
         actions
     }
-    fn literal_prefix(&mut self, bytes: &mut Vec<u8>) {
-        if std::mem::take(&mut self.prefix) {
-            bytes.push(PREFIX);
-        }
-    }
-
-    fn push_prefix(&mut self, bytes: &mut Vec<u8>) {
-        if self.prefix {
-            self.literal_prefix(bytes);
-        } else {
-            self.prefix = true;
-        }
-    }
 }
 
 fn append(actions: &mut Vec<Action>, bytes: &mut Vec<u8>, action: Action) {
@@ -150,19 +112,6 @@ fn append(actions: &mut Vec<Action>, bytes: &mut Vec<u8>, action: Action) {
         actions.push(Action::Bytes(std::mem::take(bytes)));
     }
     actions.push(action);
-}
-
-fn prefix(byte: u8) -> Option<Action> {
-    Some(match byte {
-        b'q' => Action::Detach,
-        b't' => Action::Tab(TabAction::New),
-        b'n' | b'p' => Action::Tab(TabAction::Cycle {
-            previous: byte == b'p',
-            tinted_only: false,
-        }),
-        b'k' | b'j' => Action::Scroll(byte == b'k'),
-        _ => return None,
-    })
 }
 
 fn csi(bytes: &[u8]) -> Option<Action> {
@@ -187,6 +136,9 @@ fn csi(bytes: &[u8]) -> Option<Action> {
         })),
         b'u' if third.is_none() => key(first, second.unwrap_or(1)),
         b'~' if first == 27 => key(third?, second?),
+        b'~' if matches!(first, 5 | 6) && second == Some(2) && third.is_none() => {
+            Some(Action::Page(first == 5))
+        }
         b'Z' if first == 1 && second.is_some() => key(9, second?),
         _ => None,
     }
@@ -205,10 +157,6 @@ fn key(code: u32, parameter: u32) -> Option<Action> {
         {
             return Some(Action::Tab(action));
         }
-    }
-    if code == u32::from(PREFIX) || (code == u32::from(']') && modifiers == MOD_CONTROL) {
-        // Kitty reports the physical key and modifier instead of the legacy control byte.
-        return Some(Action::Prefix);
     }
     if code == 27 && modifiers & !MOD_ALT == 0 {
         // The engine's key table has no Escape entry, so Kitty's `CSI 27 u` would be dropped as a keysym.
@@ -259,8 +207,27 @@ mod tests {
                 Action::Bytes(last),
             ] if first == b"a" && last == b"b"
         ));
-        // Alt+x and Alt+0 are application keys.
-        let actions = input.feed(b"\x1bx\x1b0");
-        assert!(matches!(actions.as_slice(), [Action::Bytes(bytes)] if bytes == b"\x1bx\x1b0"));
+        // Alt+x is an application key.
+        let actions = input.feed(b"\x1bx");
+        assert!(matches!(actions.as_slice(), [Action::Bytes(bytes)] if bytes == b"\x1bx"));
+    }
+
+    #[test]
+    fn graphical_hotkeys_decode_while_their_legacy_bytes_stay_application_keys() {
+        let mut input = Input::default();
+        // Kitty Ctrl+Shift+T, Ctrl+Shift+Q and Ctrl+0, then xterm Shift+PageUp.
+        let actions = input.feed(b"\x1b[116;6u\x1b[113;6u\x1b[48;5u\x1b[5;2~");
+        assert!(matches!(
+            actions.as_slice(),
+            [
+                Action::Tab(TabAction::New { terminal: true }),
+                Action::Tab(TabAction::Leave),
+                Action::Tab(TabAction::Select(tab_controls::Position::Index(9))),
+                Action::Page(true),
+            ]
+        ));
+        // Legacy Ctrl+Q and Ctrl+] cannot carry Shift or a workspace meaning, so the shell receives them.
+        let actions = input.feed(b"\x11\x1d");
+        assert!(matches!(actions.as_slice(), [Action::Bytes(bytes)] if bytes == b"\x11\x1d"));
     }
 }

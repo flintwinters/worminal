@@ -17,3 +17,8 @@ pub const MOUSE_WHEEL_DOWN: u32 = 65;
 pub const MAX_PASTE_BYTES: usize = 32768;
 /// Wheel notches per command; peers reject larger counts.
 pub const MAX_WHEEL_NOTCHES: u32 = 256;
+
+/// Rows Shift+PageUp/PageDown scroll history: a page less one line of context.
+pub fn page_rows(rows: u32) -> u32 {
+    rows.saturating_sub(1).max(1)
+}
