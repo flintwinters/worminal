@@ -1,6 +1,6 @@
 //! The commands a listed directory's `manage.py` declares, for the file sidebar's command buttons. The script is
 //! read, never run: asking it (`--help`) would execute arbitrary project code and can take seconds. Typer and
-//! Click `@<app>.command(...)` decorators and argparse `add_parser("name")` calls are recognized; anything else
+//! Click command decorators, direct Typer registrations and argparse subparsers are recognized; anything else
 //! (Django's dispatcher, generated commands) declares nothing, and the sidebar shows no buttons.
 use std::{fs, io::Read, path::Path};
 use worminal_protocol::worp::events::{valid_command_name, MAX_FILE_COMMANDS};
@@ -29,6 +29,13 @@ pub(crate) fn commands(directory: &Path) -> Vec<Vec<u8>> {
 /// underscores as dashes, as Typer and Click derive it. Hidden commands, duplicates, and names a shell could
 /// misread are dropped.
 pub(crate) fn parse(source: &str) -> Vec<Vec<u8>> {
+    // A group can be attached after its commands are declared. Collect child receivers first
+    // so a leaf never becomes a standalone action just because its definition came first.
+    let children: std::collections::HashSet<_> = source
+        .lines()
+        .filter_map(|line| group(line.trim_start()))
+        .map(|(child, _)| child)
+        .collect();
     let mut names: Vec<Vec<u8>> = Vec::new();
     let mut add = |name: String| {
         let name = name.into_bytes();
@@ -41,7 +48,19 @@ pub(crate) fn parse(source: &str) -> Vec<Vec<u8>> {
     let mut lines = source.lines();
     while let Some(line) = lines.next() {
         let line = line.trim_start();
-        if let Some(rest) = line.strip_prefix('@') {
+        let declaration = line.strip_prefix('@').unwrap_or(line);
+        if declaration
+            .split_once('.')
+            .is_some_and(|(receiver, _)| children.contains(receiver))
+        {
+            pending = None;
+            continue;
+        }
+        if let Some((_, args)) = group(line) {
+            if let Some(name) = explicit_name(args).filter(|_| !hidden(args)) {
+                add(name);
+            }
+        } else if let Some(rest) = line.strip_prefix('@') {
             let Some(arguments) = decorated_command(rest) else {
                 continue;
             };
@@ -60,10 +79,12 @@ pub(crate) fn parse(source: &str) -> Vec<Vec<u8>> {
             if let Some((false, explicit)) = pending.take() {
                 let derived = || {
                     let end = function.find('(').unwrap_or(function.len());
-                    function[..end].trim().to_lowercase().replace('_', "-")
+                    derived_name(function[..end].trim())
                 };
                 add(explicit.unwrap_or_else(derived));
             }
+        } else if let Some(name) = direct_command(line) {
+            add(name);
         } else if let Some(position) = line.find("add_parser(") {
             if let Some(name) = string_literal(&line[position + "add_parser(".len()..]) {
                 add(name);
@@ -74,6 +95,31 @@ pub(crate) fn parse(source: &str) -> Vec<Vec<u8>> {
         }
     }
     names
+}
+
+fn derived_name(function: &str) -> String {
+    function.to_lowercase().replace('_', "-")
+}
+
+fn identifier(value: &str) -> bool {
+    !value.is_empty() && value.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
+fn group(line: &str) -> Option<(&str, &str)> {
+    let (receiver, args) = line.split_once(".add_typer")?;
+    let (child, _) = args.strip_prefix('(')?.split_once(',')?;
+    identifier(receiver).then_some((child.trim(), args))
+}
+
+// Applying the decorator directly registers an imported function without a local def.
+fn direct_command(line: &str) -> Option<String> {
+    let (options, function) = decorated_command(line)?.split_once(")(")?;
+    let path = function.strip_suffix(')')?;
+    if hidden(options) || !path.split('.').all(identifier) {
+        return None;
+    }
+    let name = path.rsplit('.').next()?;
+    Some(explicit_name(options).unwrap_or_else(|| derived_name(name)))
 }
 
 /// The parenthesized argument text of a `<receiver>.command` decorator, or `None` for any other decorator. A
@@ -169,6 +215,21 @@ def duplicate():
             names(source),
             ["check-site", "build", "upgrade-device", "multi-line"]
         );
+    }
+
+    #[test]
+    fn grouped_registrations_expose_only_root_operations() {
+        let source = r#"
+@tests.command()
+def detailed(): pass
+app.add_typer(tests, name="check")
+app.add_typer(tools.builds, name="build")
+app.command()(tools.clean)
+app.command("ship")(tools.release)
+app.command("legacy", hidden=True)(tools.old)
+tests.command()(tools.lint)
+"#;
+        assert_eq!(names(source), ["check", "build", "clean", "ship"]);
     }
 
     #[test]

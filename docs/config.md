@@ -90,8 +90,8 @@ daemon log.
 - When the listed folder has a `manage.py`, its commands are listed like files at the bottom of the sidebar, below a rule,
   taking at most half of it (the wheel scrolls the rest). Clicking one types `./manage.py NAME` and Enter into
   the tab. The listing daemon reads the commands statically, never running the script, and rereads them when it
-  is saved: Typer/Click `@….command` decorators (minus `hidden=True`) and argparse `add_parser`. Names a shell
-  could misread are omitted.
+  is saved. It recognizes Typer/Click command decorators, direct Typer registrations, named Typer groups and
+  argparse subparsers. It skips hidden commands, known Typer child commands and shell-unsafe names.
 - `worminal.file_colors` styles sidebar names in Worminal words, resolved by the listing daemon so a remote tab
   shows its master's colors. The daemon never reads `LS_COLORS`; `worminald config import-ls-colors` translates
   the invoking shell's value once, replacing earlier `file_colors` and reporting codes it cannot carry.
