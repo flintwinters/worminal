@@ -233,6 +233,26 @@ tests.command()(tools.lint)
     }
 
     #[test]
+    fn project_manage_script_exposes_its_root_operations() {
+        let source = include_str!("../../../manage.py");
+        assert_eq!(
+            names(source),
+            [
+                "build",
+                "check",
+                "setup",
+                "measure",
+                "inspect",
+                "update",
+                "install",
+                "uninstall",
+                "clean",
+                "release"
+            ]
+        );
+    }
+
+    #[test]
     fn argparse_subparsers_are_commands_and_other_code_is_not() {
         let source = r#"
 sub = parser.add_subparsers()
