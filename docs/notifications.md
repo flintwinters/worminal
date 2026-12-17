@@ -2,7 +2,8 @@
 
 Worminal accepts the [OSC 99 protocol](https://sw.kovidgoyal.net/kitty/desktop-notifications/)
 for title/body desktop notifications. Notifications appear on the controlling view's desktop,
-including when a shell runs remotely. Detached terminals have no notification destination.
+including when a shell runs remotely. Detached terminals currently have no notification destination; per the
+[north star](../NORTH_STAR.md), workspace events should eventually reach any view or agent.
 Delivery uses the session desktop notification service asynchronously. Clicking a notification selects
 its originating tab and presents that window. Closed tabs/windows are ignored. The desktop decides
 whether focus can be granted; supplied activation tokens are forwarded to GTK.

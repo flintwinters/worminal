@@ -6,7 +6,7 @@
 
 All your remote machines together in one terminal.
 
-Worminal keeps your workspace alive independently of its windows. Use it yourself, let an agent work alongside you,
+Worminal keeps your workspace alive independently of its windows. Its direction is set by the [north star](NORTH_STAR.md). Use it yourself, let an agent work alongside you,
 and come back without starting over.
 
 - **Keep local and remote tabs in the same window.** Work with headless

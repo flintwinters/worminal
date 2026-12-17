@@ -22,7 +22,7 @@ From Windows Terminal or another client without Worminal, run:
 ssh -t USER@HOST worminald terminal
 ```
 
-Use the Linux host that owns the workspace as `HOST`. The SSH client allocates a terminal on that host, where
+Use the Linux host whose daemon runs the workspace's tabs as `HOST`. The SSH client allocates a terminal on that host, where
 Worminal draws the entire view, including the tab bar. The headless Worminal install includes this command.
 On any client operating system, all you need is SSH and a VT-compatible terminal.
 

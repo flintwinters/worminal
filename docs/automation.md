@@ -181,6 +181,13 @@ Older daemons without this API time out with an upgrade hint; the CLI never auto
 retries input. Local Unix sockets and SSH are the currently exposed transports. Further transports wait until
 Worp itself owns identity, deadlines and retry safety; see [delivery adapters](worp.md#delivery-adapters).
 
+## Gaps toward parity
+
+The [north star](../NORTH_STAR.md) requires agents to reach everything a window can. Known gaps: browser tabs can be
+opened and closed but not read or driven; `self` resolves only locally; callers choose where a tab runs with
+`--master` instead of the system placing it; window focus is published only on the local
+[D-Bus interface](window-state.md). Close gaps here rather than adding window-only features.
+
 ## Worp v2 stream binding
 
 Worp's stream adapter binds application requests to protocol v2 message 33 (`WIRE_WORP`) using the existing

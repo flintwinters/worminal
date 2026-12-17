@@ -3,7 +3,7 @@
 From an existing master:
 
 ```sh
-worminald install-on-remote felix@new-disciple
+worminald install-on-remote felix@new-device
 ```
 
 The native command installs the **daemon and manual** into `/usr/local`. When the target has GTK 3, WebKitGTK 4.1 and Pango/Cairo
@@ -20,13 +20,13 @@ not an implicit upgrade command. Existing sessions and saved state are never sto
 The daemon is not started, so installation cannot silently restore saved shells. Open a view explicitly afterward:
 
 ```sh
-worminal --master felix@new-disciple
+worminal --master felix@new-device
 ```
 
 To enroll that route in a shared registry, use the normal explicit operation:
 
 ```sh
-worminald api --master user@authority enroll new-disciple felix@new-disciple
+worminald api --master user@authority enroll new-device felix@new-device
 ```
 
 This bootstrap uses SSH because a new host has no Worp service yet. Once started, its normal agent interface is
@@ -50,7 +50,7 @@ Use [`./manage.py upgrade HOST`](remote-upgrade.md) for nodes that already have 
 ## Keeping nodes in step
 
 ```sh
-worminald upgrade-remote felix@disciple
+worminald upgrade-remote felix@device
 ```
 
 Every view connection to a `--master`, including reconnects and replacement owners, checks versions immediately
@@ -104,7 +104,7 @@ worminald --list-masters --help
 The command returns JSON, for example:
 
 ```json
-{"ok":true,"masters":[{"endpoint":"felix@disciple","connected":true},{"endpoint":"old-node","connected":false}]}
+{"ok":true,"masters":[{"endpoint":"felix@device","connected":true},{"endpoint":"old-node","connected":false}]}
 ```
 
 Each row is an exact SSH route that a view successfully connected to. `connected` means at least one connection

@@ -51,8 +51,9 @@ devices:
 The file may be edited by hand; every request reads it afresh, with the same validation as `enroll`. Unknown keys,
 duplicate names or endpoints and invalid values are explicit errors. `enroll`/`forget` use a short nonblocking lock
 (`devices.yaml.lock`) and rewrite the file atomically, dropping comments. Unreadable files and symlinks are
-preserved, never reset. Unlike `worminal.yaml` it is never layered or synced: there is no replication or consensus;
-point clients at the same authority to share membership. The former binary `$XDG_STATE_HOME/worminal/devices-v1`
+preserved, never reset. Unlike `worminal.yaml` it is not layered or synced: there is no replication or consensus yet;
+point clients at the same authority to share membership. A single authority is a current limit: the
+[north star](../NORTH_STAR.md) requires that losing one machine degrades membership rather than breaking it. The former binary `$XDG_STATE_HOME/worminal/devices-v1`
 is no longer read; re-enroll its devices.
 
 Run `./manage.py check-agent-api` for registry, Worp and private-workspace CLI regression checks.

@@ -1,7 +1,8 @@
 # Active terminal directories
 
 The GTK frontend publishes a read-only session D-Bus interface on Wayland and X11.
-Window titles are independent of this interface. No shell integration is required.
+Window titles are independent of this interface. No shell integration is required. It is local and read-only;
+remote agents cannot see it yet (see [parity gaps](automation.md#gaps-toward-parity)).
 
 Each frontend process owns `org.worminal.Instance.p<PID>`. Discover these names with:
 

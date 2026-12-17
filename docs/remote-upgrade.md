@@ -1,7 +1,7 @@
 # Upgrade an existing device
 
 ```sh
-./manage.py upgrade felix@disciple
+./manage.py upgrade felix@device
 ```
 
 This internal maintenance command copies **this device's installed `/usr/local` Worminal release** to the existing

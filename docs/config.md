@@ -42,7 +42,8 @@ foreground the tab is purple and named after the user it connects as (`user@host
 the local user, since `~/.ssh/config` is not consulted).
 
 A title group belongs to one host: this machine and each master group their own tabs, even under the same name.
-No drag or rename moves a tab into another host's group, and by default none splits a group either.
+No drag or rename moves a tab into another host's group, and by default none splits a group either. That reflects
+today's inability to move live tabs between machines, not a design boundary; see the [north star](../NORTH_STAR.md).
 
 ## Sync between devices
 

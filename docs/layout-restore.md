@@ -20,6 +20,7 @@ works after a window is closed by accident, a frontend crash, a daemon restart a
   window it opened from, master tabs included; the file is only for the first window of a process. Its new shell
   joins the first pane and keeps the selection.
 - **Master tabs** are not part of the saved file; their panes collapse. The daemon restores the tabs themselves.
+  This is a current limit, not a rule: per the [north star](../NORTH_STAR.md), layout belongs to the workspace wherever tabs run.
 
 ## Recovering an older tab list
 
@@ -32,7 +33,8 @@ continues to use the latest tab list, so closed tabs stay closed until you expli
    directories and browser tabs at the saved URLs. Existing tabs stay open. Recovering the same list again
    creates another set of tabs.
 
-Checkpoints are private and scoped to the daemon that owns the tabs. A master keeps its own checkpoints.
+Checkpoints are private and scoped to the daemon that owns the tabs. A master keeps its own checkpoints, so for
+now a lost machine loses its recipes; the [north star](../NORTH_STAR.md) wants recovery that survives losing one machine.
 They contain tab recipes. Window layouts, running programs, and scrollback are outside this recovery history.
 
 ## How it is stored

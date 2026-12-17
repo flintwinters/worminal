@@ -1,6 +1,6 @@
 # Worp architecture
 
-[The README](../README.md) defines Worp. Its maintained implementation is the public
+Worp is Worminal's workspace protocol. Its maintained implementation is the public
 `worminal_protocol::worp` module, above the existing workspace framing.
 
 Worp defines commands and events for every client, independently of delivery. `Command` covers tab

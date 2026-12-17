@@ -42,6 +42,7 @@ only an SSH host or `user@host`, for quick access to a machine.
   shows another host, since the ssh would start from that host.
 - A terminal pin opens on the daemon that owns it: this window's own, a host it already shows, or a new
   connection to that host, as `--master` adds one. A local pin cannot open in a window that shows another host.
+  These host restrictions are current limits: per the [north star](../NORTH_STAR.md), any window should reach any pin.
 
 The panel is built when opened and freed when closed, so a window that never opens it pays nothing. Its list is
 the first panel tab, Pins; other lists (devices, open tabs, recently closed tabs) can be added as further
@@ -50,8 +51,8 @@ tabs without changing the panel.
 ## The file
 
 Pins live in `$XDG_CONFIG_HOME/worminal/bookmarks.yaml` (default `~/.config/worminal/bookmarks.yaml`). It
-belongs to you, like `devices.yaml`: it is hand-editable, shared by every window and workspace scope, and never
-layered or synced between devices.
+belongs to you, like `devices.yaml`: it is hand-editable, shared by every window and workspace scope, and not yet
+layered or synced between devices; the [north star](../NORTH_STAR.md) wants pins to follow the workspace.
 
 ```yaml
 bookmarks:
