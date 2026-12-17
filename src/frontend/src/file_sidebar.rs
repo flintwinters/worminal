@@ -2,7 +2,7 @@
 //! The owning daemon sends listings; pages retain their latest one. The view is created on the first listing,
 //! or reserved when local configuration enables it, and stays empty for tabs without a listing. Folder clicks
 //! send expand or browse requests to the owning daemon; file clicks open the selected entry. The listed directory's
-//! `manage.py` commands are buttons, one per row, aligned to the bottom; a click runs one in the tab.
+//! `manage.py` commands are listed like files, one per row, aligned to the bottom; a click runs one in the tab.
 
 use crate::{
     fonts::Fonts,
@@ -262,14 +262,14 @@ struct View {
     top: Cell<usize>,
     /// Smooth-scroll distance not yet amounting to a line.
     wheel: Cell<f64>,
-    /// The listed directory's `manage.py` commands, drawn as buttons below the entries.
+    /// The listed directory's `manage.py` commands, listed below the entries.
     commands: RefCell<Vec<String>>,
-    /// The button under the pointer, as an index into `commands`, and the first button shown.
+    /// The command under the pointer, as an index into `commands`, and the first command shown.
     command_hover: Cell<Option<usize>>,
     command_top: Cell<usize>,
 }
 
-/// Rows the command buttons take at the bottom of a view `rows` rows tall: one per command, but at most half the
+/// Rows the commands take at the bottom of a view `rows` rows tall: one per command, but at most half the
 /// view, so the listing stays visible; the rest scroll.
 pub fn command_rows(commands: usize, rows: usize) -> usize {
     commands.min(rows / 2)
@@ -283,23 +283,24 @@ impl View {
     fn rows(&self, metrics: Metrics) -> usize {
         usize::try_from(self.widget.allocated_height() / metrics.height.max(1)).unwrap_or(0)
     }
-    /// Rows of command buttons at the bottom.
-    fn buttons(&self, metrics: Metrics) -> usize {
+    /// Rows of commands at the bottom.
+    fn command_lines(&self, metrics: Metrics) -> usize {
         command_rows(self.commands.borrow().len(), self.rows(metrics))
     }
-    /// Entry lines fully on screen between the header and the buttons.
+    /// Entry lines fully on screen between the header and the commands.
     fn visible(&self, metrics: Metrics) -> usize {
-        self.rows(metrics).saturating_sub(1 + self.buttons(metrics))
+        self.rows(metrics)
+            .saturating_sub(1 + self.command_lines(metrics))
     }
-    /// The pixel row where the buttons start: the last one ends at the bottom edge.
-    fn buttons_top(&self, metrics: Metrics) -> f64 {
-        let rows = i32::try_from(self.buttons(metrics)).unwrap_or(0);
+    /// The pixel row where the commands start: the last one ends at the bottom edge.
+    fn commands_top(&self, metrics: Metrics) -> f64 {
+        let rows = i32::try_from(self.command_lines(metrics)).unwrap_or(0);
         f64::from(self.widget.allocated_height() - rows * metrics.height)
     }
-    /// The index into `commands` of the button at pixel row `y`, if any.
+    /// The index into `commands` of the command at pixel row `y`, if any.
     fn command_at(&self, y: f64) -> Option<usize> {
         let metrics = self.metrics();
-        let below = y - self.buttons_top(metrics);
+        let below = y - self.commands_top(metrics);
         if below < 0.0 {
             return None;
         }
@@ -324,7 +325,7 @@ impl View {
             self.widget.queue_draw();
         }
     }
-    /// Act on the header, entry or button at pixel row `y`.
+    /// Act on the header, entry or command at pixel row `y`.
     fn open(&self, y: f64, click: Click) {
         if let Some(index) = self.command_at(y) {
             if click == Click::Primary {
@@ -423,45 +424,36 @@ impl View {
             self.show(cr, text, line, metrics, backdrop.as_ref())?;
         }
         self.layout.set_attributes(None);
-        self.draw_buttons(cr, width, metrics, &background, &foreground)
+        self.draw_commands(cr, metrics, &palette.color(FG))
     }
-    /// Each command is a filled row, a pixel apart from the next, ending at the bottom edge.
-    fn draw_buttons(
+    /// Each command is a line drawn like a plain file entry, the last ending at the bottom edge.
+    fn draw_commands(
         &self,
         cr: &cairo::Context,
-        width: i32,
         metrics: Metrics,
-        background: &gdk::RGBA,
         foreground: &gdk::RGBA,
     ) -> Result<(), cairo::Error> {
         let commands = self.commands.borrow();
-        let rows = self.buttons(metrics);
+        let rows = self.command_lines(metrics);
         let top = scrolled(self.command_top.get(), 0, commands.len(), rows);
         self.command_top.set(top);
-        let origin = self.buttons_top(metrics);
+        let origin = self.commands_top(metrics);
+        paint::source(cr, foreground);
         for (row, index) in (top..commands.len()).take(rows).enumerate() {
-            let y = origin + f64::from(i32::try_from(row).unwrap_or(0) * metrics.height);
-            let fill = if self.command_hover.get() == Some(index) {
-                0.3
-            } else {
-                0.15
-            };
-            paint::source(cr, &mix(background, foreground, fill));
-            cr.rectangle(
-                f64::from(metrics.width / 2),
-                y + 1.0,
-                f64::from(width - metrics.width - 1),
-                f64::from(metrics.height - 1),
-            );
-            cr.fill()?;
-            paint::source(cr, foreground);
-            // `show` places text on whole lines; the buttons end at the bottom edge, between them.
+            let hovered = self.command_hover.get() == Some(index);
+            self.layout
+                .set_attributes(Some(&attributes(FileStyle::default(), hovered)));
+            // `show` places text on whole lines; the commands end at the bottom edge, between them.
             cr.save()?;
-            cr.translate(0.0, y);
+            cr.translate(
+                0.0,
+                origin + f64::from(i32::try_from(row).unwrap_or(0) * metrics.height),
+            );
             let shown = self.show(cr, &commands[index], 0, metrics, None);
             cr.restore()?;
             shown?;
         }
+        self.layout.set_attributes(None);
         Ok(())
     }
     fn scroll(&self, event: &gdk::EventScroll) {
@@ -471,7 +463,12 @@ impl View {
         if self.command_at(event.position().1).is_some() {
             let metrics = self.metrics();
             let count = self.commands.borrow().len();
-            let top = scrolled(self.command_top.get(), whole, count, self.buttons(metrics));
+            let top = scrolled(
+                self.command_top.get(),
+                whole,
+                count,
+                self.command_lines(metrics),
+            );
             if top != self.command_top.replace(top) {
                 self.widget.queue_draw();
             }
@@ -868,7 +865,7 @@ mod tests {
     }
 
     #[test]
-    fn command_buttons_yield_at_least_half_the_view_to_the_listing() {
+    fn commands_yield_at_least_half_the_view_to_the_listing() {
         assert_eq!(command_rows(3, 20), 3);
         assert_eq!(command_rows(30, 20), 10);
         assert_eq!(command_rows(5, 1), 0);
