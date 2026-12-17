@@ -2,14 +2,14 @@
 //! The owning daemon sends listings; pages retain their latest one. The view is created on the first listing,
 //! or reserved when local configuration enables it, and stays empty for tabs without a listing. Folder clicks
 //! send expand or browse requests to the owning daemon; file clicks open the selected entry. The listed directory's
-//! `manage.py` commands are listed like files, one per row, aligned to the bottom; a click runs one in the tab.
+//! `manage.py` commands are listed like files below a rule, one per row, aligned to the bottom; a click runs one in the tab.
 
 use crate::{
     fonts::Fonts,
     graphics_ffi,
     paint::{self, Metrics, Palette},
     sidebar::{scrolled, wheel_lines},
-    tabs::mix,
+    tabs::{mix, RULE},
 };
 use gtk::{gdk, gio, prelude::*};
 use std::{
@@ -424,6 +424,12 @@ impl View {
             self.show(cr, text, line, metrics, backdrop.as_ref())?;
         }
         self.layout.set_attributes(None);
+        if self.command_lines(metrics) > 0 {
+            // The sidebar's rule color separates the commands from the files above them.
+            paint::source(cr, &mix(&background, &foreground, RULE));
+            cr.rectangle(0.0, self.commands_top(metrics), f64::from(width), 1.0);
+            cr.fill()?;
+        }
         self.draw_commands(cr, metrics, &palette.color(FG))
     }
     /// Each command is a line drawn like a plain file entry, the last ending at the bottom edge.

@@ -87,7 +87,7 @@ daemon log.
   header) opens a new terminal tab there, on the listing daemon's host. Right-clicking a folder lists it in place of
   the working directory, and right-clicking the header goes up to its parent; the sidebar follows the shell again
   when it changes directory. Folder and file clicks never send the shell input.
-- When the listed folder has a `manage.py`, its commands are listed like files at the bottom of the sidebar,
+- When the listed folder has a `manage.py`, its commands are listed like files at the bottom of the sidebar, below a rule,
   taking at most half of it (the wheel scrolls the rest). Clicking one types `./manage.py NAME` and Enter into
   the tab. The listing daemon reads the commands statically, never running the script, and rereads them when it
   is saved: Typer/Click `@….command` decorators (minus `hidden=True`) and argparse `add_parser`. Names a shell
