@@ -1,7 +1,7 @@
 //! Worp commands and events are independent of their communication medium and client interface.
 //! A persistent session carries subscriptions, viewport deltas, input and lifecycle operations.
-//! Request/Reply is the unary convenience form of the same operations. Delivery adapters own
-//! authentication and deadlines; they never silently retry mutations.
+//! Request/Reply is the unary convenience form of the same operations. Until Worp carries them
+//! (docs/worp.md), delivery adapters supply authentication and deadlines; nothing silently retries mutations.
 use std::io;
 
 pub mod commands;

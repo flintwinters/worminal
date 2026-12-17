@@ -12,8 +12,8 @@ Open and input commands express their policies explicitly: `Subscribe`, `Detache
 control opening; `Acquire` and `Preserve` control input ownership. A `Request` and `Reply` provide a
 one-shot JSON convenience for inspection, tab operations and device enrollment. The same commands and
 events are available through `session::Session`, an ordered `Read`/`Write` adapter. Callers own
-subscription, authentication and deadlines. A successful input receipt means bytes were queued, not
-that an application processed them; uncertain mutations are never retried automatically.
+subscription. A successful input receipt means bytes were queued, not that an application processed
+them; uncertain mutations are never retried automatically.
 
 The daemon owns the state; transports deliver the same contract without deciding the client's purpose.
 Device membership is owned by the queried authority; see [the device registry](devices.md). Availability
@@ -40,6 +40,20 @@ to INPUT/SCROLL for daemons without the feature. Text from an input method remai
 
 ## Delivery adapters
 
+Worp, not its transports, owns delivery guarantees: request correlation, deadlines, retry safety,
+resumable events, peer identity and authorization. A transport only carries ordered bytes, so every
+transport gives the same guarantees and adding one stays cheap. Worp does not carry these yet; until it
+does, each production transport supplies them (below), and no new network listener ships before they move.
+Planned order:
+
+1. Request IDs and deadlines in each request; idempotency keys so the daemon applies a retried mutation once.
+2. Sequence numbers on events so a reconnecting client resumes from its last one.
+3. A key-based handshake whose public keys live in the [device registry](devices.md), plus per-peer
+   authorization (read, input, tab scope).
+4. TCP and WebSocket listeners on the tailnet address. Tailscale then supplies only reachability and
+   encryption; Worp supplies identity. Off a tailnet, encryption must come from an established protocol
+   such as Noise, never a bespoke one.
+
 The session and one-shot adapters carry Worp over ordered, reliable `Read`/`Write` streams. The v2
 binding maps commands and events to the existing bounded envelope and preserves deployed message IDs.
 Existing v2 peers remain compatible; the full detached launch uses a new operation (9). Application
@@ -65,10 +79,9 @@ Production entry points currently support:
   not start or restore a workspace. SSH provides authentication and encryption.
 
 The same stream adapter is exercised over real loopback TCP in tests. This establishes transport compatibility,
-not a production TCP listener, discovery system or TCP authentication policy. No TCP port is opened by the product.
-Raw UDP and HTTP adapters are not implemented. They can implement `Transport` and dispatch decoded requests to
-`Handler`; they must supply their own authentication, message boundaries, deadlines and reply correlation.
-A datagram adapter must also account for loss, duplication and reordering before it is suitable for input.
+not a production TCP listener. No TCP port is opened by the product. Request/response HTTP does not fit an
+ordered byte stream; WebSocket does. Datagram transports would also need fragmentation, loss and reordering
+handling, and are out of scope without a measured need.
 
 Neither Worp nor its adapters automatically retry uncertain mutation delivery (open, close or input). A successful input reply means queued
 for the PTY, not processed by an application. These semantics stay the same across delivery methods.
