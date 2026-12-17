@@ -106,7 +106,7 @@ impl App {
             Action::Terminal(path) => self.open_terminal(tab, Some(path), Vec::new()),
             Action::Run(command) => {
                 if let Some(terminal) = self.terminal(tab) {
-                    terminal.type_bytes(format!("./manage.py {command}\r").as_bytes());
+                    terminal.run_command(&format!("./manage.py {command}"));
                     terminal.widget().grab_focus();
                 }
             }

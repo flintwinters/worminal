@@ -97,6 +97,51 @@ def web_process_ids(ancestor):
 
 class RustApplicationTest(unittest.TestCase):
 
+    def test_file_sidebar_shortcut_submits_after_bracketed_paste(self):
+        with isolated_display() as env, ExitStack() as cleanup:
+            root = CHECKS / f'file-shortcut-{os.getpid()}'
+            shutil.rmtree(root, ignore_errors=True)
+            root.mkdir(parents=True)
+            self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+            config = root / 'config/worminal/worminal.yaml'
+            config.parent.mkdir(parents=True)
+            config.write_text('worminal: {file_sidebar: true}\n')
+            (root / 'manage.py').write_text('@app.command()\ndef check(): pass\n')
+            # Model an interactive application which treats pasted text as input but only
+            # submits on Enter outside the bracketed paste, as terminal editors do.
+            fixture = root / 'receiver.py'
+            fixture.write_text('import os, tty\ntty.setraw(0)\nos.write(1, b"\\x1b[?2004h")\n'
+                               'data = b""\nwhile not data.endswith(b"\\x1b[201~\\r"):\n'
+                               ' data += os.read(0, 1)\n'
+                               'open("received", "wb").write(data)\n')
+            env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'))
+            env.pop('WAYLAND_DISPLAY', None)
+            app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Shortcut test', '-o', '-',
+                                    '-e', '/usr/bin/python3', str(fixture)], cwd=root, env=env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.addCleanup(lambda: self.stop(app))
+            wid = window(env, app)
+            xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
+            xdo('windowmove', wid, '0', '0')
+            size_window(env, wid, 900, 500)
+            from Xlib import display
+            server = display.Display(env['DISPLAY'])
+            cleanup.callback(server.close)
+            view = server.create_resource_object('window', int(wid))
+            deadline = time.monotonic() + 8
+            while not faint_edge(view):
+                self.assertIsNone(app.poll())
+                self.assertLess(time.monotonic(), deadline, 'file sidebar did not appear')
+                time.sleep(.05)
+            # The single command occupies the bottom row of the sidebar.
+            time.sleep(.5)
+            xdo('mousemove', '--window', wid, '30', '490', 'click', '1')
+            while not (root / 'received').exists():
+                self.assertIsNone(app.poll())
+                self.assertLess(time.monotonic(), deadline, 'shortcut was not submitted')
+                time.sleep(.05)
+            self.assertEqual((root / 'received').read_bytes(), b'\x1b[200~./manage.py check\x1b[201~\r')
+
     def test_empty_attach_can_open_its_first_terminal(self):
         with isolated_display() as env:
             env.update(GDK_BACKEND='x11', SHELL='/bin/sh')

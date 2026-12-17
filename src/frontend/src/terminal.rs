@@ -350,9 +350,17 @@ impl Terminal {
     pub fn paste(&self, atom: gdk::Atom) {
         self.0.paste(atom);
     }
-    /// Type `bytes` as if from the keyboard.
-    pub fn type_bytes(&self, bytes: &[u8]) {
-        self.0.input(bytes);
+    /// Paste a command, then submit it as a separate key press.
+    pub fn run_command(&self, command: &str) {
+        // Interactive applications can treat a burst of raw text including CR as a paste.
+        // A completed bracketed paste followed by Enter keeps submission outside the paste.
+        self.0.paste_bytes(command.as_bytes().to_vec());
+        self.0.deliver(CommandKind::Key {
+            keysym: *gdk::keys::constants::Return,
+            modifiers: 0,
+            character: None,
+            numlock: true,
+        });
     }
     pub fn zoom(&self) {
         self.0.prepare();
