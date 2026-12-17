@@ -80,8 +80,7 @@ Production entry points currently support:
 
 The same stream adapter is exercised over real loopback TCP in tests. This establishes transport compatibility,
 not a production TCP listener. No TCP port is opened by the product. Request/response HTTP does not fit an
-ordered byte stream; WebSocket does. Datagram transports would also need fragmentation, loss and reordering
-handling, and are out of scope without a measured need.
+ordered byte stream; WebSocket does.
 
 Neither Worp nor its adapters automatically retry uncertain mutation delivery (open, close or input). A successful input reply means queued
 for the PTY, not processed by an application. These semantics stay the same across delivery methods.

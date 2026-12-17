@@ -1,6 +1,5 @@
 //! Worp delivery over an ordered, reliable byte stream using the existing v2 envelope.
 //! Unix sockets, TCP, SSH pipes and stdio can provide the same Read/Write halves.
-//! This adapter does not turn raw UDP datagrams into a reliable stream.
 use super::{v2, Handler, Reply, Request, Transport};
 use crate::{Packet, Payload, HEADER_BYTES, MAX_PAYLOAD, WIRE_VERSION};
 use std::io::{self, Read, Write};
