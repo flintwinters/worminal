@@ -2,7 +2,7 @@
 //! The owning daemon sends listings; pages retain their latest one. The view is created on the first listing,
 //! or reserved when local configuration enables it, and stays empty for tabs without a listing. Folder clicks
 //! send expand or browse requests to the owning daemon; file clicks open the selected entry. The listed directory's
-//! `manage.py` commands are listed like files below a rule, one per row, aligned to the bottom; a click runs one in the tab.
+//! `manage.py` commands are listed like files below a rule, one per row, aligned to the bottom.
 
 use crate::{
     fonts::Fonts,
@@ -81,8 +81,8 @@ pub enum Action {
     Browse(PathBuf),
     /// Open a new terminal tab in the folder.
     Terminal(PathBuf),
-    /// Run the listed directory's `manage.py` command in the tab. The daemon validated the name for a shell.
-    Run(String),
+    /// Run a listed command in a new terminal on the listed directory's host.
+    Run(PathBuf, String),
 }
 
 /// What `click` on a line `target` does: a file opens; a folder toggles, browses on the right button and opens a
@@ -331,8 +331,12 @@ impl View {
     /// Act on the header, entry or command at pixel row `y`.
     fn open(&self, y: f64, click: Click) {
         if let Some(index) = self.command_at(y) {
-            if click == Click::Primary {
-                (self.opener)(Action::Run(self.commands.borrow()[index].clone()));
+            if matches!(click, Click::Primary | Click::Middle) {
+                let directory = PathBuf::from(OsStr::from_bytes(&self.directory.borrow().0));
+                (self.opener)(Action::Run(
+                    directory,
+                    self.commands.borrow()[index].clone(),
+                ));
             }
             return;
         }

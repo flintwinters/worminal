@@ -104,12 +104,20 @@ impl App {
             ),
             Action::Browse(path) => self.send(tab, CommandKind::BrowseDirectory(bytes(path))),
             Action::Terminal(path) => self.open_terminal(tab, Some(path), Vec::new()),
-            Action::Run(command) => {
-                if let Some(terminal) = self.terminal(tab) {
-                    terminal.run_command(&format!("./manage.py {command}"));
-                    terminal.widget().grab_focus();
-                }
-            }
+            Action::Run(directory, command) => self.open_terminal(
+                tab,
+                Some(directory),
+                [
+                    "sh",
+                    "-ic",
+                    "./manage.py \"$1\"; exec \"${SHELL:-/bin/sh}\"",
+                    "sh",
+                    &command,
+                ]
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            ),
         }
     }
     /// Open a file clicked in the file sidebar of tab `near`: in a new browser tab when the browser displays its
