@@ -116,19 +116,14 @@ impl BookmarksTab {
         Self { items, home }
     }
 }
-/// `~` for the user's home, so local rows stay short.
-fn tilde(path: &str, home: Option<&str>) -> String {
-    match home.filter(|home| !home.is_empty() && *home != "/") {
-        Some(home) if path == home => "~".into(),
-        Some(home) => path
-            .strip_prefix(home)
-            .filter(|rest| rest.starts_with('/'))
-            .map_or_else(|| path.to_owned(), |rest| format!("~{rest}")),
-        None => path.to_owned(),
-    }
+fn directory_name(directory: &str) -> &str {
+    std::path::Path::new(directory)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(directory)
 }
 /// A named bookmark shows its name; otherwise what it opens.
-fn row_label(bookmark: &Bookmark, home: Option<&str>) -> String {
+fn row_label(bookmark: &Bookmark, _home: Option<&str>) -> String {
     if let Some(title) = &bookmark.title {
         return title.clone();
     }
@@ -136,8 +131,8 @@ fn row_label(bookmark: &Bookmark, home: Option<&str>) -> String {
         Target::Terminal {
             directory,
             master: Some(master),
-        } => format!("{master}:{directory}"),
-        Target::Terminal { directory, .. } => tilde(directory, home),
+        } => format!("{master}:{}", directory_name(directory)),
+        Target::Terminal { directory, .. } => directory_name(directory).to_owned(),
         Target::Web { url } => url.clone(),
         Target::Host {
             endpoint,
@@ -241,7 +236,7 @@ mod tests {
         }
     }
     #[test]
-    fn rows_abbreviate_home_and_name_the_host_and_page() {
+    fn rows_show_directory_name_and_name_the_host_and_page() {
         let tab = BookmarksTab::new(
             vec![
                 terminal("/home/me", None),
@@ -256,12 +251,12 @@ mod tests {
         assert_eq!(
             tab.rows(),
             [
-                "~",
-                "~/work",
-                "/home/mellow",
+                "me",
+                "work",
+                "mellow",
                 "Example",
                 "https://example.org/x",
-                "me@build:/srv/app"
+                "me@build:app"
             ]
         );
     }
@@ -347,7 +342,7 @@ mod tests {
                 "/home/me",
                 "https://example.org",
                 "ssh me@build",
-                "me@build:/srv/app",
+                "me@build:app",
                 "ssh me@other"
             ]
         );

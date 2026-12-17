@@ -36,7 +36,7 @@ identity; server pins are a shortcut, not how machines join the workspace ([devi
   pastes. The panel's own letters (`a`, `j`, `x`, `q`...) are ordinary text while you type, and an entry that
   cannot be an SSH endpoint is refused with the reason, nothing saved. Press Ctrl+U to clear what you typed.
 - **r** names the selected pin of any kind, starting from its current name; a blank answer removes the name.
-  A named pin is listed by its name; an unnamed one by its path, page address or `ssh user@host`.
+  A named pin is listed by its name; an unnamed one by its final directory name (with its host when remote), page address or `ssh user@host`.
 - A server pin opens a new tab on this machine that runs `ssh` to it. When ssh
   ends, whether by logout, a refused connection or Ctrl+C, the tab stays open in your shell with ssh's message
   above, instead of closing. The server needs nothing installed. A server pin cannot open in a window that
