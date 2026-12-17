@@ -257,6 +257,8 @@ struct View {
     /// What each of `lines` does when clicked.
     targets: RefCell<Vec<Option<Target>>>,
     opener: Opener,
+    /// Pointer position survives listing refreshes, which do not generate motion events.
+    pointer: Cell<Option<f64>>,
     /// The line under the pointer, as an index into `lines`.
     hover: Cell<Option<usize>>,
     top: Cell<usize>,
@@ -318,6 +320,7 @@ impl View {
         self.targets.borrow().get(index)?.as_ref().map(|_| index)
     }
     fn hover(&self, y: Option<f64>) {
+        self.pointer.set(y);
         let hover = y.and_then(|y| self.entry_at(y));
         let command = y.and_then(|y| self.command_at(y));
         let moved = hover != self.hover.replace(hover);
@@ -476,6 +479,7 @@ impl View {
                 self.command_lines(metrics),
             );
             if top != self.command_top.replace(top) {
+                self.hover(Some(event.position().1));
                 self.widget.queue_draw();
             }
             return;
@@ -483,6 +487,7 @@ impl View {
         let count = self.lines.borrow().len();
         let top = scrolled(self.top.get(), whole, count, self.visible(self.metrics()));
         if top != self.top.replace(top) {
+            self.hover(Some(event.position().1));
             self.widget.queue_draw();
         }
     }
@@ -560,11 +565,23 @@ impl FileSidebar {
             view.command_top.set(0);
         }
         *view.commands.borrow_mut() = commands;
-        view.command_hover.set(None);
         *view.directory.borrow_mut() = directory;
         *view.lines.borrow_mut() = lines;
         *view.targets.borrow_mut() = targets;
-        view.hover.set(None);
+        let metrics = view.metrics();
+        view.top.set(scrolled(
+            view.top.get(),
+            0,
+            view.lines.borrow().len(),
+            view.visible(metrics),
+        ));
+        view.command_top.set(scrolled(
+            view.command_top.get(),
+            0,
+            view.commands.borrow().len(),
+            view.command_lines(metrics),
+        ));
+        view.hover(view.pointer.get());
         *view.palette.borrow_mut() = palette.clone();
         pane.show(
             &view.widget,
@@ -608,6 +625,7 @@ fn build(
         lines: RefCell::new(Vec::new()),
         targets: RefCell::new(Vec::new()),
         opener: opener.clone(),
+        pointer: Cell::new(None),
         hover: Cell::new(None),
         top: Cell::new(0),
         wheel: Cell::new(0.0),
