@@ -350,6 +350,10 @@ impl Terminal {
     pub fn paste(&self, atom: gdk::Atom) {
         self.0.paste(atom);
     }
+    /// Type `bytes` as if from the keyboard.
+    pub fn type_bytes(&self, bytes: &[u8]) {
+        self.0.input(bytes);
+    }
     pub fn zoom(&self) {
         self.0.prepare();
         let layout = self.0.widget.create_pango_layout(None);

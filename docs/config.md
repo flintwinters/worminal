@@ -86,7 +86,12 @@ daemon log.
   it in a new tab in the file's directory; anything else goes to `xdg-open`. Middle-clicking a folder (or the
   header) opens a new terminal tab there, on the listing daemon's host. Right-clicking a folder lists it in place of
   the working directory, and right-clicking the header goes up to its parent; the sidebar follows the shell again
-  when it changes directory. The shell itself never receives input from the sidebar.
+  when it changes directory. Folder and file clicks never send the shell input.
+- When the listed folder has a `manage.py`, its commands are buttons at the bottom of the sidebar, one per row,
+  taking at most half of it (the wheel scrolls the rest). Clicking one types `./manage.py NAME` and Enter into
+  the tab. The listing daemon reads the commands statically, never running the script, and rereads them when it
+  is saved: Typer/Click `@….command` decorators (minus `hidden=True`) and argparse `add_parser`. Names a shell
+  could misread are omitted.
 - `worminal.file_colors` styles sidebar names in Worminal words, resolved by the listing daemon so a remote tab
   shows its master's colors. The daemon never reads `LS_COLORS`; `worminald config import-ls-colors` translates
   the invoking shell's value once, replacing earlier `file_colors` and reporting codes it cannot carry.

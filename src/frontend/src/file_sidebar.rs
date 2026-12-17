@@ -1,7 +1,8 @@
 //! The window sidebar's file view lists the focused terminal's working directory or a browsed folder.
 //! The owning daemon sends listings; pages retain their latest one. The view is created on the first listing,
 //! or reserved when local configuration enables it, and stays empty for tabs without a listing. Folder clicks
-//! send expand or browse requests to the owning daemon; file clicks open the selected entry.
+//! send expand or browse requests to the owning daemon; file clicks open the selected entry. The listed directory's
+//! `manage.py` commands are buttons, one per row, aligned to the bottom; a click runs one in the tab.
 
 use crate::{
     fonts::Fonts,
@@ -80,6 +81,8 @@ pub enum Action {
     Browse(PathBuf),
     /// Open a new terminal tab in the folder.
     Terminal(PathBuf),
+    /// Run the listed directory's `manage.py` command in the tab. The daemon validated the name for a shell.
+    Run(String),
 }
 
 /// What `click` on a line `target` does: a file opens; a folder toggles, browses on the right button and opens a
@@ -259,31 +262,76 @@ struct View {
     top: Cell<usize>,
     /// Smooth-scroll distance not yet amounting to a line.
     wheel: Cell<f64>,
+    /// The listed directory's `manage.py` commands, drawn as buttons below the entries.
+    commands: RefCell<Vec<String>>,
+    /// The button under the pointer, as an index into `commands`, and the first button shown.
+    command_hover: Cell<Option<usize>>,
+    command_top: Cell<usize>,
+}
+
+/// Rows the command buttons take at the bottom of a view `rows` rows tall: one per command, but at most half the
+/// view, so the listing stays visible; the rest scroll.
+pub fn command_rows(commands: usize, rows: usize) -> usize {
+    commands.min(rows / 2)
 }
 
 impl View {
     fn metrics(&self) -> Metrics {
         self.fonts.borrow_mut().resolve(&self.layout).metrics
     }
-    /// Entry lines fully on screen below the header.
+    /// Whole rows the view shows.
+    fn rows(&self, metrics: Metrics) -> usize {
+        usize::try_from(self.widget.allocated_height() / metrics.height.max(1)).unwrap_or(0)
+    }
+    /// Rows of command buttons at the bottom.
+    fn buttons(&self, metrics: Metrics) -> usize {
+        command_rows(self.commands.borrow().len(), self.rows(metrics))
+    }
+    /// Entry lines fully on screen between the header and the buttons.
     fn visible(&self, metrics: Metrics) -> usize {
-        usize::try_from((self.widget.allocated_height() / metrics.height.max(1) - 1).max(0))
-            .unwrap_or(0)
+        self.rows(metrics).saturating_sub(1 + self.buttons(metrics))
+    }
+    /// The pixel row where the buttons start: the last one ends at the bottom edge.
+    fn buttons_top(&self, metrics: Metrics) -> f64 {
+        let rows = i32::try_from(self.buttons(metrics)).unwrap_or(0);
+        f64::from(self.widget.allocated_height() - rows * metrics.height)
+    }
+    /// The index into `commands` of the button at pixel row `y`, if any.
+    fn command_at(&self, y: f64) -> Option<usize> {
+        let metrics = self.metrics();
+        let below = y - self.buttons_top(metrics);
+        if below < 0.0 {
+            return None;
+        }
+        let index = self.command_top.get() + (below / f64::from(metrics.height.max(1))) as usize;
+        (index < self.commands.borrow().len()).then_some(index)
     }
     /// The index into `lines` of the openable entry at pixel row `y`, if any.
     fn entry_at(&self, y: f64) -> Option<usize> {
-        let line = (y / f64::from(self.metrics().height.max(1))) as usize;
-        let index = self.top.get() + line.checked_sub(1)?;
+        let metrics = self.metrics();
+        let line = (y / f64::from(metrics.height.max(1))) as usize;
+        let line = line
+            .checked_sub(1)
+            .filter(|line| *line < self.visible(metrics))?;
+        let index = self.top.get() + line;
         self.targets.borrow().get(index)?.as_ref().map(|_| index)
     }
     fn hover(&self, y: Option<f64>) {
         let hover = y.and_then(|y| self.entry_at(y));
-        if hover != self.hover.replace(hover) {
+        let command = y.and_then(|y| self.command_at(y));
+        let moved = hover != self.hover.replace(hover);
+        if command != self.command_hover.replace(command) || moved {
             self.widget.queue_draw();
         }
     }
-    /// Act on the header or entry at pixel row `y`.
+    /// Act on the header, entry or button at pixel row `y`.
     fn open(&self, y: f64, click: Click) {
+        if let Some(index) = self.command_at(y) {
+            if click == Click::Primary {
+                (self.opener)(Action::Run(self.commands.borrow()[index].clone()));
+            }
+            return;
+        }
         let target = if y < f64::from(self.metrics().height) {
             let directory = &self.directory.borrow().0;
             (!directory.is_empty()).then(|| Target::Listed(OsStr::from_bytes(directory).into()))
@@ -344,7 +392,8 @@ impl View {
         let top = scrolled(self.top.get(), 0, lines.len(), self.visible(metrics));
         self.top.set(top);
         let bold_bright = worminal_config::get().bold_bright;
-        for (index, (style, text)) in lines.iter().enumerate().skip(top) {
+        let visible = self.visible(metrics);
+        for (index, (style, text)) in lines.iter().enumerate().skip(top).take(visible) {
             let line = index - top;
             let line = i32::try_from(line).unwrap_or(i32::MAX - 1) + 1;
             if line * metrics.height >= height {
@@ -374,12 +423,60 @@ impl View {
             self.show(cr, text, line, metrics, backdrop.as_ref())?;
         }
         self.layout.set_attributes(None);
+        self.draw_buttons(cr, width, metrics, &background, &foreground)
+    }
+    /// Each command is a filled row, a pixel apart from the next, ending at the bottom edge.
+    fn draw_buttons(
+        &self,
+        cr: &cairo::Context,
+        width: i32,
+        metrics: Metrics,
+        background: &gdk::RGBA,
+        foreground: &gdk::RGBA,
+    ) -> Result<(), cairo::Error> {
+        let commands = self.commands.borrow();
+        let rows = self.buttons(metrics);
+        let top = scrolled(self.command_top.get(), 0, commands.len(), rows);
+        self.command_top.set(top);
+        let origin = self.buttons_top(metrics);
+        for (row, index) in (top..commands.len()).take(rows).enumerate() {
+            let y = origin + f64::from(i32::try_from(row).unwrap_or(0) * metrics.height);
+            let fill = if self.command_hover.get() == Some(index) {
+                0.3
+            } else {
+                0.15
+            };
+            paint::source(cr, &mix(background, foreground, fill));
+            cr.rectangle(
+                f64::from(metrics.width / 2),
+                y + 1.0,
+                f64::from(width - metrics.width - 1),
+                f64::from(metrics.height - 1),
+            );
+            cr.fill()?;
+            paint::source(cr, foreground);
+            // `show` places text on whole lines; the buttons end at the bottom edge, between them.
+            cr.save()?;
+            cr.translate(0.0, y);
+            let shown = self.show(cr, &commands[index], 0, metrics, None);
+            cr.restore()?;
+            shown?;
+        }
         Ok(())
     }
     fn scroll(&self, event: &gdk::EventScroll) {
         let Some(whole) = wheel_lines(event, &self.wheel) else {
             return;
         };
+        if self.command_at(event.position().1).is_some() {
+            let metrics = self.metrics();
+            let count = self.commands.borrow().len();
+            let top = scrolled(self.command_top.get(), whole, count, self.buttons(metrics));
+            if top != self.command_top.replace(top) {
+                self.widget.queue_draw();
+            }
+            return;
+        }
         let count = self.lines.borrow().len();
         let top = scrolled(self.top.get(), whole, count, self.visible(self.metrics()));
         if top != self.top.replace(top) {
@@ -448,10 +545,19 @@ impl FileSidebar {
                 targets(list),
             )
         });
+        let commands = list.map_or_else(Vec::new, |list| {
+            list.commands
+                .iter()
+                .map(|name| String::from_utf8_lossy(name).into_owned())
+                .collect()
+        });
         // A new directory starts at its top; a refreshed one keeps the reader's place.
         if view.directory.borrow().0 != directory.0 {
             view.top.set(0);
+            view.command_top.set(0);
         }
+        *view.commands.borrow_mut() = commands;
+        view.command_hover.set(None);
         *view.directory.borrow_mut() = directory;
         *view.lines.borrow_mut() = lines;
         *view.targets.borrow_mut() = targets;
@@ -502,6 +608,9 @@ fn build(
         hover: Cell::new(None),
         top: Cell::new(0),
         wheel: Cell::new(0.0),
+        commands: RefCell::new(Vec::new()),
+        command_hover: Cell::new(None),
+        command_top: Cell::new(0),
     });
     view.widget.connect_draw(
         glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
@@ -602,6 +711,7 @@ mod tests {
                     name: b"README".to_vec(),
                 },
             ],
+            commands: Vec::new(),
         }
     }
 
@@ -755,5 +865,13 @@ mod tests {
         assert_eq!(header(&listing(b"/home/user/project", 0)), "project");
         assert_eq!(header(&listing(b"/home/user/", 0)), "user");
         assert_eq!(header(&listing(b"/", 0)), "/");
+    }
+
+    #[test]
+    fn command_buttons_yield_at_least_half_the_view_to_the_listing() {
+        assert_eq!(command_rows(3, 20), 3);
+        assert_eq!(command_rows(30, 20), 10);
+        assert_eq!(command_rows(5, 1), 0);
+        assert_eq!(command_rows(0, 20), 0);
     }
 }

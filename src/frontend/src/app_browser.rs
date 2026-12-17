@@ -104,6 +104,12 @@ impl App {
             ),
             Action::Browse(path) => self.send(tab, CommandKind::BrowseDirectory(bytes(path))),
             Action::Terminal(path) => self.open_terminal(tab, Some(path), Vec::new()),
+            Action::Run(command) => {
+                if let Some(terminal) = self.terminal(tab) {
+                    terminal.type_bytes(format!("./manage.py {command}\r").as_bytes());
+                    terminal.widget().grab_focus();
+                }
+            }
         }
     }
     /// Open a file clicked in the file sidebar of tab `near`: in a new browser tab when the browser displays its
