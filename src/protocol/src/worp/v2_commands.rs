@@ -103,12 +103,9 @@ fn string(bytes: &[u8]) -> io::Result<Vec<u8>> {
 )]
 pub fn decode(packet: Packet) -> io::Result<Option<Command>> {
     let tab = packet.tab;
-    if packet.kind == WIRE_WORP
-        && packet.tab == 0
-        && packet.body.starts_with(&WORP_OPEN_DETACHED.to_be_bytes())
-    {
+    if packet.kind == WIRE_WORP && packet.body.starts_with(&WORP_OPEN_DETACHED.to_be_bytes()) {
         return Ok(Some(Command::new(
-            0,
+            tab,
             CommandKind::Open {
                 launch: Launch::decode(&packet.body[4..])?,
                 mode: OpenMode::Detached,
@@ -293,7 +290,7 @@ pub fn encode(command: &Command) -> io::Result<Packet> {
                 body.put_bytes(&launch.encode()?)?;
                 return Ok(Packet {
                     kind: WIRE_WORP,
-                    tab: 0,
+                    tab: command.tab,
                     body: body.into_bytes(),
                 });
             }

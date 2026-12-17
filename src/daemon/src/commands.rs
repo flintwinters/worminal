@@ -293,6 +293,12 @@ impl Service {
             }
             CommandKind::Open { launch, mode } => {
                 if mode == OpenMode::Detached {
+                    if let Some(near) = self
+                        .index(command.tab)
+                        .filter(|index| self.tabs[*index].remote.is_some())
+                    {
+                        return self.remote_open_detached(near, client, launch, now);
+                    }
                     let reply = self.open_detached(&launch, now)?;
                     self.reply(client, command.tab, reply);
                     return Ok(());

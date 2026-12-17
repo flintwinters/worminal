@@ -97,7 +97,7 @@ def web_process_ids(ancestor):
 
 class RustApplicationTest(unittest.TestCase):
 
-    def test_file_sidebar_shortcut_runs_in_a_new_tab(self):
+    def test_file_sidebar_shortcut_runs_in_background_or_new_tab(self):
         with isolated_display() as env, ExitStack() as cleanup:
             root = CHECKS / f'file-shortcut-{os.getpid()}'
             shutil.rmtree(root, ignore_errors=True)
@@ -134,12 +134,21 @@ class RustApplicationTest(unittest.TestCase):
             # The single command occupies the bottom row of the sidebar. The original
             # terminal is running sleep, so typing into it cannot execute the shortcut.
             time.sleep(.5)
+            from Xlib import X
+            terminal = lambda: image_bytes(view.get_image(300, 50, 500, 35, X.ZPixmap, 0xffffffff))
+            original = terminal()
             for count, button in enumerate(('1', '2'), 1):
                 xdo('mousemove', '--window', wid, '30', '490', 'click', button)
                 while not (root / 'received').exists() or len((root / 'received').read_text().splitlines()) < count:
                     self.assertIsNone(app.poll())
                     self.assertLess(time.monotonic(), deadline, 'shortcut did not run')
                     time.sleep(.05)
+                if button == '1':
+                    self.assertEqual(terminal(), original, 'left click changed the visible terminal')
+                else:
+                    while terminal() == original:
+                        self.assertLess(time.monotonic(), deadline, 'middle click did not select the new terminal')
+                        time.sleep(.05)
             self.assertEqual((root / 'received').read_text().splitlines(), [f'{root} check'] * 2)
 
     def test_empty_attach_can_open_its_first_terminal(self):

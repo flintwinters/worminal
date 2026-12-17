@@ -82,7 +82,7 @@ pub enum Action {
     /// Open a new terminal tab in the folder.
     Terminal(PathBuf),
     /// Run a listed command in a new terminal on the listed directory's host.
-    Run(PathBuf, String),
+    Run(PathBuf, String, bool),
 }
 
 /// What `click` on a line `target` does: a file opens; a folder toggles, browses on the right button and opens a
@@ -336,6 +336,7 @@ impl View {
                 (self.opener)(Action::Run(
                     directory,
                     self.commands.borrow()[index].clone(),
+                    click == Click::Middle,
                 ));
             }
             return;

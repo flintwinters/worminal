@@ -610,6 +610,7 @@ impl App {
             EventKind::ServiceInfo(_) => {
                 link.update_fences.borrow_mut().acknowledge();
             }
+            EventKind::Reply(reply) if !reply.success => self.message(Some(&reply.json)),
             EventKind::Error(bytes) => {
                 // A refused request, such as an open on a disconnected master, will never be created.
                 link.pending_tabs

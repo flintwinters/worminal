@@ -90,6 +90,7 @@ pub(crate) struct Master {
     retry_delay: i64,
     /// Views awaiting `CREATED` for tabs they opened on the master, in request order, with the launch size.
     opens: VecDeque<(ClientId, u32, u32)>,
+    detached_opens: VecDeque<(ClientId, u32)>,
     alerted: Option<String>,
 }
 
@@ -112,6 +113,7 @@ impl Master {
             retry_at: 0,
             retry_delay: RETRY_INITIAL_NS,
             opens: VecDeque::new(),
+            detached_opens: VecDeque::new(),
             alerted: None,
         }
     }
@@ -155,6 +157,7 @@ impl Master {
         }
         self.link = Some(link);
         self.opens.clear();
+        self.detached_opens.clear();
         Ok(())
     }
     fn send(&mut self, tab: u32, kind: CommandKind) -> io::Result<()> {
@@ -388,6 +391,37 @@ impl Service {
         Ok(())
     }
 
+    /// Open without changing the master's or any local view's selection.
+    pub fn remote_open_detached(
+        &mut self,
+        near: usize,
+        client: ClientId,
+        launch: Launch,
+        now: i64,
+    ) -> io::Result<()> {
+        let serial = self.tabs[near].remote.as_ref().unwrap().master;
+        let Some(position) = self
+            .master_position(serial)
+            .filter(|p| self.masters[*p].live())
+        else {
+            return self.error(
+                client,
+                b"Master is not connected; open the tab when it returns.",
+            );
+        };
+        let kind = CommandKind::Open {
+            launch,
+            mode: worminal_protocol::worp::commands::OpenMode::Detached,
+        };
+        self.masters[position]
+            .detached_opens
+            .push_back((client, self.tabs[near].id));
+        if let Err(error) = self.masters[position].send(0, kind) {
+            self.master_lost(serial, &error.to_string(), now);
+        }
+        Ok(())
+    }
+
     /// Open a terminal on the master that owns tab `near`; its `CREATED` returns to `client`.
     pub fn remote_open(
         &mut self,
@@ -583,6 +617,12 @@ impl Service {
             })
             .flatten();
         match packet.kind {
+            WIRE_WORP => {
+                if let Some((client, tab)) = self.masters[position].detached_opens.pop_front() {
+                    let reply = worminal_protocol::worp::v2::decode_reply(packet.tab, packet)?;
+                    self.reply(client, tab, reply);
+                }
+            }
             WIRE_CREATED => {
                 // The master's catalog listing the tab follows its reply, so the record starts here.
                 let client = self.masters[position].opens.pop_front();
@@ -817,9 +857,19 @@ impl Service {
             master.alerted = Some(message.clone());
         }
         let opens = std::mem::take(&mut master.opens);
+        let detached_opens = std::mem::take(&mut master.detached_opens);
         master.retry_at = now + master.retry_delay;
         master.retry_delay = (master.retry_delay * 2).min(RETRY_MAX_NS);
         crate::process::diagnostic(&format!("Master {host} disconnected: {message}"));
+        for (client, tab) in detached_opens {
+            self.reply(
+                client,
+                tab,
+                crate::api::failure(&format!(
+                    "Master {host} disconnected before opening the tab: {message}"
+                )),
+            );
+        }
         for tab in &mut self.tabs {
             if let Some(remote) = tab.remote.as_mut().filter(|r| r.master == serial) {
                 remote.sent = None;

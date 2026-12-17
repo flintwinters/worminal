@@ -104,7 +104,7 @@ impl App {
             ),
             Action::Browse(path) => self.send(tab, CommandKind::BrowseDirectory(bytes(path))),
             Action::Terminal(path) => self.open_terminal(tab, Some(path), Vec::new()),
-            Action::Run(directory, command) => self.open_terminal(
+            Action::Run(directory, command, select) => self.open_terminal_with_mode(
                 tab,
                 Some(directory),
                 [
@@ -117,6 +117,11 @@ impl App {
                 .into_iter()
                 .map(Into::into)
                 .collect(),
+                if select {
+                    worminal_protocol::worp::commands::OpenMode::Subscribe
+                } else {
+                    worminal_protocol::worp::commands::OpenMode::Detached
+                },
             ),
         }
     }

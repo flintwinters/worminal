@@ -34,18 +34,23 @@ impl App {
         directory: Option<PathBuf>,
         command: Vec<OsString>,
     ) {
+        self.open_terminal_with_mode(near, directory, command, OpenMode::Subscribe);
+    }
+    pub(super) fn open_terminal_with_mode(
+        self: &Rc<Self>,
+        near: u32,
+        directory: Option<PathBuf>,
+        command: Vec<OsString>,
+        mode: OpenMode,
+    ) {
         match self.terminal_launch(directory, command) {
             Ok(launch) => {
                 let link = &self.primary;
-                link.pending_tabs
-                    .set(link.pending_tabs.get().saturating_add(1));
-                self.send(
-                    near,
-                    CommandKind::Open {
-                        launch,
-                        mode: OpenMode::Subscribe,
-                    },
-                );
+                if mode != OpenMode::Detached {
+                    link.pending_tabs
+                        .set(link.pending_tabs.get().saturating_add(1));
+                }
+                self.send(near, CommandKind::Open { launch, mode });
             }
             Err(error) => self.message(Some(&error.to_string())),
         }

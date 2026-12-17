@@ -181,6 +181,21 @@ fn canonical_commands_roundtrip_through_installed_v2_binding() {
 }
 
 #[test]
+fn detached_open_preserves_the_near_tab_for_master_routing() {
+    let command = Command::new(
+        7,
+        CommandKind::Open {
+            launch: Launch::restore(b"/project".to_vec()),
+            mode: OpenMode::Detached,
+        },
+    );
+    assert_eq!(
+        v2_commands::decode(v2_commands::encode(&command).unwrap()).unwrap(),
+        Some(command)
+    );
+}
+
+#[test]
 fn unary_and_stream_clients_decode_to_identical_mutation_contracts() {
     let options = tabs::TerminalOptions {
         title: "same operation".into(),
