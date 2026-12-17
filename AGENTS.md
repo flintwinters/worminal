@@ -5,7 +5,7 @@
 Worminal is a deliberately small terminal moving toward one trusted distributed system: machines are resources,
 not places the user goes. Tailscale currently supplies host identity and reachability. Preserve established
 terminal behavior and application shortcuts, and measure before adding complexity.
-Keep the upstream st attribution and license intact.
+Keep the upstream st attribution and license intact. All work must further the [north star](NORTH_STAR.md).
 
 Use existing modules. Keep shared rules authoritative in one place and enforce state invariants where state
 changes. For subtle bugs, keep a regression that fails without the fix and explain the cause beside the code.
