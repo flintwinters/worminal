@@ -6,7 +6,7 @@ On a Linux host with Worminal installed, run:
 worminald terminal
 ```
 
-To view another node's workspace from a machine with Worminal installed, run:
+To view tabs that run on another node from a machine with Worminal installed, run:
 
 ```sh
 worminald terminal --master USER@HOST
@@ -22,7 +22,7 @@ From Windows Terminal or another client without Worminal, run:
 ssh -t USER@HOST worminald terminal
 ```
 
-Use the Linux host whose daemon runs the workspace's tabs as `HOST`. The SSH client allocates a terminal on that host, where
+Use the Linux host whose daemon runs the tabs as `HOST`; choosing it is currently the caller's job. The SSH client allocates a terminal on that host, where
 Worminal draws the entire view, including the tab bar. The headless Worminal install includes this command.
 On any client operating system, all you need is SSH and a VT-compatible terminal.
 
@@ -52,7 +52,7 @@ the Kitty keyboard protocol (or xterm modifyOtherKeys). Without it, detach by cl
 session. Inside a Worminal window the outer window takes every hotkey it shares, so use the inner tab bar's mouse
 controls there.
 
-The view displays one pane and skips browser tabs, including local image tabs. It forwards VT keyboard sequences and mirrors application
+The view currently displays one pane and skips browser tabs, including local image tabs. It forwards VT keyboard sequences and mirrors application
 cursor, keypad, and bracketed paste modes. The outer terminal supplies the font.
 
 Click a tab to select it, drag it onto another tab to reorder it, or middle-click it to close its shell.

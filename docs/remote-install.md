@@ -11,7 +11,7 @@ and this master is itself a desktop installation, it also installs the `worminal
 modules, the desktop entry and the icon; the staged launcher must run on the target or the install falls back to
 the daemon and manual alone. It uses your existing SSH
 configuration and authentication; no credentials, source checkout, configuration, registry or user state are copied.
-The target needs Linux on the same CPU architecture as the master, Python 3, and non-interactive sudo (or an
+The target currently needs Linux on the same CPU architecture as the source, Python 3, and non-interactive sudo (or an
 explicit root SSH account). The transferred candidate must also pass an unprivileged runtime check on the target;
 a matching CPU alone does not guarantee compatible libc or runtime libraries. Dependencies are not installed.
 
@@ -45,7 +45,8 @@ headless installation in `assets/headless-install.json`.
 Success prints a JSON receipt with `installed: true`, `started: false`, hashes, and the next product command.
 Failure prints `ok: false` and a diagnostic. Lost SSH replies can make the outcome uncertain; there is no automatic
 retry. Inspect the target before retrying—an existing installation will be refused.
-Use [`./manage.py upgrade HOST`](remote-upgrade.md) for nodes that already have Worminal.
+Nodes that already have Worminal stay in step with `worminald upgrade-remote` (below);
+[`./manage.py upgrade HOST`](remote-upgrade.md) is the development tool for copying an exact installed release.
 
 ## Keeping nodes in step
 

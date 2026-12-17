@@ -3,7 +3,8 @@
 Pins reopen a terminal tab or a web page without retyping its path. A terminal pin saves its working
 directory and, when its daemon is on another host, that SSH host. It never saves a command: opening one starts a
 fresh shell, exactly as restart recovery does. A web pin saves its URL and title. A server pin saves
-only an SSH host or `user@host`, for quick access to a machine.
+only an SSH host or `user@host`, for quick access to a machine. A pin's host records current placement, not
+identity; server pins are a shortcut, not how machines join the workspace ([devices](devices.md)).
 
 ## Making and opening pins
 

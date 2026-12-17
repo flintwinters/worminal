@@ -175,8 +175,8 @@ worminald api --master user@host read 12
 ```
 
 The SSH adapter carries the same Worp requests through a remote `worminald api --stdio` endpoint. Text stays
-inside the request; it is not interpolated into a remote shell command. SSH owns remote authentication and
-encryption; the local service authenticates same-user peers. The remote daemon must already be running.
+inside the request; it is not interpolated into a remote shell command. SSH currently owns remote authentication
+and encryption; the local service authenticates same-user peers. The remote daemon must already be running.
 Older daemons without this API time out with an upgrade hint; the CLI never automatically restarts a daemon or
 retries input. Local Unix sockets and SSH are the currently exposed transports. Further transports wait until
 Worp itself owns identity, deadlines and retry safety; see [delivery adapters](worp.md#delivery-adapters).

@@ -78,8 +78,8 @@ update bootstrap immediately after SSH authentication, before config sync or any
 On success the same authenticated stream becomes the bridge. If the bootstrap responds but synchronization fails, the view tries the
 installed daemon on a fresh SSH stream. The bridge still requires compatible Worp commands and events.
 It updates whichever side has the older Cargo version, pushing or pulling the
-daemon with atomic replacement so the running daemon's watch hands live shells to the new file. It needs the same
-CPU, sudo and /usr/local on both sides. It compares only the Cargo version, so
+daemon with atomic replacement so the running daemon's watch hands live shells to the new file. It currently needs the
+same CPU, sudo and /usr/local on both sides. It compares only the Cargo version, so
 bump it with any change remote daemons must receive; equal versions never upgrade.
 `worminald --list-masters` passively lists successful outbound view routes and their live kernel leases, independently
 of explicit device enrollment. History starts at a valid catalog and survives disconnects; it never drives probes.

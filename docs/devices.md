@@ -12,13 +12,15 @@ worminald api --master user@authority forget cinnamon
 Omit `--master` to use the local daemon as the authority. These are Worp operations, using the same local/SSH
 transports as terminal inspection. The authority must already be running. A registry starts empty; there is no
 automatic enrollment from Tailscale or from incoming connections. Tailscale names and addresses work as ordinary
-SSH destinations. SSH configuration, host-key authentication and account credentials remain authoritative.
+SSH destinations. SSH configuration, host-key authentication and account credentials are currently authoritative; Worp-level device
+keys are planned ([delivery adapters](worp.md#delivery-adapters)).
 
 `enroll` stores a name and SSH endpoint on the authority without contacting that endpoint. Names are lowercase
 local aliases, not physical-machine identities. An endpoint is a host or `user@host`, not a URL or shell command.
 Re-enrolling the same name/endpoint is harmless. Rebinding a name or enrolling the exact same endpoint under a
 second name is rejected; use `forget` explicitly first. Different SSH routes can still reach the same physical
-machine: the registry makes no hardware identity or deduplication claim.
+machine: the registry makes no hardware identity or deduplication claim yet. A device is currently a named
+endpoint; capabilities and health belong here as it becomes a managed resource ([north star](../NORTH_STAR.md)).
 
 `devices` lists membership and performs read-only Worp list probes **from the caller**, not from the authority.
 Results include the authority requested, the caller vantage, and a timestamp for each observation:

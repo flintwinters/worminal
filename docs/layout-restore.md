@@ -39,7 +39,8 @@ They contain tab recipes. Window layouts, running programs, and scrollback are o
 
 ## How it is stored
 
-`$XDG_STATE_HOME/worminal/layout-v<wire>-<scope>.json`, one file per workspace scope, beside the recovery file. It is
+`$XDG_STATE_HOME/worminal/layout-v<wire>-<scope>.json`, one file per workspace scope, beside the recovery file.
+It is currently local to the machine whose frontend wrote it. It is
 private (`0600`), bounded (64 KiB, 64 windows, 256 panes), written atomically and only after changes settle (about
 half a second after the last one; a closing window flushes it). There is no polling and no timer while nothing changes.
 
