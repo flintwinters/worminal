@@ -9,6 +9,20 @@ pub const MAX_CATALOG_COLORS: usize = 270;
 pub const MAX_FILE_ENTRIES: usize = 1024;
 /// Expanded folders nest at most this deep below the listed directory.
 pub const MAX_FILE_DEPTH: u32 = 32;
+/// A listed directory's `manage.py` contributes at most this many commands of at most `MAX_COMMAND_NAME` bytes.
+pub const MAX_FILE_COMMANDS: usize = 256;
+pub const MAX_COMMAND_NAME: usize = 64;
+
+/// Whether `name` may name a `FileList` command. A view types it into a shell after `./manage.py `, so only
+/// characters no shell treats specially qualify, and a leading `-` cannot read as an option.
+pub fn valid_command_name(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_COMMAND_NAME
+        && name[0] != b'-'
+        && name
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Event {
@@ -64,6 +78,8 @@ pub struct FileList {
     /// `FILES_TRUNCATED` and `FILES_UNREADABLE`.
     pub flags: u32,
     pub entries: Vec<FileEntry>,
+    /// The commands of the listed directory's `manage.py`, in declaration order (`WIRE_FEATURE_FILE_COMMANDS`).
+    pub commands: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

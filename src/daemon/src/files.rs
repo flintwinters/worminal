@@ -9,7 +9,7 @@
 //! The event loop never touches a listed directory. Watching or reading one on an unreachable hard mount (NFS
 //! during an outage) sleeps uninterruptibly until the server answers, so a survey thread per directory adds
 //! the watch and then lists it, and hands the result back through a channel and a wakeup socket.
-use crate::{inotify::Inotify, service::Service};
+use crate::{inotify::Inotify, manage_script, service::Service};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
@@ -27,12 +27,14 @@ use worminal_protocol::{
         events::{Event, EventKind, FileEntry, FileList, MAX_FILE_DEPTH, MAX_FILE_ENTRIES},
         v2_events,
     },
-    FILES_TRUNCATED, FILES_UNREADABLE, WIRE_FEATURE_FILES, WIRE_FILES,
+    FILES_TRUNCATED, FILES_UNREADABLE, WIRE_FEATURE_FILES, WIRE_FEATURE_FILE_COMMANDS, WIRE_FILES,
 };
 
-/// Entries appearing, disappearing or being renamed; content changes never alter a listing. The watched
-/// directory's own deletion or move invalidates it too.
+/// Entries appearing, disappearing or being renamed, and writes to the directory's `manage.py`, whose commands a
+/// listing carries; other content changes never alter a listing (`drain` ignores them). The watched directory's
+/// own deletion or move invalidates it too.
 const MASK: u32 = libc::IN_CREATE
+    | libc::IN_CLOSE_WRITE
     | libc::IN_DELETE
     | libc::IN_MOVED_FROM
     | libc::IN_MOVED_TO
@@ -113,9 +115,17 @@ impl Files {
         let mut changed = BTreeSet::new();
         let mut overflow = false;
         self.inotify.drain(|event| {
+            if event.mask & libc::IN_CLOSE_WRITE != 0
+                && event.name != manage_script::NAME.as_bytes()
+            {
+                return;
+            }
             overflow |= event.mask & libc::IN_Q_OVERFLOW != 0;
             changed.insert((event.watch, event.mask & libc::IN_IGNORED != 0));
         })?;
+        if changed.is_empty() && !overflow {
+            return Ok(());
+        }
         self.generation += 1;
         if overflow {
             self.listings.clear();
@@ -256,11 +266,13 @@ impl Files {
 
 /// Immediate entries, hidden ones omitted, folders first, each case-insensitively by name. At most
 /// `MAX_FILE_ENTRIES` are read; a larger directory is marked truncated rather than read to its end. Each
-/// entry carries its `colors` style, resolved here so remote views draw the owning daemon's colors.
+/// entry carries its `colors` style, resolved here so remote views draw the owning daemon's colors, and the
+/// directory's `manage.py` commands are read here for the same reason.
 pub(crate) fn list(directory: &[u8], colors: &FileColors) -> FileList {
     let path = Path::new(std::ffi::OsStr::from_bytes(directory));
     let mut list = FileList {
         directory: directory.to_vec(),
+        commands: manage_script::commands(path),
         ..FileList::default()
     };
     let Ok(entries) = fs::read_dir(path) else {
@@ -413,6 +425,7 @@ impl Sidebar {
             directory: root.directory.clone(),
             flags: root.flags,
             entries: Vec::new(),
+            commands: root.commands.clone(),
         };
         self.nest(root, 0, listings, &mut tree)?;
         Some(tree)
@@ -500,7 +513,8 @@ impl Service {
         Ok(())
     }
 
-    /// Deliver a tab's listing to one view, or to every view that has subscribed.
+    /// Deliver a tab's listing to one view, or to every view that has subscribed. Views without
+    /// `WIRE_FEATURE_FILE_COMMANDS` receive it without its commands.
     pub fn send_files(&mut self, index: usize, client: Option<crate::state::ClientId>) {
         let Some(body) = self.tabs[index].files.clone() else {
             return;
@@ -514,12 +528,42 @@ impl Service {
                     && view.ready
                     && view.features & WIRE_FEATURE_FILES != 0
             })
-            .map(|(key, _)| *key)
+            .map(|(key, view)| (*key, view.features & WIRE_FEATURE_FILE_COMMANDS != 0))
             .collect();
-        for client in clients {
-            self.queue(client, WIRE_FILES, id, &body);
+        let mut plain = None;
+        for (client, commands) in clients {
+            if commands {
+                self.queue(client, WIRE_FILES, id, &body);
+            } else if let Some(plain) = plain.get_or_insert_with(|| without_commands(&body)) {
+                self.queue(client, WIRE_FILES, id, plain);
+            }
         }
     }
+}
+
+/// A listing body re-encoded without its commands, or `None` if it cannot be (it was validated when cached).
+fn without_commands(body: &[u8]) -> Option<Vec<u8>> {
+    let packet = worminal_protocol::Packet {
+        kind: WIRE_FILES,
+        tab: 0,
+        body: body.to_vec(),
+    };
+    let Ok(Some(Event {
+        kind: EventKind::Files(mut list),
+        ..
+    })) = v2_events::decode(packet)
+    else {
+        return None;
+    };
+    if list.commands.is_empty() {
+        return Some(body.to_vec());
+    }
+    list.commands.clear();
+    let event = Event {
+        tab: 0,
+        kind: EventKind::Files(list),
+    };
+    v2_events::encode(&event).ok().map(|frame| frame.body)
 }
 
 #[cfg(test)]

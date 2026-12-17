@@ -129,6 +129,8 @@ fn valid_file_list(list: &FileList) -> io::Result<()> {
         || list.flags & !(FILES_TRUNCATED | FILES_UNREADABLE) != 0
         || !names
         || !tree
+        || list.commands.len() > MAX_FILE_COMMANDS
+        || !list.commands.iter().all(|name| valid_command_name(name))
     {
         return Err(invalid());
     }
@@ -163,11 +165,23 @@ fn file_list(mut body: Payload<'_>) -> io::Result<FileList> {
             })
         })
         .collect::<io::Result<Vec<_>>>()?;
+    // Peers that did not negotiate `WIRE_FEATURE_FILE_COMMANDS` send and receive no command section.
+    let mut commands = Vec::new();
+    if !body.is_empty() {
+        let count = body.u32()? as usize;
+        if count == 0 || count > MAX_FILE_COMMANDS {
+            return Err(invalid());
+        }
+        commands = (0..count)
+            .map(|_| string(&mut body))
+            .collect::<io::Result<_>>()?;
+    }
     body.finish()?;
     let list = FileList {
         directory,
         flags,
         entries,
+        commands,
     };
     valid_file_list(&list)?;
     Ok(list)
@@ -189,6 +203,12 @@ fn encode_file_list(list: &FileList, body: &mut Buffer) -> io::Result<u32> {
         body.put_u32(entry.style.foreground)?;
         body.put_u32(entry.style.background)?;
         body.put_string(&entry.name)?;
+    }
+    if !list.commands.is_empty() {
+        body.put_u32(list.commands.len() as u32)?;
+        for name in &list.commands {
+            body.put_string(name)?;
+        }
     }
     Ok(WIRE_FILES)
 }

@@ -119,11 +119,13 @@ fn every_event_roundtrips_and_catalog_keeps_filename_bytes() {
                     name: vec![0xff, b' '],
                 },
             ],
+            commands: vec![b"check-all".to_vec(), b"db:migrate".to_vec()],
         }),
         EventKind::Files(FileList {
             directory: b"/gone".to_vec(),
             flags: FILES_UNREADABLE,
             entries: vec![],
+            commands: vec![],
         }),
     ];
     for variant in variants {
@@ -342,6 +344,27 @@ fn file_listings_reject_paths_unknown_flags_and_oversized_counts() {
             background: COLOR_TRUECOLOR | 1 << 25,
             ..FileStyle::default()
         }),
+        // A view types command names into a shell.
+        FileList {
+            commands: vec![b"a;rm -rf ~".to_vec()],
+            ..FileList::default()
+        },
+        FileList {
+            commands: vec![b"$(x)".to_vec()],
+            ..FileList::default()
+        },
+        FileList {
+            commands: vec![b"--help".to_vec()],
+            ..FileList::default()
+        },
+        FileList {
+            commands: vec![b"".to_vec()],
+            ..FileList::default()
+        },
+        FileList {
+            commands: vec![b"a".to_vec(); MAX_FILE_COMMANDS + 1],
+            ..FileList::default()
+        },
     ] {
         let event = Event {
             tab: 1,
@@ -364,6 +387,31 @@ fn file_listings_reject_paths_unknown_flags_and_oversized_counts() {
         body: body.into_bytes(),
     };
     assert!(decode(packet).is_err(), "unknown entry kinds are rejected");
+}
+#[test]
+fn listings_without_commands_keep_the_encoding_views_without_the_feature_read() {
+    let plain = FileList {
+        directory: b"/a".to_vec(),
+        ..FileList::default()
+    };
+    let mut legacy = Buffer::default();
+    legacy.put_string(b"/a").unwrap();
+    legacy.put_u32(0).unwrap();
+    legacy.put_u32(0).unwrap();
+    let event = |list| Event {
+        tab: 1,
+        kind: EventKind::Files(list),
+    };
+    assert_eq!(
+        encode(&event(plain.clone())).unwrap().body,
+        legacy.into_bytes()
+    );
+    let mut empty = encode(&event(plain)).unwrap();
+    empty.body.extend_from_slice(&0u32.to_be_bytes());
+    assert!(
+        decode(empty).is_err(),
+        "a present command section is nonempty"
+    );
 }
 #[test]
 fn file_trees_nest_only_one_level_below_expanded_folders() {

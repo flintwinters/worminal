@@ -153,7 +153,8 @@ impl Service {
                             | WIRE_FEATURE_ATTENTION
                             | WIRE_FEATURE_ROW_LINKS
                             | WIRE_FEATURE_HOSTS
-                            | WIRE_FEATURE_FILES);
+                            | WIRE_FEATURE_FILES
+                            | WIRE_FEATURE_FILE_COMMANDS);
                     self.emit(
                         client,
                         Event {
@@ -168,7 +169,8 @@ impl Service {
                                     | WIRE_FEATURE_ROW_LINKS
                                     | WIRE_FEATURE_INPUT
                                     | WIRE_FEATURE_HOSTS
-                                    | WIRE_FEATURE_FILES,
+                                    | WIRE_FEATURE_FILES
+                                    | WIRE_FEATURE_FILE_COMMANDS,
                             ),
                         },
                     );

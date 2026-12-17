@@ -16,6 +16,7 @@ mod handoff;
 mod handoff_io;
 mod inotify;
 mod jobs;
+mod manage_script;
 mod master_history;
 mod masters;
 pub mod process;

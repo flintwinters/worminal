@@ -165,6 +165,10 @@ pub const FILE_OTHER: u32 = 0;
 pub const FILE_DIRECTORY: u32 = 1;
 pub const FILE_EXPANDED: u32 = 2;
 pub const WIRE_FEATURE_FILES: u32 = 1 << 11;
+/// `FILES` may end with the listed directory's `manage.py` commands: u32 count (nonzero) and that many strings,
+/// each `valid_command_name`. The section is absent when there are none, and views that did not negotiate the
+/// feature never receive it, so their listings stay byte-identical.
+pub const WIRE_FEATURE_FILE_COMMANDS: u32 = 1 << 12;
 /// Expand (u32 1) or collapse (u32 0) the folder at an absolute string path in a terminal tab's file sidebar.
 /// The owning daemon keeps each tab's expanded folders below its working directory, so every view shows them.
 pub const WIRE_EXPAND_DIRECTORY: u32 = 46;

@@ -39,6 +39,7 @@ const FEATURES: u32 = WIRE_FEATURE_COPY_ROWS
     | WIRE_FEATURE_PANES
     | WIRE_FEATURE_INPUT
     | WIRE_FEATURE_FILES
+    | WIRE_FEATURE_FILE_COMMANDS
     | WIRE_FEATURE_SELECT_ALL
     // Names the master's own master tabs, which are never imported: chains of masters (or a daemon
     // attached to itself) would otherwise mirror mirrors.
