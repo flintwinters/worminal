@@ -233,7 +233,7 @@ class SerialLoader(unittest.TestLoader):
 
 
 class TimedResult(unittest.TextTestResult):
-    """Records each test case as a span so slow cases show under their module in `manage.py timings`."""
+    """Records each test case as a span so slow cases show under their module in `manage.py measure timings`."""
     def startTest(self, test):
         self._span = timing.span(test.id(), 'test')
         self._span.__enter__()
@@ -260,5 +260,5 @@ if __name__ == '__main__':
     parser.add_argument('--match')
     arguments = parser.parse_args()
     if not arguments.worker:
-        parser.error('Use manage.py check-python or check --jobs instead.')
+        parser.error('Use manage.py check python or check --jobs instead.')
     raise SystemExit(worker(arguments.exclude, arguments.match))

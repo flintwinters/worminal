@@ -58,4 +58,4 @@ point clients at the same authority to share membership. A single authority is a
 [north star](../NORTH_STAR.md) requires that losing one machine degrades membership rather than breaking it. The former binary `$XDG_STATE_HOME/worminal/devices-v1`
 is no longer read; re-enroll its devices.
 
-Run `./manage.py check-agent-api` for registry, Worp and private-workspace CLI regression checks.
+Run `./manage.py check agent-api` for registry, Worp and private-workspace CLI regression checks.

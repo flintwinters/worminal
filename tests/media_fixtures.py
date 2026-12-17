@@ -1,4 +1,4 @@
-"""Regenerate silent, tiny media regression fixtures through manage.py media-fixtures."""
+"""Regenerate silent, tiny media regression fixtures through manage.py setup media."""
 from pathlib import Path
 import subprocess
 

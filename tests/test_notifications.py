@@ -25,7 +25,7 @@ from tools import muffin
 
 class NotificationTests(unittest.TestCase):
     def test_click_selects_originating_tab_and_window_and_ignores_closed_origin(self):
-        self.assertTrue(muffin.available(), "prepare the private window manager with manage.py setup-check-runtime")
+        self.assertTrue(muffin.available(), "prepare the private window manager with manage.py setup")
         with (isolated_display() as display, private_bus(display) as session,
               profile(session) as env, ExitStack() as cleanup):
             env.update(GDK_BACKEND="x11", GIO_USE_VFS="local", GSETTINGS_BACKEND="memory")

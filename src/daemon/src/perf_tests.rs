@@ -1,4 +1,4 @@
-//! Repeatable hot-path workloads; invoked only through manage.py daemon-perf.
+//! Repeatable hot-path workloads; invoked only through manage.py measure daemon.
 use crate::{
     queue::Queue,
     state::{Screen, Tab},
@@ -25,7 +25,7 @@ fn measure(name: &str, iterations: usize, mut operation: impl FnMut()) {
 }
 
 #[test]
-#[ignore = "release hot-path measurement through manage.py daemon-perf"]
+#[ignore = "release hot-path measurement through manage.py measure daemon"]
 fn hot_paths() {
     let mut queue = Queue::new(2 * 1024 * 1024);
     queue.append(&vec![0; 1024 * 1024]).unwrap();

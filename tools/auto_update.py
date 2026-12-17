@@ -28,7 +28,7 @@ def git(*args, cwd=CLONE):
 
 
 def manage(*args, cwd=CLONE, sudo=False):
-    if args[0] in ("check", "check-install"):
+    if args[0] == "check":
         from tools.test_runner import retire_worker
         from tools.update_storage import verification_environment
         with verification_environment(cwd) as env:
@@ -56,10 +56,10 @@ def exclusive(cwd):
 def publish(cwd=ROOT, prefix=PREFIX, installed=INSTALLED, checked=True):
     """Build, optionally run the full suite, publish, verify the installed result, and report live processes."""
     from tools.update_storage import release_stale
-    steps = (("build",), *((("setup-check-runtime",), ("check",)) if checked else ()),
+    steps = (("build",), *((("setup",), ("check",)) if checked else ()),
              ("install", "--prefix", prefix, "--skip-build"))
     if prefix == PREFIX:
-        steps += (("check-install", "--installed", "--skip-build"),)
+        steps += (("check", "install", "--installed", "--skip-build"),)
     with exclusive(cwd):
         release_stale(cwd)
         for args in steps:
@@ -149,7 +149,7 @@ Description=Update Worminal from {BRANCH}
 [Service]
 Type=oneshot
 Environment=PATH={os.environ['PATH']}
-ExecStart={sys.executable} {ROOT / 'manage.py'} auto-update
+ExecStart={sys.executable} {ROOT / 'manage.py'} update auto
 """
     timer = f"""[Unit]
 Description=Update Worminal daily

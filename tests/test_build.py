@@ -168,11 +168,11 @@ class BuildTests(unittest.TestCase):
             self.assertFalse(output.with_name("worminald.pending").exists())
 
     def test_manage_detaches_from_the_desktop_display(self):
-        import manage
-        desktop = {name: "desktop" for name in manage.DESKTOP_VARIABLES}
+        from tools import commands
+        desktop = {name: "desktop" for name in commands.DESKTOP_VARIABLES}
         with patch.dict(os.environ, desktop):
-            manage.root()
-            self.assertFalse(set(manage.DESKTOP_VARIABLES) & set(os.environ))
+            commands.prepare()
+            self.assertFalse(set(commands.DESKTOP_VARIABLES) & set(os.environ))
 
     def test_defaults_and_environment_flags(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(build, "pkg_flags", return_value=[]):

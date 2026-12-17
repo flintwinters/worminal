@@ -3,7 +3,7 @@
 Every `manage.py` invocation opens a run file `build/checks/timings/<stamp>-<command>.jsonl`. Spans nest: the
 run file and the innermost open span travel to child processes through the environment, so a build step, a test
 module or a nested `manage.py` all attach to the span that started them. Child processes append single JSON
-lines, which stay whole under concurrent writers. Report with `manage.py timings`.
+lines, which stay whole under concurrent writers. Report with `manage.py measure timings`.
 """
 import contextlib
 import itertools

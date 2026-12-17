@@ -244,7 +244,7 @@ class UpgradeTest(HandoffFixture, unittest.TestCase):
         send(peer, 3, tab, b'original-context', version=2)
         self.assert_screen(peer, 2, tab, 'original-context')
         coordinator = subprocess.Popen(
-            [sys.executable, str(ROOT / 'manage.py'), 'upgrade-daemon', '--executable', str(self.binary)],
+            [sys.executable, str(ROOT / 'manage.py'), 'update', 'daemon', '--executable', str(self.binary)],
             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         _, errors = coordinator.communicate(timeout=15)
         self.assertEqual(coordinator.returncode, 0, errors.decode())

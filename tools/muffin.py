@@ -25,7 +25,7 @@ def setup():
     subprocess.run(["glib-compile-schemas", "--strict", str(schemas)], check=True)
     environment = os.environ.copy()
     subprocess.run([*command(environment), "--version"], env=environment, check=True)
-    print("Project-local Muffin ready. Run: ./manage.py check-window-activation")
+    print("Project-local Muffin ready. Run: ./manage.py check window-activation")
 
 
 def available():
@@ -36,7 +36,7 @@ def command(env):
     installed = shutil.which("muffin")
     if installed: return [installed, "--sm-disable", "--x11"]
     executable = RUNTIME / "usr/bin/muffin"
-    if not executable.is_file(): raise ValueError("Run manage.py setup-window-activation for private Muffin checks")
+    if not executable.is_file(): raise ValueError("Run manage.py setup window-activation for private Muffin checks")
     libraries = next((RUNTIME / "usr/lib").glob("*-linux-gnu"))
     env["LD_LIBRARY_PATH"] = f"{libraries}:{libraries / 'muffin'}:" + env.get("LD_LIBRARY_PATH", "")
     env["GSETTINGS_SCHEMA_DIR"] = str(RUNTIME / "usr/share/glib-2.0/schemas")

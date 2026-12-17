@@ -4,7 +4,7 @@
 
 `manage.py` is strictly internal build/test/install/maintenance tooling. Product workflows use native executables.
 Rust bindings require libclang plus the matching Clang compiler and builtin headers; libclang alone is insufficient.
-`check-rust-lint` (part of `check`) enforces rustfmt, a Rust file-length cap and warning-free Clippy (rustup
+`check rust-lint` (part of `check`) enforces rustfmt, a Rust file-length cap and warning-free Clippy (rustup
 component `clippy`). Lint policy lives once in the workspace `Cargo.toml`; long-function exceptions use `#[expect]`.
 
 `manage.py` is a uv script: run `./manage.py <command>` and uv provisions Python and the Python dependencies,
@@ -50,11 +50,11 @@ back code from Git rather than keeping executable backups. Keep user profiles an
 
 ## Updates
 
-`manage.py setup-check-runtime` prepares private browser audio, Weston and Muffin without changing desktop packages; update
+`manage.py setup` prepares private browser audio, Weston and Muffin without changing desktop packages; update
 workflows run it automatically. New runtimes stay under `build/dependencies` across diagnostic cleanup. `manage.py
 update` builds the current checkout, installs to /usr/local, then verifies the installed artifacts on private
-displays; it does not run the test suite (`update --check` does, as auto-update does). Installation and any private
-tmpfs mounts use sudo; checks run as the user. `manage.py auto-update --timer install` schedules a daily 03:00
+displays; it does not run the test suite (`update --check` does, as `update auto` does). Installation and any private
+tmpfs mounts use sudo; checks run as the user. `manage.py update auto --timer install` schedules a daily 03:00
 systemd user timer: it builds and checks the tip of `origin/main` in a private clone under `build/auto-update`,
 installs to /usr/local only if everything passes, and skips unchanged tips. After each attempt it drops the
 private clone's Cargo artifacts and retains diagnostics, so the next attempted update starts with a cold build
@@ -64,27 +64,27 @@ cache. It shares the checkout update pipeline and needs passwordless sudo for th
 
 The active installation is `/usr/local/bin/worminal`, with modules in `/usr/local/lib/worminal`. Install a tested
 regular-user build with `sudo -n ./manage.py install --prefix /usr/local --skip-build`; do not install fixes
-into ~/.local. `check-install` validates a staged installation; `check-install --installed` checks installed files,
+into ~/.local. `check install` validates a staged installation; `check install --installed` checks installed files,
 modes, SSH/browser operation and actual module paths on private displays. Running owners retain mapped code and
-hand off by themselves. `manage.py running` classifies live processes against
+hand off by themselves. `manage.py inspect running` classifies live processes against
 the installed files (`update` prints it); run it before claiming a change is active. `manage.py update` is the
 one-command flow and needs no manual preparation: it takes a per-checkout lock, releases tmpfs left by aborted runs,
-and `setup-check-runtime` prepares audio and Weston under
+and `setup` prepares audio and Weston under
 `build/dependencies`. If it still stops, fix the cause in that flow rather than around it. Inventory commands record
 process IDs, tabs, windows and file hashes without copying executables. Keep destinations in environment
 configuration and preserve the contributor's configured Git identity.
 
 ## Check entrypoints
 
-The public GitHub Pages landing page lives in `website/`. `manage.py build-site` produces `build/site` with
+The public GitHub Pages landing page lives in `website/`. `manage.py build site` produces `build/site` with
 styles, interactions, the shared logo and favicon embedded in each HTML document; normal builds need no website
 packages or native application build. `tools/site.py` owns the canonical URL. The capability ledger is static HTML;
 the small embedded script supplies section indicators, optional filtering and clipboard controls. The document
 scrolls naturally, with product sections visible by default and real fragment links for section navigation.
-`manage.py check-site` validates links, metadata, structured data and deployment paths. Add `--browser` for private
+`manage.py check site` validates links, metadata, structured data and deployment paths. Add `--browser` for private
 desktop/mobile Chromium captures (optional `websocket-client`) under `build/checks/site-preview`; profiles and
 diagnostics are preserved.
-`build-site --refresh-card` redraws the checked-in sharing image using optional Pillow and system DejaVu Sans.
+`build site --refresh-card` redraws the checked-in sharing image using optional Pillow and system DejaVu Sans.
 `.github/workflows/pages.yml` checks and deploys site changes on `main`; GitHub Pages uses the Actions source.
 Search metadata follows Google's [SEO starter guide](https://developers.google.com/search/docs/fundamentals/seo-starter-guide)
 and [AI search guidance](https://developers.google.com/search/docs/appearance/ai-features). Visible, useful HTML,
@@ -98,17 +98,17 @@ Use `./manage.py --help` as the command index. The main routes are:
 | --- | --- |
 | `build` | Current launcher, daemon and graphics modules, or the daemon alone on headless hosts |
 | `check` | Current engine, Rust and private-display regression suites |
-| `check-engine` | Sanitized C engine boundaries and Rust wrapper ownership |
-| `check-perf` | Enforce reviewed daemon CPU and deterministic network ceilings (also part of `check`) |
-| `check-rust-frontend` | Viewport import and frame publication |
-| `check-rust-app` | Terminal GUI, keyboard input, module loading and reattachment |
-| `check-rust-browser` | Browser controls, local-file capabilities, media and renderer recovery |
-| `check-handoff`, `check-upgrade` | Live PTY transfers and failed replacements |
-| `prove-regressions` | Require tests to fail when current-code fixes are removed |
-| `check-build` | Build freshness, installation layout, cleanup and runtime configuration |
-| `check-install` | Staged installation; `--installed` verifies the published files |
-| `latency-visible` | Fresh/additional windows and visible input; `--shell` includes shell startup |
-| `setup-wayland`, `setup-audio` | Prepare individual private-display/media runtimes |
+| `check engine` | Sanitized C engine boundaries and Rust wrapper ownership |
+| `check perf` | Enforce reviewed daemon CPU and deterministic network ceilings (also part of `check`) |
+| `check frontend` | Viewport import and frame publication |
+| `check app` | Terminal GUI, keyboard input, module loading and reattachment |
+| `check browser` | Browser controls, local-file capabilities, media and renderer recovery |
+| `check handoff`, `check upgrade` | Live PTY transfers and failed replacements |
+| `check regressions` | Require tests to fail when current-code fixes are removed |
+| `check build` | Build freshness, installation layout, cleanup and runtime configuration |
+| `check install` | Staged installation; `--installed` verifies the published files |
+| `measure latency` | Fresh/additional windows and visible input; `--shell` includes shell startup |
+| `setup wayland`, `setup audio` | Prepare individual private-display/media runtimes |
 
 `worminal-rust` is an isolated candidate launcher with its own broker/profile identity. It remains necessary for
 private app checks. The removed `worminal-preview` and `worminald-preview` aliases had no distinct behavior;
@@ -116,6 +116,6 @@ use `worminal` and `worminald`. Persistent profile and broker names containing `
 identities, not build aliases: changing them would split existing owners or lose access to browser profiles.
 
 The superseded `latency` and `latency-shell` pipe-echo tools and binding-only platform smoke test are removed.
-Current application checks exercise the graphics bindings; `latency-visible` measures actual presentation.
+Current application checks exercise the graphics bindings; `measure latency` measures actual presentation.
 Recorded measurements remain in `docs/latency-history.txt`, `docs/latency-audit.txt` and `build/checks`.
 See [testing.md](testing.md) for Python workers and [history](history/) for earlier architecture records.

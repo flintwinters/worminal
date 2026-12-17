@@ -86,7 +86,7 @@ class PerfCheckTests(unittest.TestCase):
             self.report["medians"]["current"]["cost"] = 11
             with patch.object(perf_check, "CHECKS", directory), patch.object(
                     perf_check.daemon_perf, "measure", return_value=self.report):
-                result = CliRunner().invoke(manage.app, ["check-perf", "--limits", str(limits)])
+                result = CliRunner().invoke(manage.app, ["check", "perf", "--limits", str(limits)])
             self.assertEqual(result.exit_code, 1, result.output)
             saved = json.loads((directory / "perf-check.json").read_text())
             self.assertFalse(saved["passed"])
@@ -99,17 +99,17 @@ class PerfCheckTests(unittest.TestCase):
             stack.enter_context(patch("tools.engine_checks.check", return_value=0))
             for name in ("run_rust_lint", "run_rust_workspace_checks", "run_rust_process_checks",
                          "run_rust_frontend_tests"):
-                stack.enter_context(patch.object(manage, name, return_value=0))
-            check = stack.enter_context(patch.object(manage, "run_perf_check", return_value=1))
-            self.assertEqual(manage.run_native_checks(), 1)
+                stack.enter_context(patch.object(manage.commands, name, return_value=0))
+            check = stack.enter_context(patch.object(manage.commands, "run_perf_check", return_value=1))
+            self.assertEqual(manage.commands.run_native_checks(), 1)
             check.assert_called_once_with()
 
     def test_python_cli_enforces_gate_even_for_filtered_tests(self):
         import manage
         for status in (0, 1):
-            with self.subTest(status=status), patch.object(manage, "run_perf_check", return_value=status) as gate:
+            with self.subTest(status=status), patch.object(manage.commands, "run_perf_check", return_value=status) as gate:
                 with patch("tools.test_runner.run_python", return_value=0) as python:
-                    result = CliRunner().invoke(manage.app, ["check-python", "--module", "test_perf_check",
+                    result = CliRunner().invoke(manage.app, ["check", "python", "--module", "test_perf_check",
                                                             "--match", "ceiling", "--jobs", "1"])
                 self.assertEqual(result.exit_code, status, result.output)
                 gate.assert_called_once_with()

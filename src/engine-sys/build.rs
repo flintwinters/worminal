@@ -13,7 +13,7 @@ fn main() {
     let archive = directory.join("libworminal_engine.a");
     assert!(
         archive.is_file(),
-        "Build the C engine through manage.py check-engine first"
+        "Build the C engine through manage.py check engine first"
     );
     println!("cargo:rerun-if-changed={}", header.display());
     println!("cargo:rerun-if-env-changed=TARGET");

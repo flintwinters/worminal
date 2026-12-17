@@ -32,7 +32,7 @@ pub(crate) fn timing(event: &str) {
 }
 
 /// Run a widget test on the one thread GTK accepts; libtest gives every test its own thread. Tests run on
-/// a private display (`manage.py check-rust-frontend`) and fail rather than skip without one.
+/// a private display (`manage.py check frontend`) and fail rather than skip without one.
 #[cfg(test)]
 pub(crate) fn with_gtk(test: impl FnOnce() + Send + 'static) {
     use std::{

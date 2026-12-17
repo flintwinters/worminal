@@ -46,7 +46,7 @@ Success prints a JSON receipt with `installed: true`, `started: false`, hashes, 
 Failure prints `ok: false` and a diagnostic. Lost SSH replies can make the outcome uncertain; there is no automatic
 retry. Inspect the target before retrying—an existing installation will be refused.
 Nodes that already have Worminal stay in step with `worminald upgrade-remote` (below);
-[`./manage.py upgrade HOST`](remote-upgrade.md) is the development tool for copying an exact installed release.
+[`./manage.py update device HOST`](remote-upgrade.md) is the development tool for copying an exact installed release.
 
 ## Keeping nodes in step
 
@@ -80,7 +80,7 @@ file without restarting them; connected views reconnect. A daemon too old to wat
 until its next restart. A missing installation or failed sudo leaves everything unchanged.
 Outcomes other than "already current" are logged to syslog.
 
-Run `./manage.py check-remote-install` for private mock-SSH/bootstrap and no-overwrite publication checks.
+Run `./manage.py check remote-install` for private mock-SSH/bootstrap and no-overwrite publication checks.
 It uses neither root nor live remote hosts.
 
 ## Update from GitHub

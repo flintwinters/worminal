@@ -1,8 +1,8 @@
-//! Deterministic service/transport workloads, driven by manage.py network-perf and daemon checks.
+//! Deterministic service/transport workloads, driven by manage.py measure network and daemon checks.
 use super::*;
 use std::{fs::File, io::Write, os::unix::net::UnixStream, path::Path, thread, time::Duration};
 
-/// manage.py network-perf sets this directory to estimate SSH-compressed wire bytes.
+/// manage.py measure network sets this directory to estimate SSH-compressed wire bytes.
 const STREAMS: &str = "WORMINAL_NETWORK_STREAMS";
 
 /// Records each write as one length-prefixed chunk, approximating one SSH packet.
@@ -18,7 +18,7 @@ impl Write for Chunks {
     }
 }
 
-/// The delivered protocol stream of workload `name`, retained only under network-perf.
+/// The delivered protocol stream of workload `name`, retained only under measure network.
 fn stream(name: &str) -> Box<dyn Write> {
     match std::env::var_os(STREAMS) {
         Some(directory) => Box::new(Chunks(
@@ -218,9 +218,9 @@ fn idle_controlled_tabs_settle_after_one_full_frame_each() {
 }
 
 /// Two 120x40 tabs in one window; tab 2 animates a status line while tab 1 is displayed, then the
-/// window reveals tab 2. Drives only wire packets so network-perf can replay it on old revisions.
+/// window reveals tab 2. Drives only wire packets so measure network can replay it on old revisions.
 /// Returns (bytes while hidden, bytes to reveal). Callers pass FOCUSED_FRAMES as the literal bit 16
-/// (bit 4), so network-perf replays the identical workload on revisions predating it.
+/// (bit 4), so measure network replays the identical workload on revisions predating it.
 fn hidden_busy_tab(features: u32, ticks: usize) -> (usize, usize) {
     let mut fixture = Fixture::sized(features, 120, 40, 2);
     let focus = |fixture: &mut Fixture, tab: u32| {
@@ -629,7 +629,7 @@ fn metric(name: &str, value: usize) {
 }
 
 #[test]
-#[ignore = "deterministic transport model through manage.py network-perf"]
+#[ignore = "deterministic transport model through manage.py measure network"]
 fn transport_model() {
     let mut fixture = Fixture::new();
     fixture.send(0);

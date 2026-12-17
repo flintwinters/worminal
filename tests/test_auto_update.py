@@ -1,4 +1,4 @@
-"""Daily auto-update: installs a changed tip once, never installs a failing one, schedules 03:00."""
+"""Daily automatic update: installs a changed tip once, never installs a failing one, schedules 03:00."""
 
 from pathlib import Path
 from contextlib import contextmanager
@@ -96,7 +96,7 @@ class ScheduleTests(unittest.TestCase):
         timer = auto_update.units()[f"{auto_update.UNIT}.timer"]
         self.assertIn("OnCalendar=*-*-* 03:00:00", timer)
         self.assertIn("Persistent=true", timer)
-        self.assertIn("manage.py auto-update", auto_update.units()[f"{auto_update.UNIT}.service"])
+        self.assertIn("manage.py update auto", auto_update.units()[f"{auto_update.UNIT}.service"])
 
 
 class PublishTests(unittest.TestCase):
@@ -120,7 +120,8 @@ class PublishTests(unittest.TestCase):
         with patch.object(auto_update, "manage", return_value=0) as manage:
             self.assertEqual(self.publish(), 0)
         self.assertEqual([call.args[0] for call in manage.call_args_list],
-                         ["build", "setup-check-runtime", "check", "install", "check-install"])
+                         ["build", "setup", "check", "install", "check"])
+        self.assertEqual(manage.call_args.args, ("check", "install", "--installed", "--skip-build"))
         self.assertEqual([call.kwargs["sudo"] for call in manage.call_args_list],
                          [False, False, False, True, False])
         self.assertEqual((self.root / "installed").read_text(), "abc123\n")
@@ -128,7 +129,7 @@ class PublishTests(unittest.TestCase):
     def test_unchecked_update_builds_installs_and_verifies_without_the_suite(self):
         with patch.object(auto_update, "manage", return_value=0) as manage:
             self.assertEqual(self.publish(checked=False), 0)
-        self.assertEqual([call.args[0] for call in manage.call_args_list], ["build", "install", "check-install"])
+        self.assertEqual([call.args[0] for call in manage.call_args_list], ["build", "install", "check"])
 
     def test_failure_stops_all_later_steps_and_records_nothing(self):
         for failed in range(5):

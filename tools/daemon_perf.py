@@ -77,7 +77,10 @@ def measure(label, trials, compare=None, *, network=False):
                 source = service.read_text()
                 if "mod network_tests;" not in source:
                     service.write_text(source + '\n#[cfg(test)]\n#[path = "network_tests.rs"]\nmod network_tests;\n')
-            subprocess.run([sys.executable, "manage.py", "daemon-perf", "--label", "warmup", "--trials", "1"],
+            # Comparisons can span the switch from flat to grouped commands.
+            legacy = '"daemon-perf"' in (baseline / "manage.py").read_text()
+            command = ["daemon-perf"] if legacy else ["measure", "daemon"]
+            subprocess.run([sys.executable, "manage.py", *command, "--label", "warmup", "--trials", "1"],
                            cwd=baseline, check=True, stdout=subprocess.DEVNULL)
             roots["baseline"] = baseline
         for root in roots.values():
