@@ -11,6 +11,7 @@ import signal
 import json
 import subprocess
 import time
+from tempfile import TemporaryDirectory
 import unittest
 
 from workspace_protocol import master_scope, scoped_service_pid
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 class MasterStartupTest(unittest.TestCase):
     def test_master_launcher_accepts_keyboard_input(self):
         executable = Path(os.environ.get("WORMINAL_TEST_EXECUTABLE", runtime_binary("worminal")))
-        with isolated_display() as env:
+        with isolated_display() as env, TemporaryDirectory(prefix="master-sync-", dir=CHECKS) as directory:
             master = env.get("WORMINAL_TEST_REAL_MASTER")
             if master:
                 self.addCleanup(subprocess.run,
@@ -33,6 +34,10 @@ class MasterStartupTest(unittest.TestCase):
             env.update(GDK_BACKEND="x11", NO_AT_BRIDGE="1", GTK_USE_PORTAL="0",
                        WORMINAL_TEST_DAEMON=env.get("WORMINAL_TEST_DAEMON", str(runtime_binary("worminald"))),
                        PATH=str(ROOT / "tests/fixtures/preview-master") + os.pathsep + env["PATH"])
+            if not master:
+                gate = Path(directory) / "sync.blocked"
+                gate.touch()
+                env["WORMINAL_TEST_MASTER_SYNC_GATE"] = str(gate)
             env.pop("DBUS_SESSION_BUS_ADDRESS", None)
             log_path = CHECKS / "master-startup.log"
             with log_path.open("wb") as log:
@@ -78,8 +83,17 @@ class MasterStartupTest(unittest.TestCase):
                                     "key", "--clearmodifiers", "x"],
                                    env=env, check=True, timeout=5, stdout=log, stderr=log)
                     expect(b"xMASTER_DONE")
+                    if not master:
+                        deadline = time.monotonic() + 5
+                        while not gate.with_suffix(".started").exists() and time.monotonic() < deadline:
+                            time.sleep(.02)
+                        self.assertTrue(gate.with_suffix(".started").exists(),
+                                        "The bridge did not start background synchronization")
+                        self.assertTrue(gate.exists(), "Remote input must work with synchronization blocked")
                     self.assertEqual(process.wait(timeout=10), 0)
                 finally:
+                    if not master:
+                        gate.unlink(missing_ok=True)
                     # Reap every helper even if startup hangs before a window exists.
                     try:
                         os.killpg(process.pid, signal.SIGTERM)
@@ -92,7 +106,6 @@ class MasterStartupTest(unittest.TestCase):
                         process.communicate(timeout=5)
 
     def test_password_prompt_cancel_and_retry_in_existing_window(self):
-        from tempfile import TemporaryDirectory
         from preview import profile
         from workspace_protocol import stop_workspace
         from runtime import window
@@ -108,6 +121,7 @@ class MasterStartupTest(unittest.TestCase):
             ssh = base/'ssh'
             ssh.write_text('#!/usr/bin/python3\nimport os,sys,subprocess\n'
                 'from pathlib import Path\n'
+                'if "-oBatchMode=yes" in sys.argv: sys.exit(255)\n'
                 f'with open({str(attempts)!r},"a") as f: f.write("attempt\\n")\n'
                 'if os.environ.get("SSH_ASKPASS_REQUIRE")!="force": sys.exit(255)\n'
                 'reply=subprocess.run([os.environ["SSH_ASKPASS"],"fixture password:"],capture_output=True)\n'
@@ -164,7 +178,7 @@ class MasterStartupTest(unittest.TestCase):
                     key(prompt, 'Return')
                     wait(accepted.exists, 'password delivered privately to SSH')
                     wait(lambda: not prompts(), 'password dialog closes')
-                    wait(connected, 'version/config sync and master tab setup finish')
+                    wait(connected, 'master tab setup finishes')
                     self.assertEqual(window(env,app),owner_window,'Authentication replaced the window')
                     self.assertNotIn('fixture-secret',log_path.read_text(errors='replace'))
                 finally:

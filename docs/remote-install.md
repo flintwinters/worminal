@@ -53,11 +53,11 @@ Use [`./manage.py upgrade HOST`](remote-upgrade.md) for nodes that already have 
 worminald upgrade-remote felix@disciple
 ```
 
-Every view connection to a `--master`, including reconnects and replacement owners, checks versions immediately
-after SSH authentication. Version and configuration sync run before the bridge opens. On success these phases
-share one authenticated SSH connection. If the bootstrap responds but synchronization fails, the view tries the installed daemon on a
-fresh SSH connection, using the original bridge mode. The GUI remains responsive and background retries never prompt.
-It is symmetric:
+A view connects to the installed daemon over SSH and can display its tabs as soon as its Worp catalog arrives.
+Version and configuration sync use a separate noninteractive SSH session. That session can reuse an SSH
+multiplexing connection if configured, or authenticate using a key or agent. If only interactive authentication
+is available, use `worminald upgrade-remote` and `worminald config sync` to synchronize explicitly.
+Version sync is symmetric:
 the node with the older Cargo version is updated from the newer one. A newer local daemon is pushed over the same
 bootstrap as `install-on-remote`; a newer remote daemon is pulled through that bootstrap run locally. A daemon that
 predates `--version` counts as older. Equal versions change nothing.
@@ -65,8 +65,8 @@ predates `--version` counts as older. Equal versions change nothing.
 A portable daemon is a static musl executable, so it runs on any Linux of the same CPU regardless of either side's
 glibc. Default native builds (see development.md) and older daemons are dynamically linked and only run on
 peers whose glibc is at least as new as their build host's; the run check refuses them ("cannot run here") and nothing
-is installed. The connect helper logs the failed sync and tries to show the tabs through the installed daemon's
-Worp bridge. If that connection also fails, the local daemon reports the sync diagnostic and retries with backoff.
+is installed. The connect helper logs the failed sync and the view keeps using the installed daemon's Worp bridge.
+If the bridge closes before sending a catalog, the helper attempts noninteractive sync before the daemon retries with backoff.
 An explicit `upgrade-remote` still returns a failure when the upgrade fails.
 
 The daemon and manual in `/usr/local` are replaced; on a graphics-capable target the sender's `worminal` command,

@@ -429,6 +429,7 @@ class ReplacementTest(unittest.TestCase):
             ssh = base/'ssh'
             daemon = str(runtime_binary('worminald'))
             ssh.write_text('#!/usr/bin/python3\nimport os,sys,time\nfrom pathlib import Path\n'
+                'if "-oBatchMode=yes" in sys.argv: sys.exit(255)\n'
                 'assert sys.argv[1:4]==["-T","-C","-oConnectTimeout=10"]\n'
                 f'scopes={scopes!r}\n'
                 'assert sys.argv[4] in scopes\n'

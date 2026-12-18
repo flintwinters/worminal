@@ -143,9 +143,8 @@ No credentials, configuration or user state are copied. No daemon is started and
 Open a view afterward with worminal --master user@host; enroll the route explicitly if desired.
 Run worminald install-on-remote --help for details. SSH failure can leave the outcome uncertain; no retry occurs.
 .B worminald upgrade-remote user@host
-also supplies version sync for every --master view connection, immediately after SSH authentication.
-Version sync is attempted before configuration sync and bridge startup. On success all phases share the
-authenticated SSH connection. If the bootstrap responds but sync fails, the view tries the installed daemon on a fresh SSH connection.
+also supplies version sync for --master view connections. The installed bridge opens immediately.
+Version and configuration sync run in the background over a separate noninteractive SSH session.
 Whichever of this node and the host has the older
 daemon version is updated from the newer one (pushed or pulled), with the same CPU, Python 3, sudo and /usr/local
 requirements. Running shells are handed to the new file, not restarted.

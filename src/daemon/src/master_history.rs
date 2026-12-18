@@ -79,9 +79,10 @@ impl Observer {
         }
     }
 
-    pub fn observe(&mut self, mut bytes: &[u8]) {
+    /// Return true once, when the first valid catalog arrives.
+    pub fn observe(&mut self, mut bytes: &[u8]) -> bool {
         let Some(decoder) = &mut self.decoder else {
-            return;
+            return false;
         };
         let catalog = (|| -> io::Result<bool> {
             while !bytes.is_empty() {
@@ -95,11 +96,12 @@ impl Observer {
             Ok(false)
         })();
         if matches!(catalog, Ok(false)) {
-            return;
+            return false;
         }
         // A valid catalog is the connection commit point. Upgrades/authentication alone do not
         // prove a workspace connection. Stop decoding immediately; the relay forwards every byte unchanged.
         self.decoder = None;
+        let valid = matches!(catalog, Ok(true));
         let result = catalog.and_then(|_| registry().connected(&self.endpoint));
         match result {
             Ok(connection) => self._connection = Some(connection),
@@ -107,5 +109,6 @@ impl Observer {
                 crate::process::diagnostic(&format!("Master history unavailable: {error}"))
             }
         }
+        valid
     }
 }

@@ -37,10 +37,10 @@ fn connect_command(master: &OsStr, command: &[&[u8]]) -> io::Result<(UnixStream,
 
 /// Fixed bootstrap command; user data is sent on stdin, never interpolated into a remote shell.
 pub fn connect_python(master: &OsStr, code: &str) -> io::Result<(UnixStream, Child)> {
-    connect_python_with_guard(master, code, None)
+    connect_python_with_guard(master, code, None, false)
 }
 
-/// Fall back to the installed daemon on a clean SSH stream after optional synchronization fails.
+/// Open the installed daemon without waiting for synchronization.
 pub fn connect_bridge_guarded(
     master: &OsStr,
     existing: bool,
@@ -51,25 +51,38 @@ pub fn connect_bridge_guarded(
     } else {
         b"--bridge"
     };
-    connect_program_with_guard(master, b"/usr/local/bin/worminald", &[bridge], Some(guard))
+    connect_program_with_guard(
+        master,
+        b"/usr/local/bin/worminald",
+        &[bridge],
+        Some(guard),
+        false,
+    )
 }
 
-/// A proxy owns this SSH child; its death must also close the authenticated remote connection.
+/// Background sync uses a separate, noninteractive SSH session owned by the bridge proxy.
 pub fn connect_python_guarded(
     master: &OsStr,
     code: &str,
     guard: &OsStr,
 ) -> io::Result<(UnixStream, Child)> {
-    connect_python_with_guard(master, code, Some(guard))
+    connect_python_with_guard(master, code, Some(guard), true)
 }
 
 fn connect_python_with_guard(
     master: &OsStr,
     code: &str,
     guard: Option<&OsStr>,
+    batch: bool,
 ) -> io::Result<(UnixStream, Child)> {
     let quoted = format!("'{}'", code.replace('\'', "'\\''"));
-    connect_program_with_guard(master, b"python3", &[b"-c", quoted.as_bytes()], guard)
+    connect_program_with_guard(
+        master,
+        b"python3",
+        &[b"-c", quoted.as_bytes()],
+        guard,
+        batch,
+    )
 }
 
 /// `worminald --connect-master` writes a connection diagnostic to this descriptor, when present,
@@ -186,7 +199,7 @@ fn connect_program(
     program: &[u8],
     command: &[&[u8]],
 ) -> io::Result<(UnixStream, Child)> {
-    connect_program_with_guard(master, program, command, None)
+    connect_program_with_guard(master, program, command, None, false)
 }
 
 fn connect_program_with_guard(
@@ -194,6 +207,7 @@ fn connect_program_with_guard(
     program: &[u8],
     command: &[&[u8]],
     guard: Option<&OsStr>,
+    batch: bool,
 ) -> io::Result<(UnixStream, Child)> {
     let bytes = master.as_bytes();
     if bytes.is_empty() || bytes[0] == b'-' || bytes.contains(&b'\n') {
@@ -208,14 +222,9 @@ fn connect_program_with_guard(
     let arguments = prefix
         .into_iter()
         .flatten()
-        .chain([
-            b"ssh".as_slice(),
-            b"-T",
-            b"-C",
-            b"-oConnectTimeout=10",
-            bytes,
-            program,
-        ])
+        .chain([b"ssh".as_slice(), b"-T", b"-C", b"-oConnectTimeout=10"])
+        .chain(batch.then_some(b"-oBatchMode=yes".as_slice()))
+        .chain([bytes, program])
         .chain(command.iter().copied())
         .map(CString::new)
         .collect::<Result<Vec<_>, _>>()?;

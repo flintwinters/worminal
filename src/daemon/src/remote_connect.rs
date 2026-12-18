@@ -1,4 +1,4 @@
-//! Authenticate a master connection and attempt synchronization before opening its bridge.
+//! Open the installed master bridge and synchronize over a separate SSH session.
 use crate::{config_sync, remote_install};
 use serde_json::json;
 use std::{
@@ -7,7 +7,7 @@ use std::{
     io::{self, BufReader, Write},
     os::{
         fd::{FromRawFd, RawFd},
-        unix::{net::UnixStream, process::CommandExt},
+        unix::process::CommandExt,
     },
     process::Command,
 };
@@ -16,19 +16,14 @@ use worminal_protocol::worp::devices::validate_endpoint;
 use worminal_workspace::cli_schema::Daemon;
 use worminal_workspace::ssh;
 
-/// The bootstrap is the first remote command after SSH authentication. It cannot open a workspace.
-/// Subsequent phases use that same connection, including password-only hosts without SSH multiplexing.
+/// Version and configuration sync share a stream that never carries Worp.
 fn code() -> String {
     format!(
         "{}\n\
 request=header(sys.stdin.buffer.raw)\n\
 if request != {{'config': True}}: raise SystemExit(1)\n\
 status=subprocess.call([str(PREFIX/'bin/worminald'), 'config', 'exchange'])\n\
-message({{'config_done': status == 0}})\n\
-request=header(sys.stdin.buffer.raw)\n\
-bridge=request.get('bridge')\n\
-if bridge not in ('--bridge', '--bridge-existing'): raise SystemExit(1)\n\
-os.execv(str(PREFIX/'bin/worminald'), ['worminald', bridge])\n",
+message({{'config_done': status == 0}})\n",
         remote_install::code("upgrade")
     )
 }
@@ -67,44 +62,64 @@ fn connect(arguments: &[OsString], report: &mut Option<File>) -> io::Result<i32>
         .ok_or_else(|| io::Error::other("SSH endpoint must be UTF-8."))?;
     validate_endpoint(endpoint)?;
     let executable = std::env::current_exe()?;
-    let (stream, _child) = match synchronized_bridge(endpoint, bridge, executable.as_os_str()) {
-        Ok(connection) => connection,
-        Err(error) => {
-            if error.kind() == io::ErrorKind::NotConnected {
-                // No bootstrap reply can mean the user cancelled SSH authentication.
-                if let Some(report) = report {
-                    let _ = writeln!(report, "{} {endpoint}: {error}", ssh::UNREACHABLE_REPORT);
-                }
-                return Err(error);
+    let (stream, bridge_child) =
+        ssh::connect_bridge_guarded(endpoint.as_ref(), existing, executable.as_os_str())?;
+    let mut history = crate::master_history::Observer::new(endpoint);
+    let mut live = false;
+    let relay = crate::cli::relay_observed(stream, |bytes| {
+        if history.observe(bytes) {
+            live = true;
+            let endpoint = endpoint.to_owned();
+            let executable = executable.clone();
+            let mut report = report.take();
+            if let Err(error) = std::thread::Builder::new()
+                .name("worminal-master-sync".into())
+                .spawn(move || {
+                    if let Err(error) = synchronize(&endpoint, executable.as_os_str()) {
+                        let detail =
+                            format!("Background synchronization with {endpoint} failed: {error}");
+                        crate::process::diagnostic(&detail);
+                        if let Some(report) = &mut report {
+                            let _ = writeln!(report, "{detail}");
+                        }
+                    }
+                })
+            {
+                crate::process::diagnostic(&format!(
+                    "Cannot start master synchronization: {error}"
+                ));
             }
-            let detail = format!("Synchronization with {endpoint} failed: {error}");
+        }
+    });
+    drop(bridge_child);
+    if !live && matches!(relay, Ok(true)) {
+        // An installed bridge may be missing or too old. Sync so the next retry can
+        // attach to the updated daemon. Batch mode also suppresses prompts after cancellation.
+        if let Err(error) = synchronize(endpoint, executable.as_os_str()) {
             if let Some(report) = report {
+                let detail = if error.kind() == io::ErrorKind::NotConnected {
+                    format!("{} {endpoint}: {error}", ssh::UNREACHABLE_REPORT)
+                } else {
+                    format!("Synchronization with {endpoint} failed: {error}")
+                };
                 let _ = writeln!(report, "{detail}");
             }
-            crate::process::diagnostic(&format!("{detail}; trying the installed daemon"));
-            // A failed phase can leave installer or config bytes in flight. Drop that SSH
-            // connection before opening a bridge so those bytes can never reach the view.
-            ssh::connect_bridge_guarded(endpoint.as_ref(), existing, executable.as_os_str())?
         }
-    };
-    let mut history = crate::master_history::Observer::new(endpoint);
-    crate::cli::relay_observed(stream, |bytes| history.observe(bytes))?;
+        return Err(io::Error::other(
+            "Remote bridge closed before sending a tab catalog.",
+        ));
+    }
+    relay?;
     Ok(0)
 }
 
-fn synchronized_bridge(
-    endpoint: &str,
-    bridge: &OsStr,
-    executable: &OsStr,
-) -> io::Result<(UnixStream, ssh::Child)> {
-    let (mut stream, child) = ssh::connect_python_guarded(endpoint.as_ref(), &code(), executable)?;
+fn synchronize(endpoint: &str, executable: &OsStr) -> io::Result<()> {
+    let (mut stream, _child) = ssh::connect_python_guarded(endpoint.as_ref(), &code(), executable)?;
     let mut result = remote_install::upgrade_stream(&mut stream)?;
     result["endpoint"] = json!(endpoint);
     if result.get("current").is_none() {
         crate::process::diagnostic(&format!("Remote upgrade: {result}"));
     }
-    // The request/reply boundary prevents either Python or BufReader from consuming bridge bytes.
-    // No view input is read or forwarded until both the version and configuration phases finish.
     writeln!(stream, "{}", json!({"config": true}))?;
     stream.flush()?;
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -118,11 +133,7 @@ fn synchronized_bridge(
     {
         crate::process::diagnostic(&format!("Remote configuration sync: {config}"));
     }
-    writeln!(stream, "{}", json!({"bridge": bridge.to_str()}))?;
-    stream.flush()?;
-    stream.set_read_timeout(None)?;
-    stream.set_write_timeout(None)?;
-    Ok((stream, child))
+    Ok(())
 }
 
 /// posix_spawn has no parent-death action. Set it here before exec, without GUI fork callbacks.

@@ -35,6 +35,7 @@ class MasterDetachTest(unittest.TestCase):
                       for host in ('preview-test', 'wheel-test')}
             ssh = base/'ssh'
             ssh.write_text('#!/usr/bin/python3\nimport os,sys,time\n'
+                           'if "-oBatchMode=yes" in sys.argv: sys.exit(255)\n'
                            f'scopes={scopes!r}\n'
                            f'if sys.argv[4]=="preview-test" and os.path.exists({str(base/"delay-primary")!r}): time.sleep(1)\n'
                            'os.environ["WORMINAL_SHARED_SOCKET_SCOPE"]=scopes[sys.argv[4]]\n'
@@ -136,6 +137,7 @@ class MasterDetachTest(unittest.TestCase):
             ssh = base/'ssh'
             connections = base/'connections'
             ssh.write_text('#!/usr/bin/python3\nimport os,sys,time\n'
+                           'if "-oBatchMode=yes" in sys.argv: sys.exit(255)\n'
                            f'open({str(connections)!r}, "a").write("ssh\\n")\n'
                            # A real master answers about a second after the local daemon.
                            'time.sleep(1)\n'
@@ -244,6 +246,7 @@ class MasterDetachTest(unittest.TestCase):
                       for host in ('target-master', 'other-master')}
             ssh = base/'ssh'
             ssh.write_text('#!/usr/bin/python3\nimport os,sys\n'
+                           'if "-oBatchMode=yes" in sys.argv: sys.exit(255)\n'
                            f'os.environ["WORMINAL_SHARED_SOCKET_SCOPE"]={scopes!r}[sys.argv[4]]\n'
                            f'sys.path.insert(0,{str(ROOT/"tests/fixtures")!r})\n'
                            'from master_ssh import run\n'

@@ -9,13 +9,18 @@ if sys.argv[1:2] != ['-c'] and (trace := os.environ.get('WORMINAL_TEST_SSH_TRACE
     with Path(trace).open('a') as log:
         log.write('authenticated\n')
 
-if pid_file := os.environ.get('WORMINAL_TEST_SSH_PID'):
-    Path(pid_file).write_text(str(os.getpid()))
-
 if sys.argv[-2] == '/usr/local/bin/worminald':
     assert sys.argv[-1] in ('--bridge', '--bridge-existing')
+    if os.environ.get('WORMINAL_TEST_MASTER_AUTH_FAILURE'):
+        raise SystemExit(255)
+    if reply := os.environ.get('WORMINAL_TEST_MASTER_REPLY'):
+        os.write(1, bytes.fromhex(reply))
+        raise SystemExit(0)
     daemon = Path(os.environ['WORMINAL_TEST_INSTALL_PREFIX']) / 'bin/worminald'
     os.execv(daemon, ['worminald', sys.argv[-1]])
+
+if pid_file := os.environ.get('WORMINAL_TEST_SSH_PID'):
+    Path(pid_file).write_text(str(os.getpid()))
 
 scenario = os.environ.get('WORMINAL_TEST_INSTALL_SCENARIO', 'success')
 if scenario == 'missing-python':
@@ -55,9 +60,5 @@ if gate := os.environ.get('WORMINAL_TEST_UPDATE_GATE'):
         f'        gate = Path({gate!r})\n'
         '        gate.with_suffix(".waiting").touch()\n'
         '        while not gate.exists(): time.sleep(.01)')
-if reply := os.environ.get('WORMINAL_TEST_MASTER_REPLY'):
-    bridge = "os.execv(str(PREFIX/'bin/worminald'), ['worminald', bridge])"
-    assert bridge in suffix
-    suffix = suffix.replace(bridge, f'os.write(1, bytes.fromhex({reply!r}))')
 code = f'LAYOUT={namespace["LAYOUT"]!r}\nMODE={namespace.get("MODE", "install")!r}\nSOURCE={source!r}\nexec(SOURCE)\n{suffix}'
 os.execv('/usr/bin/python3', ['/usr/bin/python3', '-c', code])

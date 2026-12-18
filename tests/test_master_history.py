@@ -101,10 +101,11 @@ class MasterHistoryTest(unittest.TestCase):
             {'endpoint': 'alias-for-same-host', 'connected': True}, *expected])
 
     def test_failed_authentication_and_invalid_catalogs_are_not_history(self):
-        result = subprocess.run([str(DAEMON), '--connect-master', 'never-connected', '--bridge'],
-                                env={**self.env, 'WORMINAL_TEST_INSTALL_SCENARIO': 'missing-python'},
-                                input=b'', capture_output=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
+        denied, process = self.connect('never-connected', WORMINAL_TEST_MASTER_AUTH_FAILURE='1',
+                                       WORMINAL_TEST_INSTALL_SCENARIO='missing-python')
+        self.assertEqual(denied.recv(1), b'')
+        process.communicate(timeout=5)
+        self.assertNotEqual(process.returncode, 0)
         self.assertEqual(self.listing(), [])
         malformed = struct.pack('!4I', 2, 7, 0, 3) + b'bad'
         peer, process = self.connect('bad-catalog', WORMINAL_TEST_MASTER_REPLY=malformed.hex())

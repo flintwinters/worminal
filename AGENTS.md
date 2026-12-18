@@ -45,7 +45,7 @@ once for parsers, help and search. `worminald` owns the whole command set; `worm
 execs `worminald` (`command_host`) for everything except window commands, which `worminald` hands to the
 sibling GUI host, so either name accepts every command. Add commands only to the schema.
 `manage.py` is internal development tooling only.
-Master views attempt version sync before workspace access and try the installed bridge if sync fails.
+Master views open the installed bridge immediately and synchronize versions and configuration in the background.
 Remote version sync compares Cargo versions: bump the version when remote daemons need a runtime change; equal
 versions never upgrade. `worminald update` installs a newer GitHub release (published by
 `manage.py release`) through the same bootstrap. Release daemons build `--portable`, linking musl statically so sync works across

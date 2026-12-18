@@ -11,7 +11,9 @@ from workspace_protocol import master_scope  # noqa: E402
 
 def run(daemon, hosts):
     arguments = sys.argv[1:]
-    if arguments[:3] != ["-T", "-C", "-oConnectTimeout=10"] or arguments[3] not in hosts:
+    batch = arguments[3] == "-oBatchMode=yes"
+    endpoint = 4 if batch else 3
+    if arguments[:3] != ["-T", "-C", "-oConnectTimeout=10"] or arguments[endpoint] not in hosts:
         sys.exit(64)
     master = os.environ.get("WORMINAL_TEST_REAL_MASTER")
     if master:
@@ -20,10 +22,18 @@ def run(daemon, hosts):
         scope = os.environ.get("WORMINAL_SHARED_SOCKET_SCOPE", "")
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", remote) or not re.fullmatch(r"[A-Za-z0-9_-]+", scope):
             sys.exit(64)
+        command = arguments[endpoint + 1:]
+        if command[0] == "/usr/local/bin/worminald":
+            command[0] = remote
         os.execv("/usr/bin/ssh", ["/usr/bin/ssh", "-T", "-C", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-                                  master, f"env WORMINAL_SHARED_SOCKET_SCOPE={scope} " + " ".join(arguments[4:])])
+                                  master, f"env WORMINAL_SHARED_SOCKET_SCOPE={scope} " + " ".join(command)])
+    if batch and (gate := os.environ.get("WORMINAL_TEST_MASTER_SYNC_GATE")):
+        gate = Path(gate)
+        gate.with_suffix(".started").touch()
+        while gate.exists():
+            time.sleep(.02)
     delay = os.environ.get("WORMINAL_TEST_BRIDGE_DELAY")
-    if delay:
+    if delay and not batch:
         time.sleep(float(delay))
     # A real master is a different machine: its daemon shares neither sockets nor saved state with the
     # viewer's. Served by the viewer's own daemon, the master's shell is also listed as a local tab, the

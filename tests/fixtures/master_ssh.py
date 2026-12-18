@@ -1,11 +1,15 @@
 """Run the real authenticated view bootstrap against the current private test daemon."""
+import os
 import shlex
 import subprocess
 import sys
 
 
 def run(daemon):
-    arguments = shlex.split(' '.join(sys.argv[5:]))
+    offset = 6 if sys.argv[4] == '-oBatchMode=yes' else 5
+    arguments = shlex.split(' '.join(sys.argv[offset:]))
+    if arguments[0] == '/usr/local/bin/worminald':
+        os.execv(daemon, [daemon, *arguments[1:]])
     assert arguments[:2] == ['python3', '-c'], arguments[:2]
     prefix, suffix = arguments[2].split('exec(SOURCE)', 1)
     namespace = {'__name__': '__main__'}

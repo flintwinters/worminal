@@ -325,14 +325,14 @@ class RemoteCommandTest(unittest.TestCase):
         self.addCleanup(stop_workspace, env)
         return env
 
-    def test_authenticated_connect_finishes_update_before_forwarding_queued_view_input(self):
+    def test_authenticated_connect_forwards_catalog_while_update_is_pending(self):
         from workspace_protocol import send, wait_kind, stop_workspace
         env = self.connect_environment()
         gate = self.root/'update-gate'
         env['WORMINAL_TEST_UPDATE_GATE'] = str(gate)
-        # Exercise both publication and an equal-version no-op. Each connection must authenticate
-        # and check versions before starting the bridge, even when the previous one succeeded.
+        # Exercise publication on the first connection and an equal-version no-op on the second.
         self.fake(self.prefix, '0.0.1')
+        self.wrap_installed_bridge('0.0.1')
         for _ in range(2):
             peer, child = socket.socketpair()
             peer.settimeout(10)
@@ -340,23 +340,15 @@ class RemoteCommandTest(unittest.TestCase):
                 process = subprocess.Popen([str(DAEMON), '--connect-master', 'fixture-host', '--bridge'],
                                            env=env, stdin=child, stdout=child, stderr=subprocess.PIPE)
             try:
-                send(peer, 19, version=2)  # queued before authentication/update finishes
+                send(peer, 19, version=2)
+                wait_kind(peer, 7, version=2)
                 deadline = time.monotonic()+10
                 while not gate.with_suffix('.waiting').exists() and time.monotonic()<deadline:
                     self.assertIsNone(process.poll())
                     time.sleep(.01)
                 self.assertTrue(gate.with_suffix('.waiting').exists())
                 self.assertEqual((self.prefix/'bin/worminald').read_bytes(), DAEMON.read_bytes())
-                self.assertFalse(select.select([peer], [], [], .1)[0], 'View received bytes before update finished')
-                with socket.socket(socket.AF_UNIX) as probe:
-                    with self.assertRaises(ConnectionRefusedError):
-                        probe.connect(f'\0worminal-workspace-v2-{os.getuid()}-{self.root.name}')
-                gate.touch()
-                try:
-                    wait_kind(peer, 7, version=2)
-                except AssertionError as error:
-                    _, detail = process.communicate(timeout=5)
-                    self.fail(f'{error}; {detail.decode(errors="replace")}')
+                self.assertFalse(gate.exists(), 'Sync should still be blocked after receiving tabs')
             finally:
                 gate.touch()  # unblock the fixture before waiting, including on assertion failure
                 peer.close()
@@ -370,18 +362,25 @@ class RemoteCommandTest(unittest.TestCase):
             self.assertEqual(process.returncode, 0, error)
             gate.unlink()
             gate.with_suffix('.waiting').unlink()
-        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated']*2,
-                         'Version/config/bridge must share one authenticated SSH connection')
+        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated']*4,
+                         'Each connection needs one bridge and one background sync session')
 
     def test_closing_a_view_during_update_reaps_its_authenticated_ssh_child(self):
+        from workspace_protocol import send, wait_kind
         self.fake(self.prefix, '0.0.1')
+        self.wrap_installed_bridge('0.0.1')
         gate, pid_file = self.root/'update-gate', self.root/'ssh-pid'
         env = {**self.connect_environment(), 'WORMINAL_TEST_UPDATE_GATE': str(gate),
                'WORMINAL_TEST_SSH_PID': str(pid_file)}
-        process = subprocess.Popen([str(DAEMON), '--connect-master', 'fixture-host', '--bridge'],
-                                   env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        peer, child = socket.socketpair()
+        peer.settimeout(10)
+        with child:
+            process = subprocess.Popen([str(DAEMON), '--connect-master', 'fixture-host', '--bridge'],
+                                       env=env, stdin=child, stdout=child, stderr=subprocess.PIPE)
         identity = None
         try:
+            send(peer, 19, version=2)
+            wait_kind(peer, 7, version=2)
             deadline = time.monotonic()+10
             while not gate.with_suffix('.waiting').exists() and time.monotonic()<deadline:
                 self.assertIsNone(process.poll())
@@ -394,6 +393,7 @@ class RemoteCommandTest(unittest.TestCase):
                             'Closing the view orphaned its authenticated SSH connection')
         finally:
             gate.touch()
+            peer.close()
             if identity is not None:
                 try:
                     linux.pidfd_send_signal(identity, signal.SIGTERM)
@@ -405,10 +405,10 @@ class RemoteCommandTest(unittest.TestCase):
                 process.kill()
             process.communicate(timeout=5)
 
-    def test_failed_push_connects_to_existing_binary_on_a_clean_bridge(self):
+    def test_failed_background_push_keeps_the_bridge_open(self):
         self.assert_failed_sync_opens_bridge('0.0.1')
 
-    def test_failed_pull_connects_to_existing_binary_on_a_clean_bridge(self):
+    def test_failed_background_pull_keeps_the_bridge_open(self):
         self.fake(self.local, '0.0.1')
         self.assert_failed_sync_opens_bridge('99.0.0')
 
@@ -420,9 +420,7 @@ class RemoteCommandTest(unittest.TestCase):
                'WORMINAL_CONNECT_REPORT_FD': str(writer)}
         self.fake(self.prefix, version)
         daemon = self.prefix/'bin/worminald'
-        installed = (f'#!/bin/sh\nif [ "$1" = --version ]; then echo "worminald {version}"; exit; fi\n'
-                     f'exec {shlex.quote(str(DAEMON))} "$@"\n')
-        daemon.write_text(installed)
+        installed = self.wrap_installed_bridge(version)
         peer, child = socket.socketpair()
         peer.settimeout(10)
         with child:
@@ -436,7 +434,7 @@ class RemoteCommandTest(unittest.TestCase):
             send(peer, 19, version=2)
             wait_kind(peer, 7, version=2)
             self.assertRegex(os.read(report, 4096),
-                             rb'^Synchronization with fixture-host failed: .*staged daemon cannot run')
+                             rb'^Background synchronization with fixture-host failed: .*staged daemon cannot run')
             self.assertEqual(daemon.read_text(), installed)
         finally:
             peer.close()
@@ -448,6 +446,13 @@ class RemoteCommandTest(unittest.TestCase):
                 raise
         self.assertEqual(process.returncode, 0, error)
         self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated']*2)
+
+    def wrap_installed_bridge(self, version):
+        daemon = self.prefix/'bin/worminald'
+        installed = (f'#!/bin/sh\nif [ "$1" = --version ]; then echo "worminald {version}"; exit; fi\n'
+                     f'exec {shlex.quote(str(DAEMON))} "$@"\n')
+        daemon.write_text(installed)
+        return installed
 
     def test_authenticated_existing_connect_never_starts_a_missing_workspace(self):
         env = self.connect_environment()
@@ -468,7 +473,7 @@ class RemoteCommandTest(unittest.TestCase):
                     process.communicate(timeout=5)
         self.assertIn(b"Connection refused", error)
         self.assertEqual(list((self.root/'state/worminal').glob('tabs-v2-*')), [])
-        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated'])
+        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated']*2)
 
     def test_help_is_discoverable_without_ssh(self):
         for args in (['--help'], ['api','help'], ['install-on-remote','--help']):

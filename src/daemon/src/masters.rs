@@ -16,7 +16,10 @@ use std::{
     collections::VecDeque,
     ffi::OsStr,
     io::{self, Read},
-    os::unix::{ffi::OsStrExt, net::UnixStream},
+    os::{
+        fd::{AsRawFd, RawFd},
+        unix::{ffi::OsStrExt, net::UnixStream},
+    },
     path::PathBuf,
 };
 use worminal_protocol::{
@@ -157,8 +160,12 @@ impl Master {
         let packet = v2_commands::encode(&Command { tab, kind })?;
         link.output.append(&packet.encode()?)
     }
-    pub fn fd(&self) -> Option<(std::os::fd::RawFd, bool)> {
-        use std::os::fd::AsRawFd;
+    pub fn sync_report_fd(&self) -> Option<RawFd> {
+        let link = self.link.as_ref().filter(|link| link.live)?;
+        Some(link.report.as_ref()?.as_raw_fd())
+    }
+
+    pub fn fd(&self) -> Option<(RawFd, bool)> {
         self.link
             .as_ref()
             .map(|link| (link.socket.as_raw_fd(), !link.output.is_empty()))
@@ -717,8 +724,6 @@ impl Service {
         let link = master.link.as_mut().unwrap();
         let first = !link.live;
         link.live = true;
-        // The catalog proves the bridge succeeded. A setup failure no longer explains a later loss.
-        link.report.take();
         master.retry_delay = RETRY_INITIAL_NS;
         master.alerted = None;
         let mut changed = false;
@@ -786,12 +791,11 @@ impl Service {
             return;
         };
         let master = &mut self.masters[position];
-        let report = master.link.take().and_then(|link| {
-            let mut text = Vec::new();
-            let _ = link.report?.take(4096).read_to_end(&mut text);
-            let text = String::from_utf8_lossy(&text).trim().to_owned();
-            (!text.is_empty()).then_some(text)
-        });
+        let report = master
+            .link
+            .take()
+            .filter(|link| !link.live)
+            .and_then(|link| read_master_report(link.report?));
         let message = report.unwrap_or_else(|| error.to_owned());
         let host = String::from_utf8_lossy(&master.host).into_owned();
         // An unreachable host is retried quietly; other connection failures are told once.
@@ -823,22 +827,37 @@ impl Service {
             );
         }
         if alert {
-            let text = format!("Master {host}: {message}").into_bytes();
-            let clients: Vec<_> = self
-                .clients
-                .values()
-                .filter(|client| client.ready)
-                .map(|client| client.id)
-                .collect();
-            for client in clients {
-                self.emit(
-                    client,
-                    Event {
-                        tab: 0,
-                        kind: EventKind::Notification(text.clone()),
-                    },
-                );
-            }
+            self.notify_master(format!("Master {host}: {message}"));
+        }
+    }
+
+    pub fn master_sync_report(&mut self, serial: u64) {
+        if let Some(report) = self
+            .master_position(serial)
+            .and_then(|position| self.masters[position].link.as_mut())
+            .and_then(|link| link.report.take())
+            .and_then(read_master_report)
+        {
+            self.notify_master(report);
+        }
+    }
+
+    fn notify_master(&mut self, message: String) {
+        let text = message.into_bytes();
+        let clients: Vec<_> = self
+            .clients
+            .values()
+            .filter(|client| client.ready)
+            .map(|client| client.id)
+            .collect();
+        for client in clients {
+            self.emit(
+                client,
+                Event {
+                    tab: 0,
+                    kind: EventKind::Notification(text.clone()),
+                },
+            );
         }
     }
 
@@ -979,4 +998,11 @@ pub(crate) fn without_remote<T>(
         tabs.insert(position, tab);
     }
     result
+}
+
+fn read_master_report(report: io::PipeReader) -> Option<String> {
+    let mut text = Vec::new();
+    let _ = report.take(4096).read_to_end(&mut text);
+    let text = String::from_utf8_lossy(&text).trim().to_owned();
+    (!text.is_empty()).then_some(text)
 }

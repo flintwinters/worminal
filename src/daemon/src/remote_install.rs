@@ -299,7 +299,7 @@ fn upgrade(endpoint: &str) -> io::Result<Value> {
     Ok(result)
 }
 
-/// Version negotiation is shared by the explicit command and the authenticated view gate.
+/// Version negotiation is shared by the explicit command and background master synchronization.
 pub(super) fn upgrade_stream(stream: &mut UnixStream) -> io::Result<Value> {
     timeouts(stream)?;
     let mut reader = BufReader::new(stream.try_clone()?);

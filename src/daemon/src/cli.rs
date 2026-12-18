@@ -70,13 +70,13 @@ pub(crate) fn bridge(scope: &[u8], existing: bool) -> io::Result<()> {
 
 /// Bounded bidirectional transport, shared by local bridges and authenticated remote views.
 pub(crate) fn relay(socket: std::os::unix::net::UnixStream) -> io::Result<()> {
-    relay_observed(socket, |_| {})
+    relay_observed(socket, |_| {}).map(|_| ())
 }
 
 pub(crate) fn relay_observed(
     mut socket: std::os::unix::net::UnixStream,
     mut observe: impl FnMut(&[u8]),
-) -> io::Result<()> {
+) -> io::Result<bool> {
     socket.set_nonblocking(true)?;
     let mut input = process::StdioDescriptor::new(0)?;
     let mut output = process::StdioDescriptor::new(1)?;
@@ -112,7 +112,7 @@ pub(crate) fn relay_observed(
                     socket.read(&mut bytes)
                 };
                 match count {
-                    Ok(0) => return Ok(()),
+                    Ok(0) => return Ok(ready.index == 1),
                     Ok(count) => {
                         if ready.index == 0 {
                             incoming.append(&bytes[..count])?;
@@ -140,7 +140,7 @@ pub(crate) fn relay_observed(
 }
 
 /// The public frontend entry point: the same framed v2 stream as `api --session`, locally or through
-/// the authenticated, version-synced master bridge that GUI `--master` views use.
+/// the authenticated master bridge that GUI `--master` views use.
 fn attach(scope: &[u8], arguments: &[OsString]) -> io::Result<i32> {
     let (mut master, mut existing) = (None, false);
     let mut arguments = arguments.iter();
@@ -176,8 +176,8 @@ fn attach(scope: &[u8], arguments: &[OsString]) -> io::Result<i32> {
 const ATTACH_HELP: &str = "\
 worminald attach [--master HOST] [--existing]
 Speak framed Worp v2 on stdin/stdout to this node's daemon, starting it (and restoring its tabs)
-unless --existing. With --master, first authenticate over SSH and sync versions and configuration,
-exactly as `worminal --master` views do, then bridge to that node's daemon. The stream is the same
+unless --existing. With --master, open the installed daemon over SSH and sync versions and
+configuration in the background, as `worminal --master` views do. The stream is the same
 as `api --session`; alternative frontends need only worminal_protocol or `worminald api help session`.
 Under the INPUT feature send KEY/MOUSE/PASTE/WHEEL and the daemon encodes them with live modes.
 ";

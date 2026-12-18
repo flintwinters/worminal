@@ -47,7 +47,7 @@ No drag or rename moves a tab into another host's group, and by default none spl
 ## Sync between devices
 
 `worminald config sync [--prefer local|remote] SSH_ENDPOINT` merges `worminal.yaml` with a peer's. Views run it
-automatically on each master connection, after version sync and before the bridge opens. Conflicts go to the
+in the background on each master connection, after version sync. Conflicts go to the
 daemon log.
 
 - Each node remembers, per peer, the last agreed copy (`$XDG_STATE_HOME/worminal/config-sync/`); the merge is

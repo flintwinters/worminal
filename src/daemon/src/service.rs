@@ -70,6 +70,7 @@ enum Source {
     Files,
     FileSurveys,
     Master(u64),
+    MasterSyncReport(u64),
 }
 
 impl Service {
@@ -640,6 +641,14 @@ impl Service {
                 });
                 sources.push(Source::Master(master.serial));
             }
+            if let Some(fd) = master.sync_report_fd() {
+                interests.push(Interest {
+                    fd,
+                    read: true,
+                    write: false,
+                });
+                sources.push(Source::MasterSyncReport(master.serial));
+            }
         }
         let now = self.now();
         let mut deadline = self.api_waits.values().map(|wait| wait.deadline).min();
@@ -789,6 +798,7 @@ impl Service {
                             files.woken = true;
                         }
                     }
+                    Source::MasterSyncReport(serial) => self.master_sync_report(serial),
                     Source::Master(serial) => {
                         let now = self.now();
                         self.master_ready(serial, ready.read, ready.write, now)?;
