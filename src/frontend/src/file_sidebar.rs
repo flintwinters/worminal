@@ -361,7 +361,11 @@ impl View {
             self.entry_at(y)
                 .and_then(|index| self.targets.borrow()[index].clone())
         };
-        if let Some(action) = target.and_then(|target| action(&target, click)) {
+        let action = target.and_then(|target| action(&target, click));
+        if !matches!(action, Some(Action::Open(_))) {
+            self.widget.grab_focus();
+        }
+        if let Some(action) = action {
             (self.opener)(action);
         }
     }
@@ -718,8 +722,7 @@ fn build(
     );
     view.widget.connect_button_press_event(
         glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
-            move |widget, event| {
-            widget.grab_focus();
+            move |_, event| {
             // GTK follows a quick second press with a separate double-press event; acting on it as well opened
             // a file twice and toggled a folder straight back.
             let click = match event.button() {

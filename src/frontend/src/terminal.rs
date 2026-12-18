@@ -745,21 +745,32 @@ impl Inner {
         let release = event.event_type() == gdk::EventType::ButtonRelease;
         let was_scrolling = !release && self.stop_autoscroll();
         let shift = event.state().contains(gdk::ModifierType::SHIFT_MASK);
-        // `grab_focus` below moves typing here; the app decides whether that makes this tab the current one.
-        if !release {
-            self.emit(Action::Claim);
-        }
-        self.widget.grab_focus();
         let (px, py) = event.position();
         let (x, y) = self.pointer(px, py);
-        if event.button() == 2 && !shift {
-            // A press that ended autoscroll must not restart it; its release is ignored too.
-            if !(release || was_scrolling) {
-                self.start_autoscroll(py);
-            }
-            return;
-        }
         let link_modifier = event.state().contains(gdk::ModifierType::CONTROL_MASK) && !shift;
+        let external_link = if event.button() == 1 && (release || link_modifier) {
+            let state = self.state.borrow();
+            let uri = if release {
+                state.link.as_ref().map(|(url, _, _)| url.clone())
+            } else {
+                link_action::target_at(&state.viewport, x as usize, y as usize)
+                    .map(|target| target.uri)
+            };
+            uri.as_deref().is_some_and(|uri| {
+                matches!(
+                    link_action::resolve(uri),
+                    Some(link_action::Action::Open(_))
+                )
+            })
+        } else {
+            false
+        };
+        if !external_link {
+            if !release {
+                self.emit(Action::Claim);
+            }
+            self.widget.grab_focus();
+        }
         // A Ctrl+press on a link claims the whole click. If the modifiers change before release,
         // consume the release as well so selection and mouse reporting see a matched pair.
         if event.button() == 1 && (release || link_modifier) {
@@ -789,6 +800,13 @@ impl Inner {
                     return;
                 }
             }
+        }
+        if event.button() == 2 && !shift {
+            // A press that ended autoscroll must not restart it; its release is ignored too.
+            if !(release || was_scrolling) {
+                self.start_autoscroll(py);
+            }
+            return;
         }
         // An application reporting the mouse owns unshifted buttons, even when the daemon's
         // live modes encode no report for this one.

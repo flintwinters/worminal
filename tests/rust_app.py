@@ -97,6 +97,67 @@ def web_process_ids(ancestor):
 
 class RustApplicationTest(unittest.TestCase):
 
+    def test_sidebar_links_and_shortcuts_keep_terminal_focus(self):
+        from Xlib import X, display
+        with isolated_display() as env, ExitStack() as cleanup:
+            root = CHECKS / f'sidebar-click-focus-{os.getpid()}'
+            shutil.rmtree(root, ignore_errors=True)
+            root.mkdir(parents=True)
+            self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+            config = root / '.config/worminal/worminal.yaml'
+            config.parent.mkdir(parents=True)
+            config.write_text('worminal: {file_sidebar: true}\n')
+            script = root / 'manage.py'
+            script.write_text('#!/usr/bin/python3\n'
+                              'if False:\n @app.command()\n def check(): pass\n'
+                              'open(".ran", "w").write("yes")\n')
+            script.chmod(0o755)
+            link = root / 'a-file.unknownextension'
+            link.write_text('file')
+            bindir = root / '.bin'
+            bindir.mkdir()
+            opener = bindir / 'xdg-open'
+            opener.write_text('#!/bin/sh\nprintf "%s" "$1" > ' + shlex.quote(str(root / '.opened')) + '\n')
+            opener.chmod(0o755)
+            env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / '.config'),
+                       PATH=str(bindir) + os.pathsep + env['PATH'])
+            env.pop('WAYLAND_DISPLAY', None)
+            app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Sidebar focus',
+                                    '-e', '/bin/sh', '-c', 'exec sleep 60'], cwd=root, env=env,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            self.addCleanup(lambda: self.stop(app))
+            wid = window(env, app)
+            xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
+            xdo('windowmove', wid, '0', '0')
+            size_window(env, wid, 900, 500)
+            server = display.Display(env['DISPLAY'])
+            cleanup.callback(server.close)
+            view = server.create_resource_object('window', int(wid))
+            deadline = time.monotonic() + 10
+            edge = None
+            while not edge:
+                edge = faint_edge(view)
+                self.assertLess(time.monotonic(), deadline, 'sidebar did not appear')
+                time.sleep(.05)
+            xdo('windowfocus', '--sync', wid)
+            xdo('mousemove', '--window', wid, str(edge + 60), '250', 'click', '1')
+            time.sleep(.5)
+            border = lambda: image_bytes(view.get_image(edge, 250, 1, 1, X.ZPixmap, 0xffffffff))[:3]
+            terminal_focus = border()
+            xdo('mousemove', '--window', wid, '30', '490', 'click', '1')
+            while not (root / '.ran').exists():
+                self.assertLess(time.monotonic(), deadline, 'shortcut did not run')
+                time.sleep(.05)
+            time.sleep(.2)
+            self.assertEqual(border(), terminal_focus, 'shortcut click focused the sidebar')
+            first_row = 37 + 2 * round(edge / 20)
+            xdo('mousemove', '--window', wid, '30', str(first_row), 'click', '1')
+            while not (root / '.opened').exists():
+                self.assertLess(time.monotonic(), deadline, 'file did not open')
+                time.sleep(.05)
+            self.assertEqual((root / '.opened').read_text(), str(link))
+            self.assertEqual(border(), terminal_focus, 'file click focused the sidebar')
+
     def test_file_sidebar_stop_shortcut(self):
         self.check_file_sidebar_stop_shortcut(False)
 
@@ -464,7 +525,10 @@ class RustApplicationTest(unittest.TestCase):
                 root.mkdir(parents=True)
                 self.addCleanup(shutil.rmtree, root, ignore_errors=True)
                 typed = root / 'typed.txt'
-                env.update(GDK_BACKEND='x11')
+                config = root / 'config/worminal/worminal.yaml'
+                config.parent.mkdir(parents=True)
+                config.write_text('worminal: {file_sidebar: false}\n')
+                env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'))
                 env.pop('WAYLAND_DISPLAY', None)
                 if connection:
                     env['PATH'] = str(ROOT / 'tests/fixtures/preview-master') + os.pathsep + env['PATH']

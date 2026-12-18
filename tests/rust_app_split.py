@@ -41,6 +41,42 @@ def fix_size(root, xdo, wid, width, height):
 class SplitPaneTest(unittest.TestCase):
     RED, BLUE = (200, 30, 30), (20, 40, 210)
 
+    def test_opening_a_link_in_another_pane_preserves_focus(self):
+        root = CHECKS / f'split-link-focus-{os.getpid()}'
+        shutil.rmtree(root, ignore_errors=True)
+        root.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        opener = root / 'xdg-open'
+        opener.write_text('#!/bin/sh\nprintf "%s" "$1" > ' + shlex.quote(str(root / 'opened')) + '\n')
+        opener.chmod(0o755)
+        script = ("i=0; while [ \"$i\" -lt 100 ]; do "
+                  "printf 'https://example.invalid/example-long-link\\n'; i=$((i+1)); done; "
+                  f'touch {shlex.quote(str(root / "ready"))}; exec sleep 60')
+        with isolated_display() as env, ExitStack() as cleanup:
+            env['PATH'] = str(root) + os.pathsep + env['PATH']
+            window = self.colored_split_window(env, cleanup, then='/bin/sh -c ' + shlex.quote(script))
+            xdo, wid, wait_for = window.xdo, window.wid, window.wait_for
+            xdo('mousemove', '--window', wid, '40', '8', 'mousedown', '1')
+            for step in range(1, 11):
+                xdo('mousemove', '--window', wid, str(40 + 848 * step // 10), str(8 + 250 * step // 10))
+                time.sleep(.02)
+            xdo('mouseup', '1')
+            wait_for(self.BLUE, self.RED, 'split panes did not appear')
+            title = lambda: subprocess.check_output(['xdotool', 'getwindowname', wid], env=env, text=True).strip()
+            self.assertEqual(title(), 'red')
+            window.trigger()
+            deadline = time.monotonic() + 8
+            while not (root / 'ready').exists():
+                self.assertLess(time.monotonic(), deadline, 'link did not appear')
+                time.sleep(.05)
+            time.sleep(.3)
+            xdo('mousemove', '--window', wid, '30', '250', 'keydown', 'ctrl', 'click', '1', 'keyup', 'ctrl')
+            while not (root / 'opened').exists():
+                self.assertLess(time.monotonic(), deadline, 'link did not open')
+                time.sleep(.05)
+            self.assertEqual((root / 'opened').read_text(), 'https://example.invalid/example-long-link')
+            self.assertEqual(title(), 'red', 'opening the link selected its pane')
+
     def colored_split_window(self, env, cleanup, then=None):
         """A 900x500 window whose two terminal tabs repaint red and blue (titled so), the blue one selected; probes
         for its pixels. With `then`, the first blue shell runs that command once `trigger()` is called."""

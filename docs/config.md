@@ -93,7 +93,8 @@ daemon log.
   its foreground process group. When the command exits, its row turns green for status 0 and red for a nonzero
   status. The listing daemon reads the commands statically and rereads them when it
   is saved. It recognizes Typer/Click command decorators, direct Typer registrations, named Typer groups and
-  argparse subparsers. It skips hidden commands, known Typer child commands and shell-unsafe names.
+  argparse subparsers. It skips hidden commands, known Typer child commands and shell-unsafe names. Clicking a
+  shortcut or opening a file leaves keyboard focus in the current pane.
 - `worminal.file_colors` styles sidebar names in Worminal words, resolved by the listing daemon so a remote tab
   shows its master's colors. The daemon never reads `LS_COLORS`; `worminald config import-ls-colors` translates
   the invoking shell's value once, replacing earlier `file_colors` and reporting codes it cannot carry.
