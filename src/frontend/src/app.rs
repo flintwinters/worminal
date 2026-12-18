@@ -296,7 +296,7 @@ struct App {
     config: Config,
     fonts: Rc<RefCell<Fonts>>,
     pages: RefCell<Vec<Page>>,
-    shortcuts: RefCell<Vec<(PathBuf, String, Option<String>, u32)>>,
+    shortcuts: RefCell<Vec<(PathBuf, String, Option<String>, u32, Option<u8>)>>,
     active: Cell<u32>,
     syncing: Cell<bool>,
     primary: Rc<Link>,
@@ -747,12 +747,14 @@ impl App {
                     .strip_prefix(worminal_protocol::worp::launch::SHORTCUT_PREFIX)?;
                 let separator = bytes.iter().position(|byte| *byte == 0)?;
                 let directory = &bytes[..separator];
-                let name = &bytes[separator + 1..];
+                let name_and_status = &bytes[separator + 1..];
+                let name = name_and_status.split(|byte| *byte == 0).next()?;
                 Some((
                     PathBuf::from(OsString::from_vec(directory.to_vec())),
                     String::from_utf8(name.to_vec()).ok()?,
                     (!tab.host.is_empty()).then(|| text(&tab.host)),
                     tab.id,
+                    worminal_protocol::worp::launch::shortcut_status(&tab.url),
                 ))
             })
             .collect();

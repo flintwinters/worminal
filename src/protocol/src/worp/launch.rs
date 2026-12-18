@@ -8,9 +8,22 @@ pub const RESTORE_ROWS: u32 = 24;
 pub const RESTORE_ENV_NAME: &std::ffi::CStr = c"WORMINAL_RESTORE";
 /// Wrapper used by the sidebar so the owning daemon can observe shortcut completion.
 pub const SHORTCUT_SCRIPT: &str =
-    "./manage.py \"$1\"; printf '\\033]133;D;worminal-shortcut\\007'; exec \"${SHELL:-/bin/sh}\"";
+    "./manage.py \"$1\"; status=$?; printf '\\033]133;D;worminal-shortcut:%s\\007' \"$status\"; exec \"${SHELL:-/bin/sh}\"";
 pub const SHORTCUT_MARKER: &[u8] = b"worminal-shortcut";
 pub const SHORTCUT_PREFIX: &[u8] = b"worminal-shortcut\0";
+
+/// A completed shortcut appends a NUL and the decimal shell exit status to its metadata.
+pub fn shortcut_status(metadata: &[u8]) -> Option<u8> {
+    let metadata = metadata.strip_prefix(SHORTCUT_PREFIX)?;
+    let mut fields = metadata.split(|byte| *byte == 0);
+    fields.next()?;
+    fields.next()?;
+    let status = fields.next()?;
+    if fields.next().is_some() {
+        return None;
+    }
+    std::str::from_utf8(status).ok()?.parse().ok()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {

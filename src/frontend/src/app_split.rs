@@ -319,10 +319,10 @@ impl App {
                         self.shortcuts
                             .borrow()
                             .iter()
-                            .filter(|(directory, _, owner, _)| {
+                            .filter(|(directory, _, owner, _, _)| {
                                 directory.as_os_str().as_bytes() == list.directory && *owner == host
                             })
-                            .map(|(_, name, _, tab)| (name.clone(), *tab))
+                            .map(|(_, name, _, tab, status)| (name.clone(), *tab, *status))
                             .collect()
                     })
                     .unwrap_or_default();

@@ -90,7 +90,8 @@ daemon log.
 - When the listed folder has a `manage.py`, its commands are listed like files at the bottom of the sidebar, below a rule,
   taking at most half of it (the wheel scrolls the rest). Clicking one runs `./manage.py NAME` in a background
   terminal, and middle-clicking opens its terminal. A running command has a × at the right of its row that stops
-  its foreground process group. The listing daemon reads the commands statically and rereads them when it
+  its foreground process group. When the command exits, its row turns green for status 0 and red for a nonzero
+  status. The listing daemon reads the commands statically and rereads them when it
   is saved. It recognizes Typer/Click command decorators, direct Typer registrations, named Typer groups and
   argparse subparsers. It skips hidden commands, known Typer child commands and shell-unsafe names.
 - `worminal.file_colors` styles sidebar names in Worminal words, resolved by the listing daemon so a remote tab

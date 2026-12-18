@@ -312,7 +312,10 @@ impl Tab {
             return;
         };
         let pid = terminal.pty.live_pid();
-        if self.shortcut.is_some() && self.shortcut_process.is_none() {
+        if self.shortcut.as_deref().is_some_and(|metadata| {
+            worminal_protocol::worp::launch::shortcut_status(metadata).is_none()
+        }) && self.shortcut_process.is_none()
+        {
             if let Some(group) = terminal
                 .pty
                 .fd()
@@ -424,9 +427,15 @@ impl Tab {
                 .url
                 .clone()
                 .or_else(|| {
-                    (self.remote.is_some() || self.shortcut_process.is_some())
-                        .then(|| self.shortcut.clone())
-                        .flatten()
+                    (self.remote.is_some()
+                        || self.shortcut_process.is_some()
+                        || self
+                            .shortcut
+                            .as_deref()
+                            .and_then(worminal_protocol::worp::launch::shortcut_status)
+                            .is_some())
+                    .then(|| self.shortcut.clone())
+                    .flatten()
                 })
                 .unwrap_or_default(),
             mode: self.mode,
@@ -646,12 +655,31 @@ impl Tab {
                     }
                 }
                 terminal::WORMINAL_SHELL => {
-                    if event.argument == b'D' as i32
-                        && event.data == worminal_protocol::worp::launch::SHORTCUT_MARKER
-                    {
-                        self.shortcut = None;
-                        self.shortcut_process = None;
-                        self.catalog_dirty = true;
+                    if event.argument == b'D' as i32 {
+                        let marker = worminal_protocol::worp::launch::SHORTCUT_MARKER;
+                        if let Some(status) = event
+                            .data
+                            .strip_prefix(marker)
+                            .and_then(|s| s.strip_prefix(b":"))
+                            .and_then(|s| std::str::from_utf8(s).ok())
+                            .and_then(|s| s.parse::<u8>().ok())
+                        {
+                            if let Some(metadata) = &mut self.shortcut {
+                                if worminal_protocol::worp::launch::shortcut_status(metadata)
+                                    .is_none()
+                                {
+                                    metadata.push(0);
+                                    metadata.extend_from_slice(status.to_string().as_bytes());
+                                    self.shortcut_process = None;
+                                    self.catalog_dirty = true;
+                                }
+                            }
+                        } else if event.data == marker && self.shortcut.is_some() {
+                            // A shortcut launched by the previous version carries no exit status.
+                            self.shortcut = None;
+                            self.shortcut_process = None;
+                            self.catalog_dirty = true;
+                        }
                     }
                     self.shell.event(event.argument, &event.data);
                     let engine = &mut self.terminal.as_mut().unwrap().engine;

@@ -112,12 +112,14 @@ class RustApplicationTest(unittest.TestCase):
             self.addCleanup(shutil.rmtree, root, ignore_errors=True)
             config = root / 'config/worminal/worminal.yaml'
             config.parent.mkdir(parents=True)
-            config.write_text('worminal: {file_sidebar: true}\n')
+            config.write_text("worminal: {file_sidebar: true}\n"
+                              "colors: {normal: {red: '#ff0000', green: '#00ff00'}}\n")
             script = root / 'manage.py'
-            script.write_text('#!/usr/bin/python3\nimport os, time\n'
+            script.write_text('#!/usr/bin/python3\nimport os, sys, time\n'
                               'if False:\n @app.command()\n def serve(): pass\n'
                               'open("running", "w").write(str(os.getpid()))\n'
-                              'time.sleep(3)\n')
+                              'time.sleep(3)\n'
+                              'sys.exit(int(open("exit-code").read()) if os.path.exists("exit-code") else 0)\n')
             script.chmod(0o755)
             env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'))
             env.pop('WAYLAND_DISPLAY', None)
@@ -137,7 +139,7 @@ class RustApplicationTest(unittest.TestCase):
             server = display.Display(env['DISPLAY'])
             cleanup.callback(server.close)
             view = server.create_resource_object('window', int(wid))
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + 25
             edge = None
             while not edge:
                 edge = faint_edge(view)
@@ -147,6 +149,8 @@ class RustApplicationTest(unittest.TestCase):
             xdo('mousemove', '--window', wid, str(edge - 8), '490')
             def stop_area():
                 return image_bytes(view.get_image(edge - 20, 480, 18, 18, X.ZPixmap, 0xffffffff))
+            def row_color():
+                return tuple(image_bytes(view.get_image(edge - 30, 490, 1, 1, X.ZPixmap, 0xffffffff))[:3][::-1])
             before = stop_area()
             xdo('mousemove', '--window', wid, '30', '490', 'click', '1')
             while not (root / 'running').exists():
@@ -164,8 +168,8 @@ class RustApplicationTest(unittest.TestCase):
             while Path(f'/proc/{pid}').exists():
                 self.assertLess(time.monotonic(), deadline, 'shortcut process did not stop')
                 time.sleep(.05)
-            while stop_area() != before:
-                self.assertLess(time.monotonic(), deadline, 'stop control did not disappear')
+            while row_color() != (255, 0, 0):
+                self.assertLess(time.monotonic(), deadline, 'stopped shortcut did not turn red')
                 time.sleep(.05)
             self.assertIsNone(app.poll())
             # A second run that exits normally must clear the control as well.
@@ -175,11 +179,17 @@ class RustApplicationTest(unittest.TestCase):
                 self.assertLess(time.monotonic(), deadline, 'second shortcut did not start')
                 time.sleep(.05)
             xdo('mousemove', '--window', wid, str(edge - 8), '490')
-            while stop_area() == before:
-                self.assertLess(time.monotonic(), deadline, 'second stop control did not appear')
+            while row_color() != (0, 255, 0):
+                self.assertLess(time.monotonic(), deadline, 'successful shortcut did not turn green')
                 time.sleep(.05)
-            while stop_area() != before:
-                self.assertLess(time.monotonic(), deadline, 'finished shortcut still has a stop control')
+            (root / 'running').unlink()
+            (root / 'exit-code').write_text('7')
+            xdo('mousemove', '--window', wid, '30', '490', 'click', '1')
+            while not (root / 'running').exists():
+                self.assertLess(time.monotonic(), deadline, 'failing shortcut did not start')
+                time.sleep(.05)
+            while row_color() != (255, 0, 0):
+                self.assertLess(time.monotonic(), deadline, 'failed shortcut did not turn red')
                 time.sleep(.05)
 
     def test_file_sidebar_shortcut_runs_in_background_or_new_tab(self):

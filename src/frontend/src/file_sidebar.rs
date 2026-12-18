@@ -268,7 +268,7 @@ struct View {
     wheel: Cell<f64>,
     /// The listed directory's `manage.py` commands, listed below the entries.
     commands: RefCell<Vec<String>>,
-    running: RefCell<Vec<(String, u32)>>,
+    running: RefCell<Vec<(String, u32, Option<u8>)>>,
     /// The command under the pointer, as an index into `commands`, and the first command shown.
     command_hover: Cell<Option<usize>>,
     command_top: Cell<usize>,
@@ -339,11 +339,11 @@ impl View {
                 if click == Click::Primary
                     && x >= f64::from(self.widget.allocated_width() - self.metrics().width * 2)
                 {
-                    if let Some((_, tab)) = self
+                    if let Some((_, tab, _)) = self
                         .running
                         .borrow()
                         .iter()
-                        .find(|(running, _)| *running == name)
+                        .find(|(running, _, status)| *running == name && status.is_none())
                     {
                         (self.opener)(Action::Stop(*tab));
                         return;
@@ -451,21 +451,21 @@ impl View {
             cr.rectangle(0.0, self.commands_top(metrics), f64::from(width), 1.0);
             cr.fill()?;
         }
-        self.draw_commands(cr, metrics, &palette.color(FG))
+        self.draw_commands(cr, metrics, &palette)
     }
     /// Each command is a line drawn like a plain file entry, the last ending at the bottom edge.
     fn draw_commands(
         &self,
         cr: &cairo::Context,
         metrics: Metrics,
-        foreground: &gdk::RGBA,
+        palette: &Palette,
     ) -> Result<(), cairo::Error> {
         let commands = self.commands.borrow();
         let rows = self.command_lines(metrics);
         let top = scrolled(self.command_top.get(), 0, commands.len(), rows);
         self.command_top.set(top);
         let origin = self.commands_top(metrics);
-        paint::source(cr, foreground);
+        let foreground = palette.color(FG);
         for (row, index) in (top..commands.len()).take(rows).enumerate() {
             let hovered = self.command_hover.get() == Some(index);
             self.layout
@@ -476,12 +476,30 @@ impl View {
                 0.0,
                 origin + f64::from(i32::try_from(row).unwrap_or(0) * metrics.height),
             );
+            // The newest launch supplies the result, while any active launch retains its stop control.
+            if let Some((_, _, Some(status))) = self
+                .running
+                .borrow()
+                .iter()
+                .filter(|(name, _, _)| name == &commands[index])
+                .max_by_key(|(_, tab, _)| tab)
+            {
+                paint::source(cr, &palette.color(if *status == 0 { 2 } else { 1 }));
+                cr.rectangle(
+                    0.0,
+                    0.0,
+                    f64::from(self.widget.allocated_width()),
+                    f64::from(metrics.height),
+                );
+                cr.fill()?;
+            }
+            paint::source(cr, &foreground);
             let shown = self.show(cr, &commands[index], 0, metrics, None);
             if self
                 .running
                 .borrow()
                 .iter()
-                .any(|(name, _)| name == &commands[index])
+                .any(|(name, _, status)| name == &commands[index] && status.is_none())
             {
                 cr.save()?;
                 cr.translate(
@@ -571,7 +589,7 @@ impl FileSidebar {
         fonts: &Rc<RefCell<Fonts>>,
         palette: &Rc<RefCell<Palette>>,
         list: Option<&FileList>,
-        running: Vec<(String, u32)>,
+        running: Vec<(String, u32, Option<u8>)>,
         select: bool,
     ) {
         let view = match (&mut *self.0.borrow_mut(), list) {
