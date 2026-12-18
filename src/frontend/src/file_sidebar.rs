@@ -83,6 +83,8 @@ pub enum Action {
     Terminal(PathBuf),
     /// Run a listed command in a new terminal on the listed directory's host.
     Run(PathBuf, String, bool),
+    /// Stop a running shortcut terminal.
+    Stop(u32),
 }
 
 /// What `click` on a line `target` does: a file opens; a folder toggles, browses on the right button and opens a
@@ -266,6 +268,7 @@ struct View {
     wheel: Cell<f64>,
     /// The listed directory's `manage.py` commands, listed below the entries.
     commands: RefCell<Vec<String>>,
+    running: RefCell<Vec<(String, u32)>>,
     /// The command under the pointer, as an index into `commands`, and the first command shown.
     command_hover: Cell<Option<usize>>,
     command_top: Cell<usize>,
@@ -329,15 +332,25 @@ impl View {
         }
     }
     /// Act on the header, entry or command at pixel row `y`.
-    fn open(&self, y: f64, click: Click) {
+    fn open(&self, x: f64, y: f64, click: Click) {
         if let Some(index) = self.command_at(y) {
             if matches!(click, Click::Primary | Click::Middle) {
+                let name = self.commands.borrow()[index].clone();
+                if click == Click::Primary
+                    && x >= f64::from(self.widget.allocated_width() - self.metrics().width * 2)
+                {
+                    if let Some((_, tab)) = self
+                        .running
+                        .borrow()
+                        .iter()
+                        .find(|(running, _)| *running == name)
+                    {
+                        (self.opener)(Action::Stop(*tab));
+                        return;
+                    }
+                }
                 let directory = PathBuf::from(OsStr::from_bytes(&self.directory.borrow().0));
-                (self.opener)(Action::Run(
-                    directory,
-                    self.commands.borrow()[index].clone(),
-                    click == Click::Middle,
-                ));
+                (self.opener)(Action::Run(directory, name, click == Click::Middle));
             }
             return;
         }
@@ -464,6 +477,20 @@ impl View {
                 origin + f64::from(i32::try_from(row).unwrap_or(0) * metrics.height),
             );
             let shown = self.show(cr, &commands[index], 0, metrics, None);
+            if self
+                .running
+                .borrow()
+                .iter()
+                .any(|(name, _)| name == &commands[index])
+            {
+                cr.save()?;
+                cr.translate(
+                    f64::from(self.widget.allocated_width() - 2 * metrics.width),
+                    0.0,
+                );
+                self.show(cr, "×", 0, metrics, None)?;
+                cr.restore()?;
+            }
             cr.restore()?;
             shown?;
         }
@@ -544,6 +571,7 @@ impl FileSidebar {
         fonts: &Rc<RefCell<Fonts>>,
         palette: &Rc<RefCell<Palette>>,
         list: Option<&FileList>,
+        running: Vec<(String, u32)>,
         select: bool,
     ) {
         let view = match (&mut *self.0.borrow_mut(), list) {
@@ -570,6 +598,7 @@ impl FileSidebar {
             view.command_top.set(0);
         }
         *view.commands.borrow_mut() = commands;
+        *view.running.borrow_mut() = running;
         *view.directory.borrow_mut() = directory;
         *view.lines.borrow_mut() = lines;
         *view.targets.borrow_mut() = targets;
@@ -635,6 +664,7 @@ fn build(
         top: Cell::new(0),
         wheel: Cell::new(0.0),
         commands: RefCell::new(Vec::new()),
+        running: RefCell::new(Vec::new()),
         command_hover: Cell::new(None),
         command_top: Cell::new(0),
     });
@@ -681,7 +711,7 @@ fn build(
                 _ => return glib::Propagation::Stop,
             };
             if event.event_type() == gdk::EventType::ButtonPress {
-                view.open(event.position().1, click);
+                view.open(event.position().0, event.position().1, click);
             }
             glib::Propagation::Stop
         }),

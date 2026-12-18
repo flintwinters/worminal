@@ -165,6 +165,7 @@ pub fn decode(packet: Packet) -> io::Result<Option<Command>> {
             0 => ControlAction::TogglePrinter,
             1 => ControlAction::PrintScreen,
             2 => ControlAction::Break,
+            3 => ControlAction::StopShortcut,
             _ => return Err(invalid()),
         }),
         WIRE_FOCUS_STATE => CommandKind::FocusState(match integer(&packet.body)? {
@@ -378,6 +379,7 @@ pub fn encode(command: &Command) -> io::Result<Packet> {
                 ControlAction::TogglePrinter => 0,
                 ControlAction::PrintScreen => 1,
                 ControlAction::Break => 2,
+                ControlAction::StopShortcut => 3,
             })?;
             WIRE_CONTROL
         }

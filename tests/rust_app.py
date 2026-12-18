@@ -97,6 +97,91 @@ def web_process_ids(ancestor):
 
 class RustApplicationTest(unittest.TestCase):
 
+    def test_file_sidebar_stop_shortcut(self):
+        self.check_file_sidebar_stop_shortcut(False)
+
+    def test_file_sidebar_stop_remote_shortcut(self):
+        self.check_file_sidebar_stop_shortcut(True)
+
+    def check_file_sidebar_stop_shortcut(self, remote):
+        from Xlib import X, display
+        with isolated_display() as env, ExitStack() as cleanup:
+            root = CHECKS / f'file-shortcut-stop-{os.getpid()}'
+            shutil.rmtree(root, ignore_errors=True)
+            root.mkdir(parents=True)
+            self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+            config = root / 'config/worminal/worminal.yaml'
+            config.parent.mkdir(parents=True)
+            config.write_text('worminal: {file_sidebar: true}\n')
+            script = root / 'manage.py'
+            script.write_text('#!/usr/bin/python3\nimport os, time\n'
+                              'if False:\n @app.command()\n def serve(): pass\n'
+                              'open("running", "w").write(str(os.getpid()))\n'
+                              'time.sleep(3)\n')
+            script.chmod(0o755)
+            env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'))
+            env.pop('WAYLAND_DISPLAY', None)
+            if remote:
+                env.update(PATH=str(ROOT / 'tests/fixtures/preview-master') + os.pathsep + env['PATH'],
+                           WORMINAL_TEST_DAEMON=str(runtime_binary('worminald')))
+            app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Shortcut stop',
+                                    *(['--master', 'preview-test'] if remote else []),
+                                    '-e', '/bin/sh', '-c',
+                                    f'cd {shlex.quote(str(root))}; exec sleep 60'], cwd=root, env=env,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            self.addCleanup(lambda: self.stop(app))
+            wid = window(env, app)
+            xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
+            xdo('windowmove', wid, '0', '0')
+            size_window(env, wid, 900, 500)
+            server = display.Display(env['DISPLAY'])
+            cleanup.callback(server.close)
+            view = server.create_resource_object('window', int(wid))
+            deadline = time.monotonic() + 10
+            edge = None
+            while not edge:
+                edge = faint_edge(view)
+                self.assertLess(time.monotonic(), deadline, 'sidebar did not appear')
+                time.sleep(.05)
+            time.sleep(2 if remote else .3)
+            xdo('mousemove', '--window', wid, str(edge - 8), '490')
+            def stop_area():
+                return image_bytes(view.get_image(edge - 20, 480, 18, 18, X.ZPixmap, 0xffffffff))
+            before = stop_area()
+            xdo('mousemove', '--window', wid, '30', '490', 'click', '1')
+            while not (root / 'running').exists():
+                if time.monotonic() >= deadline:
+                    result = subprocess.run([str(runtime_binary('worminald')), 'api', 'list'],
+                                            env=env, capture_output=True, text=True, timeout=3)
+                    self.fail(f'shortcut did not start; tabs: {result.stdout}; error: {result.stderr}')
+                time.sleep(.05)
+            pid = int((root / 'running').read_text())
+            xdo('mousemove', '--window', wid, str(edge - 8), '490')
+            while stop_area() == before:
+                self.assertLess(time.monotonic(), deadline, 'stop control did not appear')
+                time.sleep(.05)
+            xdo('click', '1')
+            while Path(f'/proc/{pid}').exists():
+                self.assertLess(time.monotonic(), deadline, 'shortcut process did not stop')
+                time.sleep(.05)
+            while stop_area() != before:
+                self.assertLess(time.monotonic(), deadline, 'stop control did not disappear')
+                time.sleep(.05)
+            self.assertIsNone(app.poll())
+            # A second run that exits normally must clear the control as well.
+            (root / 'running').unlink()
+            xdo('mousemove', '--window', wid, '30', '490', 'click', '1')
+            while not (root / 'running').exists():
+                self.assertLess(time.monotonic(), deadline, 'second shortcut did not start')
+                time.sleep(.05)
+            xdo('mousemove', '--window', wid, str(edge - 8), '490')
+            while stop_area() == before:
+                self.assertLess(time.monotonic(), deadline, 'second stop control did not appear')
+                time.sleep(.05)
+            while stop_area() != before:
+                self.assertLess(time.monotonic(), deadline, 'finished shortcut still has a stop control')
+                time.sleep(.05)
+
     def test_file_sidebar_shortcut_runs_in_background_or_new_tab(self):
         with isolated_display() as env, ExitStack() as cleanup:
             root = CHECKS / f'file-shortcut-{os.getpid()}'

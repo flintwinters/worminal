@@ -146,6 +146,10 @@ pub(crate) struct Tab {
     next_output_directory: i64,
     pub clipboard: Vec<u8>,
     pub url: Option<Vec<u8>>,
+    /// Running sidebar shortcut, encoded for catalog delivery to all views.
+    pub shortcut: Option<Vec<u8>>,
+    /// Pin the shortcut's foreground process so a later shell command cannot receive its stop request.
+    pub shortcut_process: Option<crate::process::PinnedProcess>,
     pub colors: Option<Vec<Option<Vec<u8>>>>,
     pub mode: u32,
     pub cursor: u32,
@@ -201,6 +205,16 @@ impl Tab {
         } else {
             launch.directory.clone()
         };
+        if launch.arguments.len() == 5
+            && launch.arguments[2] == worminal_protocol::worp::launch::SHORTCUT_SCRIPT
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let mut metadata = worminal_protocol::worp::launch::SHORTCUT_PREFIX.to_vec();
+            metadata.extend_from_slice(&tab.directory);
+            metadata.push(0);
+            metadata.extend_from_slice(launch.arguments[4].as_os_str().as_bytes());
+            tab.shortcut = Some(metadata);
+        }
         tab.cursor = WORKSPACE_INITIAL_CURSOR;
         tab.controller = client;
         if launch.output == b"-" {
@@ -238,6 +252,8 @@ impl Tab {
             next_output_directory: 0,
             clipboard: Vec::new(),
             url: None,
+            shortcut: None,
+            shortcut_process: None,
             colors: None,
             mode: 0,
             cursor: 0,
@@ -296,6 +312,21 @@ impl Tab {
             return;
         };
         let pid = terminal.pty.live_pid();
+        if self.shortcut.is_some() && self.shortcut_process.is_none() {
+            if let Some(group) = terminal
+                .pty
+                .fd()
+                .and_then(crate::ssh::foreground_group)
+                .filter(|group| *group != pid && pid > 0)
+            {
+                if let Ok(process) = crate::process::PinnedProcess::prepare(group) {
+                    if process.live_pid() != 0 {
+                        self.shortcut_process = Some(process);
+                        self.catalog_dirty = true;
+                    }
+                }
+            }
+        }
         // A shell still entering its launch directory keeps the directory it was launched for.
         let bytes = if pid > 0 {
             terminal
@@ -389,7 +420,15 @@ impl Tab {
             } else {
                 TabKind::Terminal
             },
-            url: self.url.clone().unwrap_or_default(),
+            url: self
+                .url
+                .clone()
+                .or_else(|| {
+                    (self.remote.is_some() || self.shortcut_process.is_some())
+                        .then(|| self.shortcut.clone())
+                        .flatten()
+                })
+                .unwrap_or_default(),
             mode: self.mode,
             cursor: self.cursor,
             title: self.title.clone(),
@@ -607,6 +646,13 @@ impl Tab {
                     }
                 }
                 terminal::WORMINAL_SHELL => {
+                    if event.argument == b'D' as i32
+                        && event.data == worminal_protocol::worp::launch::SHORTCUT_MARKER
+                    {
+                        self.shortcut = None;
+                        self.shortcut_process = None;
+                        self.catalog_dirty = true;
+                    }
                     self.shell.event(event.argument, &event.data);
                     let engine = &mut self.terminal.as_mut().unwrap().engine;
                     self.output

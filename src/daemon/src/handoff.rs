@@ -106,8 +106,12 @@ fn decode_tab(
     tab.initial_title = string(&mut payload)?;
     tab.directory = string(&mut payload)?;
     tab.clipboard = string(&mut payload)?;
-    let url = string(&mut payload)?;
-    tab.url = (browser != 0).then_some(url);
+    let url = payload.string()?.to_vec();
+    if browser != 0 {
+        tab.url = Some(url);
+    } else if url.starts_with(worminal_protocol::worp::launch::SHORTCUT_PREFIX) {
+        tab.shortcut = Some(url);
+    }
     tab.mode = mode;
     tab.cursor = style;
     if payload.u32()? as usize != worminal_config::COLOR_COUNT {
@@ -170,7 +174,10 @@ fn encode_tab(tab: &mut Tab, file: &mut File) -> io::Result<()> {
         &tab.initial_title,
         &tab.directory,
         &tab.clipboard,
-        tab.url.as_deref().unwrap_or_default(),
+        tab.url
+            .as_deref()
+            .or(tab.shortcut.as_deref())
+            .unwrap_or_default(),
     ] {
         body.put_string(field)?;
     }

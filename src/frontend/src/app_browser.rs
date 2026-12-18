@@ -104,13 +104,19 @@ impl App {
             ),
             Action::Browse(path) => self.send(tab, CommandKind::BrowseDirectory(bytes(path))),
             Action::Terminal(path) => self.open_terminal(tab, Some(path), Vec::new()),
+            Action::Stop(shortcut) => self.send(
+                shortcut,
+                CommandKind::Control(
+                    worminal_protocol::worp::commands::ControlAction::StopShortcut,
+                ),
+            ),
             Action::Run(directory, command, select) => self.open_terminal_with_mode(
                 tab,
                 Some(directory),
                 [
                     "sh",
                     "-ic",
-                    "./manage.py \"$1\"; exec \"${SHELL:-/bin/sh}\"",
+                    worminal_protocol::worp::launch::SHORTCUT_SCRIPT,
                     "sh",
                     &command,
                 ]

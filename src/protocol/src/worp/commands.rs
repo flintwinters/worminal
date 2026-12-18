@@ -15,6 +15,7 @@ pub enum ControlAction {
     TogglePrinter,
     PrintScreen,
     Break,
+    StopShortcut,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionOperation {

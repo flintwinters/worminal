@@ -422,6 +422,27 @@ impl Service {
                 );
             }
             CommandKind::Control(action) => {
+                if action == ControlAction::StopShortcut {
+                    let tab = &mut self.tabs[index];
+                    if let Some(process) = &tab.shortcut_process {
+                        let group = process.live_pid();
+                        if group > 0
+                            && tab
+                                .terminal
+                                .as_ref()
+                                .and_then(|terminal| terminal.pty.fd())
+                                .and_then(crate::ssh::foreground_group)
+                                == Some(group)
+                        {
+                            // The shell starts the shortcut in its own foreground process group.
+                            // Signalling the group also stops children started by the command.
+                            unsafe {
+                                libc::kill(-group, libc::SIGKILL);
+                            }
+                        }
+                    }
+                    return Ok(());
+                }
                 self.take_control(index, client);
                 self.tabs[index].print_client = Some(client);
                 let terminal = self.tabs[index].terminal.as_mut().unwrap();

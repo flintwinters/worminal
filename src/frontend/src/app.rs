@@ -296,6 +296,7 @@ struct App {
     config: Config,
     fonts: Rc<RefCell<Fonts>>,
     pages: RefCell<Vec<Page>>,
+    shortcuts: RefCell<Vec<(PathBuf, String, Option<String>, u32)>>,
     active: Cell<u32>,
     syncing: Cell<bool>,
     primary: Rc<Link>,
@@ -422,6 +423,7 @@ impl App {
             browser_hover_id: Cell::new(None),
             status_deadline: Cell::new(None),
             pages: RefCell::new(Vec::new()),
+            shortcuts: RefCell::new(Vec::new()),
             active: Cell::new(0),
             syncing: Cell::new(false),
             primary: Link::new(),
@@ -735,6 +737,25 @@ impl App {
         reason = "catalog import applies tab, focus and title changes in one pass"
     )]
     fn catalog(self: &Rc<Self>, catalog: &Catalog) -> io::Result<()> {
+        use std::os::unix::ffi::OsStringExt;
+        *self.shortcuts.borrow_mut() = catalog
+            .tabs
+            .iter()
+            .filter_map(|tab| {
+                let bytes = tab
+                    .url
+                    .strip_prefix(worminal_protocol::worp::launch::SHORTCUT_PREFIX)?;
+                let separator = bytes.iter().position(|byte| *byte == 0)?;
+                let directory = &bytes[..separator];
+                let name = &bytes[separator + 1..];
+                Some((
+                    PathBuf::from(OsString::from_vec(directory.to_vec())),
+                    String::from_utf8(name.to_vec()).ok()?,
+                    (!tab.host.is_empty()).then(|| text(&tab.host)),
+                    tab.id,
+                ))
+            })
+            .collect();
         let link = self.primary.clone();
         let closed = catalog.closed;
         let fallback = catalog.fallback;
@@ -891,6 +912,7 @@ impl App {
             self.rebuild();
         }
         self.syncing.set(false);
+        self.show_sidebar(&self.focused_pane());
         let requested = link.requested.replace(0);
         let active = self.active.get();
         // Tabs that appear never move the selection unless the user asked for their master.

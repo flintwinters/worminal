@@ -792,6 +792,11 @@ impl Service {
             tab.directory = directory.to_vec();
             tab.ssh_user = user.map(<[u8]>::to_vec);
             tab.url = (record.kind == TabKind::Browser).then(|| record.url.clone());
+            tab.shortcut = (record.kind == TabKind::Terminal
+                && record
+                    .url
+                    .starts_with(worminal_protocol::worp::launch::SHORTCUT_PREFIX))
+            .then(|| record.url.clone());
             // No local regrouping: the master groups its own tabs, and `arrange` follows its order.
             tab.mode = record.mode;
             tab.cursor = record.cursor;
@@ -874,6 +879,9 @@ impl Service {
             if let Some(remote) = tab.remote.as_mut().filter(|r| r.master == serial) {
                 remote.sent = None;
                 remote.target = None;
+                if tab.shortcut.take().is_some() {
+                    tab.catalog_dirty = true;
+                }
             }
         }
         for (client, ..) in opens {

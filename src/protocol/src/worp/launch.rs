@@ -6,6 +6,11 @@ use std::{ffi::OsString, io, os::unix::ffi::OsStringExt};
 pub const RESTORE_COLUMNS: u32 = 80;
 pub const RESTORE_ROWS: u32 = 24;
 pub const RESTORE_ENV_NAME: &std::ffi::CStr = c"WORMINAL_RESTORE";
+/// Wrapper used by the sidebar so the owning daemon can observe shortcut completion.
+pub const SHORTCUT_SCRIPT: &str =
+    "./manage.py \"$1\"; printf '\\033]133;D;worminal-shortcut\\007'; exec \"${SHELL:-/bin/sh}\"";
+pub const SHORTCUT_MARKER: &[u8] = b"worminal-shortcut";
+pub const SHORTCUT_PREFIX: &[u8] = b"worminal-shortcut\0";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {

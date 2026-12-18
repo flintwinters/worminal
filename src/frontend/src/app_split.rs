@@ -309,14 +309,29 @@ impl App {
             .borrow()
             .iter()
             .find(|page| Some(page.id) == active)
-            .map(|page| (page.palette.clone(), page.files.clone()));
-        if let Some((palette, list)) = shown {
+            .map(|page| (page.palette.clone(), page.files.clone(), page.host.clone()));
+        if let Some((palette, list, host)) = shown {
             if let Some(files) = self.files.get() {
+                let running = list
+                    .as_ref()
+                    .map(|list| {
+                        use std::os::unix::ffi::OsStrExt;
+                        self.shortcuts
+                            .borrow()
+                            .iter()
+                            .filter(|(directory, _, owner, _)| {
+                                directory.as_os_str().as_bytes() == list.directory && *owner == host
+                            })
+                            .map(|(_, name, _, tab)| (name.clone(), *tab))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 files.show(
                     self.panel.sidebar(),
                     &self.fonts,
                     &palette,
                     list.as_deref(),
+                    running,
                     !self.panel.is_open(),
                 );
                 self.sidebar_focus_changed();

@@ -88,8 +88,9 @@ daemon log.
   the working directory, and right-clicking the header goes up to its parent; the sidebar follows the shell again
   when it changes directory. Folder and file clicks never send the shell input.
 - When the listed folder has a `manage.py`, its commands are listed like files at the bottom of the sidebar, below a rule,
-  taking at most half of it (the wheel scrolls the rest). Clicking one types `./manage.py NAME` and Enter into
-  the tab. The listing daemon reads the commands statically, never running the script, and rereads them when it
+  taking at most half of it (the wheel scrolls the rest). Clicking one runs `./manage.py NAME` in a background
+  terminal, and middle-clicking opens its terminal. A running command has a × at the right of its row that stops
+  its foreground process group. The listing daemon reads the commands statically and rereads them when it
   is saved. It recognizes Typer/Click command decorators, direct Typer registrations, named Typer groups and
   argparse subparsers. It skips hidden commands, known Typer child commands and shell-unsafe names.
 - `worminal.file_colors` styles sidebar names in Worminal words, resolved by the listing daemon so a remote tab
