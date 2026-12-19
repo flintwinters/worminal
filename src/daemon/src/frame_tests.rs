@@ -503,3 +503,21 @@ fn peers_without_row_links_receive_the_original_bytes() {
         assert!(!outputs[1].is_empty());
     }
 }
+
+#[test]
+fn clean_full_frame_reuses_baseline_without_owned_row_payloads() {
+    let mut engine = Engine::new(8, 4).unwrap();
+    let mut screen = Screen::default();
+    let mut output = Queue::new(4096);
+    feed(&mut engine, b"hello", 1);
+    screen
+        .replicate(&mut engine, &mut output, 1, true, false, false, 1)
+        .unwrap();
+    let expected = output.pending().to_vec();
+    let Prepared::Changed(plan) = screen.prepare(&mut engine, 1, true, 0, false, 1).unwrap() else {
+        panic!("full frame must be prepared");
+    };
+    assert_eq!(plan.bytes, expected);
+    assert_eq!(plan.updates.len(), 4);
+    assert!(plan.updates.iter().all(|update| update.bytes.is_none()));
+}
