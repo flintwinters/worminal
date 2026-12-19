@@ -437,10 +437,6 @@ impl App {
                 .collect(),
         )
     }
-    /// Whether a drag mark or dragged tab is painted over the panes.
-    pub(super) fn dragging_over_panes(&self) -> bool {
-        self.panes.marked.get().is_some() || self.panes.ghost.borrow().is_some()
-    }
     /// Mark where a drag would land until it moves elsewhere: a slot in a strip, or a region of content.
     pub(super) fn mark(&self, landing: Option<Landing>) {
         for pane in self.panes() {
