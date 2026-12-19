@@ -408,10 +408,7 @@ mod tests {
             ],
             None,
         );
-        assert_eq!(
-            tab.rows(),
-            ["app", "https://example.org", "ssh me@build"]
-        );
+        assert_eq!(tab.rows(), ["app", "https://example.org", "ssh me@build"]);
         assert_eq!(tab.name_of(2), Some(String::new()));
         assert_eq!(tab.name_of(9), None);
         assert_eq!(
