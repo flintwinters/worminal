@@ -203,7 +203,7 @@ def startup_trace(log, offset):
 
 # Pipeline order of a typed key's trace events: frontend send, daemon, shell echo, frontend import and paint.
 TYPING_STAGES = ("input", "daemon-socket-read", "daemon-pty-write", "daemon-pty-read", "daemon-frame",
-                 "daemon-socket-write", "link-read", "frame", "paint", "presented")
+                 "daemon-socket-write", "link-read", "event", "imported", "frame", "update", "paint", "painted", "presented")
 
 
 def typing_trace(log, offset):
