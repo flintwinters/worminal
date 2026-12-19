@@ -105,7 +105,7 @@ fn find_move(before: &[u8], current: &[Option<Vec<u8>>], width: usize) -> Option
 
 struct Update {
     row: usize,
-    bytes: Vec<u8>,
+    bytes: Option<Vec<u8>>,
     span: Option<std::ops::Range<usize>>,
 }
 
@@ -177,8 +177,10 @@ impl Screen {
             // A full request still sends every row, but clean rows already have authoritative
             // encoded bytes. Damage and dimension changes invalidate reuse; held full claims clear
             // the baseline. Link runs are refreshed separately because capability changes may expose them.
-            let encoded = if reusable && !dirty {
-                self.bytes[row * width..(row + 1) * width].to_vec()
+            let encoded = if reusable && !dirty && full {
+                None
+            } else if reusable && !dirty {
+                Some(self.bytes[row * width..(row + 1) * width].to_vec())
             } else {
                 core(engine.row(row as i32, &mut cells))?;
                 let mut encoded = Buffer::default();
@@ -188,9 +190,9 @@ impl Screen {
                         .map(u32::to_be_bytes);
                     encoded.put_bytes(fields.as_flattened())?;
                 }
-                encoded.into_bytes()
+                Some(encoded.into_bytes())
             };
-            current.push(Some(encoded));
+            current.push(encoded);
             if links {
                 let any = core(engine.row_link_ids(row as i32, &mut ids))?;
                 let runs = if any {
@@ -212,7 +214,6 @@ impl Screen {
             if !full && !dirty[row] {
                 continue;
             }
-            let bytes = bytes.unwrap();
             let baseline_row = movement
                 .filter(|m| (m.destination..m.destination + m.count).contains(&row))
                 .map_or(row, |m| m.source + row - m.destination);
@@ -224,7 +225,10 @@ impl Screen {
                     link_updates.push((row, runs));
                 }
             }
-            if !full && bytes == self.bytes[baseline_row * width..(baseline_row + 1) * width] {
+            let row_bytes = bytes
+                .as_deref()
+                .unwrap_or_else(|| &self.bytes[row * width..(row + 1) * width]);
+            if !full && row_bytes == &self.bytes[baseline_row * width..(baseline_row + 1) * width] {
                 continue;
             }
             // Compare against the row after any negotiated move. The span includes every changed
@@ -232,12 +236,12 @@ impl Screen {
             let span = if !full && features & WIRE_FEATURE_ROW_SPAN != 0 {
                 let baseline = &self.bytes[baseline_row * width..(baseline_row + 1) * width];
                 let cell = WIRE_CELL_BYTES as usize;
-                let first = bytes
+                let first = row_bytes
                     .chunks_exact(cell)
                     .zip(baseline.chunks_exact(cell))
                     .position(|(a, b)| a != b)
                     .unwrap();
-                let last = bytes
+                let last = row_bytes
                     .chunks_exact(cell)
                     .zip(baseline.chunks_exact(cell))
                     .rposition(|(a, b)| a != b)
@@ -264,12 +268,7 @@ impl Screen {
         let row_bytes: usize = updates
             .iter()
             .map(|update| {
-                HEADER_BYTES
-                    + 4
-                    + update
-                        .span
-                        .as_ref()
-                        .map_or(update.bytes.len(), |span| 4 + span.len())
+                HEADER_BYTES + 4 + update.span.as_ref().map_or(width, |span| 4 + span.len())
             })
             .sum();
         let link_bytes: usize = link_updates
@@ -307,12 +306,16 @@ impl Screen {
             )?;
         }
         for update in &updates {
+            let bytes = update
+                .bytes
+                .as_deref()
+                .unwrap_or_else(|| &self.bytes[update.row * width..(update.row + 1) * width]);
             let (column, cells) = match &update.span {
                 Some(span) => (
                     Some(span.start as u32 / WIRE_CELL_BYTES),
-                    &update.bytes[span.clone()],
+                    &bytes[span.clone()],
                 ),
-                None => (None, update.bytes.as_slice()),
+                None => (None, bytes),
             };
             v2_events::append_frame(
                 &mut output,
@@ -360,7 +363,9 @@ impl Screen {
             );
         }
         for update in plan.updates {
-            self.bytes[update.row * width..(update.row + 1) * width].copy_from_slice(&update.bytes);
+            if let Some(bytes) = update.bytes {
+                self.bytes[update.row * width..(update.row + 1) * width].copy_from_slice(&bytes);
+            }
         }
         if let Some(updates) = plan.links {
             if plan.full {
