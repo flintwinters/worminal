@@ -17,6 +17,7 @@ use worminal_protocol::worp::{
 };
 use worminal_protocol::{WORKSPACE_MAX_COLS, WORKSPACE_MAX_ROWS};
 
+mod direct;
 mod file_drop;
 mod scroll;
 
@@ -221,7 +222,8 @@ impl Terminal {
         };
         self.0.damage(&damage);
     }
-    pub fn event(&self, event: &Event) -> io::Result<()> {
+    /// Apply a daemon event. `overlaid` says something floats over terminal cells right now.
+    pub fn event(&self, event: &Event, overlaid: bool) -> io::Result<()> {
         if let EventKind::Selection {
             generation,
             done,
@@ -266,14 +268,21 @@ impl Terminal {
         }
         if let Some(damage) = damage {
             crate::timing("frame");
-            self.0.damage(&damage);
+            // An echo is painted before returning: directly when nothing floats over the cells,
+            // otherwise through a GTK update pass so the floating widgets repaint over it.
+            if immediate {
+                crate::timing("update");
+            }
+            let drawn = immediate && !overlaid && self.0.draw_now(&damage);
+            if !drawn {
+                self.0.damage(&damage);
+            }
             // Text can change under a still pointer.
             self.0.hover();
-        }
-        if immediate {
-            if let Some(window) = self.0.widget.window() {
-                crate::timing("update");
-                crate::graphics_ffi::process_updates(&window);
+            if immediate {
+                if let Some(window) = self.0.widget.window().filter(|_| !drawn) {
+                    crate::graphics_ffi::process_updates(&window);
+                }
                 crate::timing("presented");
             }
         }
@@ -451,14 +460,23 @@ impl Inner {
             self.widget.queue_draw();
             return;
         }
-        let state = self.state.borrow();
-        if let Some(painter) = &state.painter {
-            let shift = painter.shift(state.viewport.frame().rows, self.widget.allocated_height());
-            for row in &damage.rows {
-                let (x, y, w, h) = painter.damage(*row, self.widget.allocated_width(), shift);
-                self.widget.queue_draw_area(x, y, w, h);
-            }
+        for (x, y, w, h) in self.damage_rects(damage) {
+            self.widget.queue_draw_area(x, y, w, h);
         }
+    }
+    /// Widget rectangles covering the damaged rows.
+    fn damage_rects(&self, damage: &Damage) -> Vec<(i32, i32, i32, i32)> {
+        let state = self.state.borrow();
+        let Some(painter) = &state.painter else {
+            return Vec::new();
+        };
+        let shift = painter.shift(state.viewport.frame().rows, self.widget.allocated_height());
+        let width = self.widget.allocated_width();
+        damage
+            .rows
+            .iter()
+            .map(|row| painter.damage(*row, width, shift))
+            .collect()
     }
     fn draw(self: &Rc<Self>, cr: &cairo::Context) {
         self.prepare();

@@ -491,6 +491,10 @@ impl App {
         }
         Ok(app)
     }
+    /// Whether anything floats over terminal cells, so a terminal must not paint around GTK.
+    fn overlaid(&self) -> bool {
+        self.status.is_visible() || self.browser_hover.is_visible() || self.dragging_over_panes()
+    }
     fn message(&self, message: Option<&str>) {
         self.status_deadline.set(None);
         self.status.set_text(message.unwrap_or(""));
@@ -662,7 +666,7 @@ impl App {
             }
             _ => {
                 if let Some(terminal) = self.terminal(event.tab) {
-                    terminal.event(&event)?;
+                    terminal.event(&event, self.overlaid())?;
                     if matches!(event.kind, EventKind::FrameFinish)
                         && event.tab == self.active.get()
                     {
