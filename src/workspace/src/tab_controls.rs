@@ -64,10 +64,6 @@ pub fn shortcut(key: char, modifiers: u32) -> Option<Action> {
     }
 }
 
-pub fn wheel_cycles(modifiers: u32, over_tab_bar: bool) -> bool {
-    over_tab_bar || modifiers & MOD_CONTROL != 0
-}
-
 pub fn cycle(
     current: usize,
     count: usize,

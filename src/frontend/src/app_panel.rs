@@ -43,18 +43,6 @@ impl App {
             self.panel.focus();
         }
     }
-    pub(super) fn toggle_history(self: &Rc<Self>) {
-        if self.panel.is_open() && self.panel.selected() == Some(1) && self.panel.has_focus() {
-            self.close_panel();
-            return;
-        }
-        if !self.panel.is_open() {
-            self.open_panel();
-        }
-        self.refresh_panel();
-        self.panel.select(1);
-        self.sidebar_focus_changed();
-    }
     pub(super) fn open_panel(self: &Rc<Self>) {
         // Another window may have changed the list since this one last looked.
         self.reload_bookmarks();
