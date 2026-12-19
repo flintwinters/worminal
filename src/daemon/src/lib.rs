@@ -37,3 +37,6 @@ pub use service::serve;
 
 #[cfg(test)]
 mod perf_tests;
+
+#[cfg(test)]
+mod changed_frame_perf;

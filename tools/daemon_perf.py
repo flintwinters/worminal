@@ -31,9 +31,11 @@ def compressed(path):
     return total
 
 
-def sample(root, network=False):
+def sample(root, network=False, changed=False):
     command = [part.replace("perf_tests::hot_paths", "service::network_tests::transport_model")
                for part in COMMAND] if network else COMMAND
+    if changed:
+        command = [part.replace("perf_tests::hot_paths", "changed_frame_perf::changed_frames") for part in COMMAND]
     with tempfile.TemporaryDirectory(prefix="network-streams-", dir=CHECKS) as streams:
         result = subprocess.check_output(command, cwd=root, text=True,
                                          env=os.environ | {"WORMINAL_NETWORK_STREAMS": streams})
@@ -50,9 +52,9 @@ def sample(root, network=False):
     return values
 
 
-def measure(label, trials, compare=None, *, network=False):
-    entrypoint = "network-perf" if network else "daemon-perf"
-    workload = Path("src/daemon/src") / ("network_tests.rs" if network else "perf_tests.rs")
+def measure(label, trials, compare=None, *, network=False, changed=False):
+    entrypoint = "network-perf" if network else "changed-frame-perf" if changed else "daemon-perf"
+    workload = Path("src/daemon/src") / ("network_tests.rs" if network else "changed_frame_perf.rs" if changed else "perf_tests.rs")
     workload_hash = hashlib.sha256((build.ROOT / workload).read_bytes()).hexdigest()
     if not label or Path(label).name != label or label in (".", ".."):
         raise ValueError("Choose a single filename component as the measurement label")
@@ -72,6 +74,11 @@ def measure(label, trials, compare=None, *, network=False):
             # Both owners execute the exact same workload and CPU clock, independent of their implementations.
             relative = workload
             shutil.copyfile(build.ROOT / relative, baseline / relative)
+            if changed:
+                lib = baseline / "src/daemon/src/lib.rs"
+                source = lib.read_text()
+                if "mod changed_frame_perf;" not in source:
+                    lib.write_text(source + "\n#[cfg(test)]\nmod changed_frame_perf;\n")
             if network:
                 service = baseline / "src/daemon/src/service.rs"
                 source = service.read_text()
@@ -84,13 +91,13 @@ def measure(label, trials, compare=None, *, network=False):
                            cwd=baseline, check=True, stdout=subprocess.DEVNULL)
             roots["baseline"] = baseline
         for root in roots.values():
-            sample(root, network)  # Compile and warm both owners before alternating measured trials.
+            sample(root, network, changed)  # Compile and warm both owners before alternating measured trials.
         samples = {variant: {} for variant in roots}
         for trial in range(trials):
             print(f"Measuring trial {trial + 1}/{trials}", flush=True)
             order = list(roots) if trial % 2 == 0 else list(reversed(roots))
             for variant in order:
-                values = sample(roots[variant], network)
+                values = sample(roots[variant], network, changed)
                 if samples[variant] and values.keys() != samples[variant].keys():
                     raise RuntimeError("Daemon workloads changed during measurement")
                 for name, value in values.items():

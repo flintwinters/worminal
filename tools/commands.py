@@ -210,6 +210,16 @@ def daemon_perf(label: str = typer.Option(..., help="Filename label for retained
     measure(label, trials, compare)
 
 
+
+@measure.command("changed-frames")
+def changed_frame_perf(label: str = typer.Option(..., help="Filename label for retained measurements."),
+                       trials: int = typer.Option(7, min=1),
+                       compare: str = typer.Option(None, help="Git baseline for alternating trials.")):
+    """Measure extraction and encoding of changed daemon frames."""
+    from tools.daemon_perf import measure
+    measure(label, trials, compare, changed=True)
+
+
 def run_perf_check(limits=ROOT / "tools/perf_limits.json"):
     from tools.perf_check import check
     return check(limits)
