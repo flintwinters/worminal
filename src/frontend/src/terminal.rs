@@ -271,6 +271,7 @@ impl Terminal {
         if immediate {
             if let Some(window) = self.0.widget.window() {
                 crate::graphics_ffi::process_updates(&window);
+                crate::timing("presented");
             }
         }
         Ok(())
@@ -575,6 +576,7 @@ impl Inner {
         if event.event_type() == gdk::EventType::KeyRelease {
             return im.is_some_and(|im| im.filter_keypress(event));
         }
+        crate::timing("key");
         self.stop_autoscroll();
         let action = {
             let mut state = self.state.borrow_mut();

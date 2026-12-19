@@ -27,7 +27,7 @@ from Xlib.ext import xtest
 from rich.console import Console
 from rich.table import Table
 
-from x11 import close_window, isolated_display
+from x11 import close_window, input_method, isolated_display
 from perf_metrics import descendants, memory, startup_usage
 from workspace_protocol import send, wait_kind
 
@@ -193,12 +193,37 @@ def startup_trace(log, offset):
         if origin is not None and timestamp >= origin:
             events.setdefault(name, timestamp)
             last[name] = timestamp
-    if "main" not in events or "map-request" not in events:
-        raise RuntimeError("Startup trace is missing launcher or map events")
+    if "main" not in events:
+        raise RuntimeError("Startup trace is missing the launcher's main event")
     result = {name: (value - events["main"]) / 1e6 for name, value in events.items() if name != "main"}
     result.update({f"last_{name}": (last[name] - events["main"]) / 1e6
                    for name in ("frame", "paint") if name in last})
     return result
+
+
+# Pipeline order of a typed key's trace events: frontend send, daemon, shell echo, frontend import and paint.
+TYPING_STAGES = ("input", "daemon-socket-read", "daemon-pty-write", "daemon-pty-read", "daemon-frame",
+                 "daemon-socket-write", "link-read", "frame", "paint", "presented")
+
+
+def typing_trace(log, offset):
+    """Per-key elapsed time from GTK's key event to the first of each later stage. Daemon stages share the
+    window's log and monotonic clock; time between pty-write and pty-read is the kernel PTY and shell echo."""
+    data = os.pread(log.fileno(), os.fstat(log.fileno()).st_size - offset, offset)
+    stages = {name: [] for name in TYPING_STAGES}
+    started = None
+    for line in data.splitlines():
+        parts = line.split()
+        if len(parts) != 3 or parts[0] != b"worminal-timing":
+            continue
+        name, timestamp = parts[1].decode(), int(parts[2])
+        # An input method returns the key to GTK, so one press can reach the terminal twice.
+        if name == "key" and (started is None or "input" in seen):
+            started, seen = timestamp, set()
+        elif started is not None and name in stages and name not in seen:
+            seen.add(name)
+            stages[name].append((timestamp - started) / 1e6)
+    return {f"trace_key_to_{name}": values for name, values in stages.items() if values}
 
 
 def sample_round(env, connection, label, trial, count, log, master=None):
@@ -215,7 +240,10 @@ def sample_round(env, connection, label, trial, count, log, master=None):
         startup = startup_usage(owner.pid) if env.get("WORMINAL_LATENCY_STARTUP_RESOURCES") else None
         if startup is not None and owner.pid not in {item["pid"] for item in startup["processes"]}:
             raise RuntimeError("Frontend disappeared from first-ready resource accounting")
+        typing_offset = os.fstat(log.fileno()).st_size
         result["typing"] = typing(connection, window, count)
+        if env.get("WORMINAL_TRACE_TIMING"):
+            result.update(typing_trace(log, typing_offset))
         resources = memory(descendants(owner.pid))
         if startup is not None:
             resources["first_ready_usage"] = startup
@@ -307,6 +335,7 @@ def main():
     parser.add_argument("--bridge-delay-ms", type=int)
     parser.add_argument("--real-master")
     parser.add_argument("--remote-echo")
+    parser.add_argument("--input-method", choices=("none", "ibus"), default="none")
     parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--compare", type=Path)
     args = parser.parse_args()
@@ -344,6 +373,8 @@ def main():
         for label, executable in variants.items():
             env = stack.enter_context(isolated_display())
             env.update(GDK_BACKEND="x11", WORMINAL_FRONTEND=str(executable))
+            if args.input_method == "ibus":
+                stack.enter_context(input_method(env))
             env.pop("WORMINAL_LATENCY_STARTUP_RESOURCES", None)
             if args.startup_resources:
                 env["WORMINAL_LATENCY_STARTUP_RESOURCES"] = "1"
@@ -392,7 +423,7 @@ def main():
                                         "Daemon-owned shell CPU/memory is excluded. "
                                         "Sampling occurs after readiness and can perturb later timings.",
               "transport": "real SSH" if args.real_master else "private SSH bridge fixture" if master else "local",
-              "bridge_delay_ms": args.bridge_delay_ms, "trace_startup": args.trace_startup,
+              "bridge_delay_ms": args.bridge_delay_ms, "input_method": args.input_method, "trace_startup": args.trace_startup,
               "interactive_shell": os.environ.get("SHELL", "/bin/sh") if args.shell else None,
               "frontend_memory_samples": resources,
               "load_start": load_start, "load_end": os.getloadavg(),

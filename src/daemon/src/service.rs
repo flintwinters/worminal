@@ -593,6 +593,7 @@ impl Service {
     }
 
     fn wait(&mut self, signals: &Signals) -> io::Result<(Vec<Source>, Vec<reactor::Ready>)> {
+        self.flush_queued();
         let mut readable = vec![
             (self.listener.as_raw_fd(), Source::Listener),
             (signals.fd(), Source::Signals),

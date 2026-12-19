@@ -725,11 +725,13 @@ def latency_visible(trials: int = typer.Option(10, min=1), keys: int = typer.Opt
                     bridge_delay_ms: int = typer.Option(None, min=0, help="Use a private delayed SSH bridge fixture."),
                     master: str = typer.Option(None, help="Measure real SSH using an isolated remote workspace."),
                     remote_echo: str = typer.Option(None, help="Path to build/latency_echo on the remote host."),
+                    input_method: str = typer.Option("none", help="none, or ibus: a private ibus-daemon, as on "
+                                                                     "desktops with GTK_IM_MODULE=ibus."),
                     snapshot: Path = typer.Option(None, help="Save current binaries/modules as a comparison baseline."),
                     compare: Path = typer.Option(None, help="Alternate trials with a saved baseline directory.")):
     """Measure real key events to visible echo and fresh/additional window presentation."""
     native_build.build_targets("worminal", "worminald", "build/latency_echo")
-    options = (["--snapshot", str(snapshot)] if snapshot else []) + (["--compare", str(compare)] if compare else [])
+    options = ["--input-method", input_method] + (["--snapshot", str(snapshot)] if snapshot else []) + (["--compare", str(compare)] if compare else [])
     if varied_labels:
         options += ["--varied-labels"]
     if startup_resources:
