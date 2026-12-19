@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
@@ -47,8 +48,21 @@ def run(args, *, env=None):
     # Maintenance checks must never read or overwrite the user's recovery recipes.
     private_env = {**(os.environ if env is None else env),
                    "XDG_STATE_HOME": str(CHECKS / "state")}
-    with timing.span(" ".join(str(part) for part in args)[:120].replace(sys.executable, "python"), "run"):
-        return subprocess.run(args, env=private_env).returncode
+    # Every run also lands whole in a log, so a caller that truncates the stream can still read each failure.
+    logs = CHECKS / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    slug = "-".join(part for part in sys.argv[1:] if part.replace("-", "").isalnum() and part[0] != "-")[:60] or "run"
+    log = logs / f"{slug}-{time.strftime('%Y%m%dT%H%M%S')}.log"
+    with timing.span(" ".join(str(part) for part in args)[:120].replace(sys.executable, "python"), "run"), \
+            log.open("wb") as record:
+        process = subprocess.Popen(args, env=private_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        for line in process.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
+            record.write(line)
+        code = process.wait()
+    print(f"full log: {log.relative_to(ROOT)}", flush=True)
+    return code
 
 
 def check_file_limits():
