@@ -339,7 +339,7 @@ mod tests {
         assert_eq!(
             tab.rows(),
             [
-                "/home/me",
+                "me",
                 "https://example.org",
                 "ssh me@build",
                 "me@build:app",
@@ -410,7 +410,7 @@ mod tests {
         );
         assert_eq!(
             tab.rows(),
-            ["/srv/app", "https://example.org", "ssh me@build"]
+            ["app", "https://example.org", "ssh me@build"]
         );
         assert_eq!(tab.name_of(2), Some(String::new()));
         assert_eq!(tab.name_of(9), None);
