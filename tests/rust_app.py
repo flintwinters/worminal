@@ -465,6 +465,13 @@ class RustApplicationTest(unittest.TestCase):
                                               text=True).strip() != 'Rust vertical':
                     self.assertLess(time.monotonic(), deadline, 'tab shortcut did not return to the original shell')
                     time.sleep(.01)
+                # Both directions wrap, using the same tab order as Ctrl+Tab.
+                subprocess.run(['xdotool', 'mousemove', '--window', wid, '20', '80'], env=env, check=True)
+                for button, expected in (('5', 'Worminal'), ('5', 'Rust vertical'),
+                                         ('4', 'Worminal'), ('4', 'Rust vertical')):
+                    subprocess.run(['xdotool', 'keydown', 'ctrl', 'click', button, 'keyup', 'ctrl'],
+                                   env=env, check=True)
+                    wait_title(env, wid, expected)
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+shift+n'], env=env, check=True)
                 deadline = time.monotonic() + 5
                 while True:
@@ -1162,7 +1169,7 @@ class RustApplicationTest(unittest.TestCase):
             drag_divider(edge, -60)
             edge = wait_for(lambda: (value if (value := file_edge()) and value < old_edge - 35 else None),
                             'dragging the file sidebar did not resize it narrower than the default')
-            # The bookmarks panel replaces the file column, rather than adding a second one.
+            # The history and bookmarks panel replaces the file column, rather than adding a second one.
             # At the empty middle row each sidebar draws a single faint vertical edge.
             def edges():
                 row = image_bytes(window_object.get_image(0, 250, 900, 1, X.ZPixmap, 0xffffffff))
@@ -1174,10 +1181,14 @@ class RustApplicationTest(unittest.TestCase):
                 xdo('mousemove', '--window', wid, str(edge + 100), '300')
                 return image_bytes(window_object.get_image(0, 40, edge, 40, X.ZPixmap, 0xffffffff))
             files_header = header()
-            xdo('key', '--clearmodifiers', 'ctrl+shift+b')
-            wait_for(lambda: header() != files_header, 'bookmarks did not open')
+            xdo('key', '--clearmodifiers', 'ctrl+h')
+            wait_for(lambda: header() != files_header, 'history did not open')
             wait_for(lambda: edge in edges() and not any(x > edge + 40 for x in edges()),
-                     'bookmarks did not replace the file sidebar at the default width')
+                     'history did not replace the file sidebar at the default width')
+            history_header = header()
+            xdo('key', '--clearmodifiers', 'ctrl+shift+b')
+            wait_for(lambda: header() != history_header, 'bookmarks did not replace history')
+            self.assertFalse(any(x > edge + 40 for x in edges()), 'bookmarks added another sidebar')
             old_edge = edge
             drag_divider(edge, 60)
             edge = wait_for(lambda: (value if (value := file_edge()) and value > old_edge + 35 else None),

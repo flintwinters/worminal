@@ -380,7 +380,7 @@ impl View {
             | (((code >> 4) & 1) * MOD_CONTROL);
         let motion = code & 32 != 0;
         let wheel = matches!(button, MOUSE_WHEEL_UP | MOUSE_WHEEL_DOWN);
-        if wheel && !release && row < top {
+        if wheel && !release && tab_controls::wheel_cycles(modifiers, row < top) {
             return self.tab_action(
                 TabAction::Cycle {
                     previous: button == MOUSE_WHEEL_UP,

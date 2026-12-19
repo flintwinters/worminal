@@ -56,7 +56,7 @@ The view currently displays one pane and skips browser tabs, including local ima
 cursor, keypad, and bracketed paste modes. The outer terminal supplies the font.
 
 Click a tab to select it, drag it onto another tab to reorder it, or middle-click it to close its shell.
-Scroll over the bar to cycle.
+Scroll over the bar or use Ctrl+wheel to cycle.
 Click a visible star or use Ctrl+Shift+D to toggle a directory pin.
 Mouse reporting uses SGR mouse mode. In terminals that reserve Shift+drag for local selection, use that gesture
 to select text in the outer terminal.

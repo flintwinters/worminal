@@ -15,6 +15,26 @@ impl Inner {
         if smooth && event.delta().1 == 0.0 {
             return;
         }
+        if worminal_workspace::tab_controls::wheel_cycles(event.state().bits(), false) {
+            let steps = match event.direction() {
+                gdk::ScrollDirection::Up => -1.0,
+                gdk::ScrollDirection::Down => 1.0,
+                gdk::ScrollDirection::Smooth => {
+                    let mut state = self.state.borrow_mut();
+                    state.tab_scroll += event.delta().1;
+                    let steps = state.tab_scroll.trunc();
+                    state.tab_scroll -= steps;
+                    steps
+                }
+                _ => return,
+            };
+            self.stop_autoscroll();
+            for _ in 0..(steps.abs() as u32).min(32) {
+                (self.sink)(Action::CycleTab(steps < 0.0));
+            }
+            return;
+        }
+        self.state.borrow_mut().tab_scroll = 0.0;
         self.prepare();
         let up = event.direction() == gdk::ScrollDirection::Up || smooth && event.delta().1 < 0.0;
         let (px, py) = event.position();

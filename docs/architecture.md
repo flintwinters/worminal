@@ -13,7 +13,8 @@ window, including plain `worminal` launches, shows every attached master's tabs 
 selects screen and retained scrollback for Ctrl+Shift+C; Ctrl+A sends Control-A to applications. Plain middle click
 toggles browser-style autoscroll (pointer distance from the click sets speed; any press, key or focus loss ends it)
 through the same dispatch as the wheel, so mouse-reporting and alternate-screen applications scroll too;
-Shift+middle click pastes the primary selection. Modified wheel events reach the application like plain ones.
+Shift+middle click pastes the primary selection. Ctrl+scroll over a terminal cycles tabs in the focused pane,
+wrapping like Ctrl+Tab (up selects the previous tab; down selects the next), before application mouse handling.
 Dropping local files onto a terminal pastes shell-quoted absolute paths at its current cursor, separated by spaces,
 through the ordinary bracketed-paste path without submitting input.
 Keep the upstream st attribution and license intact. Use existing
@@ -155,7 +156,7 @@ shared `yamlfile.rs`: bounded no-follow reads, a non-blocking lock around read-m
 and a damaged file reported and kept. Windows re-read it on focus; there is no watching or polling. The tab strip's
 star and Ctrl+Shift+D toggle through `app_bookmarks.rs`.
 
-The panel's History tab lists recent directories. Windows record changed terminal catalog directories in a bounded,
+Ctrl+H selects the panel's History tab. Windows record changed terminal catalog directories in a bounded,
 most-recent-first per-user state file using the pin store's atomic updates; terminal targets retain their
 master. It records observations while windows are connected, not directory changes while all windows are closed.
 

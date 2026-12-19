@@ -27,6 +27,7 @@ pub enum Action {
     /// `WIRE_FEATURE_INPUT`; newer daemons encode the command against their live modes.
     Input(CommandKind, Encoded),
     Claim,
+    CycleTab(bool),
     Resized(u32, u32),
     Print(Vec<u8>),
     Error(String),
@@ -38,6 +39,7 @@ struct State {
     timer: Option<glib::SourceId>,
     keyboard: Keyboard,
     mouse: Mouse,
+    tab_scroll: f64,
     /// Middle-click autoscroll and its frame timer; any later press, key or focus loss ends it.
     autoscroll: Option<(Autoscroll, glib::SourceId)>,
     mode: u32,
@@ -91,6 +93,7 @@ impl Terminal {
                 timer: None,
                 keyboard: Keyboard::default(),
                 mouse: Mouse::default(),
+                tab_scroll: 0.0,
                 autoscroll: None,
                 mode: 0,
                 cursor: 2,

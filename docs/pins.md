@@ -19,7 +19,7 @@ identity; server pins are a shortcut, not how machines join the workspace ([devi
 - **Ctrl+Shift+B** (or **Ctrl+Shift+P**, for keyboards that can send it) opens Pins in the side panel.
   Files, Pins and History share the window sidebar’s tab strip; Files follows the active pane. If Pins is already open, the shortcut moves
   focus to it or closes it when it already has focus.
-- The **History** tab of the side panel lists up to 100 recently
+- **Ctrl+H** opens the History tab, or closes it when it already has focus. It lists up to 100 recently
   observed directories, newest first. Enter or a click opens a fresh terminal there, including on its master host.
   History is stored in `$XDG_STATE_HOME/worminal/directory-history.yaml` (default `~/.local/state`); it records
   directory changes observed by an open window. Foreground SSH sessions are excluded because their remote directory
