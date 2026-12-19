@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/select.h>
 #include <termios.h>
 #include <unistd.h>
@@ -37,7 +38,11 @@ main(int argc, char **argv)
 	char ready[80];
 	int ready_length = snprintf(ready, sizeof(ready), "\033[?25l\033[48;2;%lu;%lu;%lum\033[2J\033[H",
 	    color >> 16, (color >> 8) & 255, color & 255);
-	char echo[] = "\033[12;40H ";
+	/* Echo at the terminal's centre: window chrome such as the file sidebar
+	 * leaves fewer columns than requested, and a clamped position could fall
+	 * outside the pixels the observer samples. */
+	char echo[32] = "\033[12;40H ";
+	int echo_length = 9;
 	int initial = 1;
 	struct sigaction action = {.sa_handler = resize};
 	sigset_t blocked, previous;
@@ -52,6 +57,10 @@ main(int argc, char **argv)
 	for (;;) {
 		if (resized) {
 			resized = 0;
+			struct winsize size;
+			if (!ioctl(0, TIOCGWINSZ, &size) && size.ws_row && size.ws_col)
+				echo_length = snprintf(echo, sizeof(echo), "\033[%u;%uH ",
+				    size.ws_row / 2u + 1u, size.ws_col / 2u + 1u);
 			/* Early GTK allocations can resize the PTY after its first output.
 			 * Restore the ready canvas until the first measured key arrives. */
 			if (initial) {
@@ -71,11 +80,11 @@ main(int argc, char **argv)
 			if (errno == EINTR) continue;
 			return 1;
 		}
-		ssize_t count = read(0, echo + sizeof(echo) - 2, 1);
+		ssize_t count = read(0, echo + echo_length - 1, 1);
 		if (count < 0 && errno == EINTR) continue;
 		if (count != 1) return count < 0;
 		if (command) { execvp(command[0], command); perror(command[0]); return 1; }
 		initial = 0;
-		if (write(1, echo, sizeof(echo) - 1) < 0) return 1;
+		if (write(1, echo, echo_length) < 0) return 1;
 	}
 }

@@ -154,7 +154,11 @@ def typing(connection, window, count):
         def changed():
             current = pixels(window)
             return current if current not in (None, before) else None
-        expected[symbol] = wait_for(changed)
+        try:
+            expected[symbol] = wait_for(changed)
+        except TimeoutError as error:
+            capture_failure(window)
+            raise RuntimeError(f"Calibration key produced no echo in {window.get_wm_name()!r}") from error
     if expected[XK.XK_m] == expected[XK.XK_W]:
         capture_failure(window)
         raise RuntimeError(f"Distinct calibration glyphs missing in {window.get_wm_name()!r}")
