@@ -10,7 +10,6 @@ use worminal_protocol::*;
 use worminal_workspace::cli_schema::Window as Flag;
 #[derive(Clone)]
 pub(super) struct Config {
-    pub(super) candidate: bool,
     pub(super) columns: u32,
     pub(super) rows: u32,
     pub(super) title: String,
@@ -40,7 +39,6 @@ impl Config {
         candidate: bool,
     ) -> io::Result<Self> {
         let mut config = Self {
-            candidate,
             columns: 80,
             rows: 24,
             title: if candidate {

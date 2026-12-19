@@ -114,7 +114,7 @@ impl App {
         }
     }
 
-    /// A window opened beside others (Ctrl+Shift+N, a launcher) starts with the split of the window it opened
+    /// A window opened beside others (a launcher running `worminal`) starts with the split of the window it opened
     /// from, holding the same tabs: windows are views of one daemon's tabs, master tabs included, so tab ids
     /// mean the same in every window. The saved file is only for the first window of a process.
     pub(super) fn copy_split(self: &Rc<Self>) {

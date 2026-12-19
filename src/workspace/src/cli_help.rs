@@ -5,7 +5,7 @@ pub fn window() -> String {
     format!(
         "\nWindows (need a display; also `worminal`): worminald [OPTIONS] [PROGRAM ARG...]\n{}\n\
         Master commands use the exact SSH endpoint and target this display/workspace.\n\n\
-        Ctrl+Shift+T: tab  Ctrl+Shift+N: window  Ctrl+Shift+W: close tab\n\
+        Ctrl+Shift+T: tab  Ctrl+Shift+W: close tab\n\
         Ctrl+Shift+C/V: clipboard  Ctrl+Shift+A: select all history\n\
         Ctrl+Tab / Ctrl+Shift+Tab or Ctrl+scroll: cycle tabs  Alt+1..8: select tab  Alt+9: last tab\n\
         Ctrl+= / Ctrl+-: zoom all windows, saved as font.size  Ctrl+Shift+Home: reset zoom\n\

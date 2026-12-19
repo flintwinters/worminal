@@ -164,25 +164,6 @@ impl App {
                 return true;
             }
             match value {
-                key::n => {
-                    let mut config = self.config.clone();
-                    config.command.clear();
-                    config.attach = false;
-                    config.title = if config.candidate {
-                        "Worminal Rust"
-                    } else {
-                        "Worminal"
-                    }
-                    .into();
-                    config.output.clear();
-                    config.line.clear();
-                    config.browser_url = None;
-                    config.zoom = self.fonts.borrow().zoom();
-                    if let Err(error) = Self::launch(config) {
-                        self.message(Some(&error.to_string()));
-                    }
-                    return true;
-                }
                 key::x => {
                     self.unsplit();
                     return true;

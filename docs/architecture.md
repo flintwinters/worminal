@@ -8,7 +8,7 @@ Worminal is a deliberately small terminal. Its long-term direction is a distribu
 present everywhere at once: machines are appendages and resources of one trusted system, not places the user goes.
 Tailscale provides host identity and reachability for now; resources may keep their own protocols. Favor low memory
 use over interface features; measure before adding complexity. Preserve established terminal behavior and
-application shortcuts. Plain Ctrl+N belongs to terminal applications; Ctrl+Shift+N opens a window. F11 or Ctrl+Shift+F toggles window fullscreen. Every
+application shortcuts. Ctrl+N and Ctrl+Shift+N belong to terminal applications. F11 or Ctrl+Shift+F toggles window fullscreen. Every
 window, including plain `worminal` launches, shows every attached master's tabs without launching its shells. Ctrl+Shift+A
 selects screen and retained scrollback for Ctrl+Shift+C; Ctrl+A sends Control-A to applications. Plain middle click
 toggles browser-style autoscroll (pointer distance from the click sets speed; any press, key or focus loss ends it)
