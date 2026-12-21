@@ -157,21 +157,22 @@ impl Screen {
             || self.bytes.len() != width * rows
             || (links && self.links.len() != rows);
         let reusable = self.frame.columns == frame.columns && self.bytes.len() == width * rows;
-        let dirty: Vec<_> = (0..frame.rows)
-            .map(|row| core(engine.row_dirty(row)))
-            .collect::<io::Result<_>>()?;
-        let dirty_count = dirty.iter().filter(|flag| **flag).count();
+        let mut dirty = Vec::with_capacity(rows);
+        let mut dirty_count = 0;
+        for row in 0..frame.rows {
+            let changed = core(engine.row_dirty(row))?;
+            dirty_count += usize::from(changed);
+            dirty.push(changed);
+        }
         let search_move = !full
             && features & WIRE_FEATURE_COPY_ROWS != 0
             && dirty_count >= 3
             && dirty_count * 2 >= rows;
         let mut current = Vec::with_capacity(rows);
         let mut cells: Vec<Cell> = Vec::new();
-        let (mut ids, mut current_links) = (Vec::new(), Vec::new());
         for (row, dirty) in dirty.iter().enumerate() {
             if !full && !search_move && !dirty {
                 current.push(None);
-                current_links.push(None);
                 continue;
             }
             // A full request still sends every row, but clean rows already have authoritative
@@ -193,23 +194,13 @@ impl Screen {
                 Some(encoded.into_bytes())
             };
             current.push(encoded);
-            if links {
-                let any = core(engine.row_link_ids(row as i32, &mut ids))?;
-                let runs = if any {
-                    link_runs(&ids, |id| engine.link_uri(id))
-                } else {
-                    Vec::new()
-                };
-                current_links.push(Some(encode_link_runs(&runs)?));
-            } else {
-                current_links.push(None);
-            }
         }
         let movement = search_move
             .then(|| find_move(&self.bytes, &current, width))
             .flatten();
-        let mut updates = Vec::new();
+        let mut updates = Vec::with_capacity(if full { rows } else { dirty_count });
         let mut link_updates = Vec::new();
+        let mut ids = Vec::new();
         for (row, bytes) in current.into_iter().enumerate() {
             if !full && !dirty[row] {
                 continue;
@@ -220,7 +211,14 @@ impl Screen {
             // Links are compared with the same moved baseline as cells: the view copies link rows
             // with cell rows, so a scroll resends no URIs. A link-only change keeps its own list
             // because it has no differing cell for the span code below.
-            if let Some(runs) = current_links[row].take() {
+            if links {
+                let any = core(engine.row_link_ids(row as i32, &mut ids))?;
+                let runs = if any {
+                    link_runs(&ids, |id| engine.link_uri(id))
+                } else {
+                    Vec::new()
+                };
+                let runs = encode_link_runs(&runs)?;
                 if full || runs != self.links[baseline_row] {
                     link_updates.push((row, runs));
                 }

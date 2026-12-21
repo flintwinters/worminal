@@ -356,12 +356,6 @@ impl Viewport {
             self.links.clear();
         }
         let mut damage = vec![false; rows];
-        if old.cursor_x != frame.cursor_x || old.cursor_y != frame.cursor_y {
-            if let Some(row) = damage.get_mut(old.cursor_y as usize) {
-                *row = true;
-            }
-            damage[frame.cursor_y as usize] = true;
-        }
         for operation in pending.operations {
             match operation {
                 Operation::Span { row, column, cells } => {
@@ -409,6 +403,13 @@ impl Viewport {
                     .iter()
                     .any(|cell| cell.attributes & ATTR_BLINK != 0);
             }
+        }
+        // Cursor movement repaints rows without changing their blink attributes.
+        if old.cursor_x != frame.cursor_x || old.cursor_y != frame.cursor_y {
+            if let Some(row) = damage.get_mut(old.cursor_y as usize) {
+                *row = true;
+            }
+            damage[frame.cursor_y as usize] = true;
         }
         self.frame = frame;
         self.live = true;
