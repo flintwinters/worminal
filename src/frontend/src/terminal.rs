@@ -32,6 +32,12 @@ pub enum Action {
     Print(Vec<u8>),
     Error(String),
 }
+struct LinkPress {
+    action: link_action::Action,
+    cell: (i32, i32),
+    control: bool,
+}
+
 struct State {
     viewport: Viewport,
     painter: Option<Painter>,
@@ -46,8 +52,7 @@ struct State {
     cursor: u32,
     blink: bool,
     selecting: bool,
-    /// URL pressed with plain button 1; it opens only if released on the same cell.
-    link: Option<(String, i32, i32)>,
+    link: Option<LinkPress>,
     /// Full target shown for an explicit link, whose label may differ from it.
     tooltip: Option<String>,
     /// Pointer cell while inside the terminal, and the underlined link under it.
@@ -740,6 +745,64 @@ impl Inner {
             frame.rows,
         )
     }
+    fn claim_pointer(&self) {
+        self.emit(Action::Claim);
+        self.widget.grab_focus();
+    }
+    fn link_button(
+        self: &Rc<Self>,
+        event: &gdk::EventButton,
+        (x, y): (i32, i32),
+        release: bool,
+        shift: bool,
+    ) -> bool {
+        let mods = event.state();
+        let control = mods.contains(gdk::ModifierType::CONTROL_MASK);
+        if release {
+            let press = self.state.borrow_mut().link.take();
+            if let Some(press) = press {
+                if !shift && (!press.control || control) && press.cell == (x, y) {
+                    match press.action {
+                        link_action::Action::Open(url) => {
+                            if let Err(error) = crate::startup::open_url(&url) {
+                                eprintln!("worminal: open {url}: {error}");
+                            }
+                        }
+                        // Keyboard input lets Enter execute even with bracketed paste enabled.
+                        link_action::Action::Input(bytes) => self.input(&bytes),
+                    }
+                }
+                return true;
+            }
+        } else if self.state.borrow().link.is_some()
+            && event.event_type() != gdk::EventType::ButtonPress
+        {
+            return true;
+        } else if !shift {
+            let mut state = self.state.borrow_mut();
+            let plain = state.mode & MODE_MOUSE == 0
+                && !mods.intersects(gdk::ModifierType::MOD1_MASK | gdk::ModifierType::SUPER_MASK);
+            let action = (control || plain)
+                .then(|| link_action::target_at(&state.viewport, x as usize, y as usize))
+                .flatten()
+                .and_then(|target| link_action::resolve(&target.uri))
+                .filter(|action| control || matches!(action, link_action::Action::Open(_)));
+            if let Some(action) = action {
+                let input = matches!(action, link_action::Action::Input(_));
+                state.link = Some(LinkPress {
+                    action,
+                    cell: (x, y),
+                    control,
+                });
+                drop(state);
+                if input {
+                    self.claim_pointer();
+                }
+                return true;
+            }
+        }
+        false
+    }
     fn button(self: &Rc<Self>, event: &gdk::EventButton) {
         self.prepare();
         let release = event.event_type() == gdk::EventType::ButtonRelease;
@@ -747,59 +810,13 @@ impl Inner {
         let shift = event.state().contains(gdk::ModifierType::SHIFT_MASK);
         let (px, py) = event.position();
         let (x, y) = self.pointer(px, py);
-        let link_modifier = event.state().contains(gdk::ModifierType::CONTROL_MASK) && !shift;
-        let external_link = if event.button() == 1 && (release || link_modifier) {
-            let state = self.state.borrow();
-            let uri = if release {
-                state.link.as_ref().map(|(url, _, _)| url.clone())
-            } else {
-                link_action::target_at(&state.viewport, x as usize, y as usize)
-                    .map(|target| target.uri)
-            };
-            uri.as_deref().is_some_and(|uri| {
-                matches!(
-                    link_action::resolve(uri),
-                    Some(link_action::Action::Open(_))
-                )
-            })
-        } else {
-            false
-        };
-        if !external_link {
-            if !release {
-                self.emit(Action::Claim);
-            }
-            self.widget.grab_focus();
+        if event.button() == 1 && self.link_button(event, (x, y), release, shift) {
+            return;
         }
-        // A Ctrl+press on a link claims the whole click. If the modifiers change before release,
-        // consume the release as well so selection and mouse reporting see a matched pair.
-        if event.button() == 1 && (release || link_modifier) {
-            let mut state = self.state.borrow_mut();
-            if release {
-                if let Some((url, column, row)) = state.link.take() {
-                    drop(state);
-                    if link_modifier && (column, row) == (x, y) {
-                        match link_action::resolve(&url) {
-                            Some(link_action::Action::Open(url)) => {
-                                if let Err(error) = crate::startup::open_url(&url) {
-                                    eprintln!("worminal: open {url}: {error}");
-                                }
-                            }
-                            // Keyboard path on purpose: bracketed paste would suppress execution.
-                            Some(link_action::Action::Input(bytes)) => self.input(&bytes),
-                            None => {}
-                        }
-                    }
-                    return;
-                }
-            } else {
-                if let Some(target) =
-                    link_action::target_at(&state.viewport, x as usize, y as usize)
-                {
-                    state.link = Some((target.uri, x, y));
-                    return;
-                }
-            }
+        if release {
+            self.widget.grab_focus();
+        } else {
+            self.claim_pointer();
         }
         if event.button() == 2 && !shift {
             // A press that ended autoscroll must not restart it; its release is ignored too.
@@ -910,6 +927,32 @@ impl Inner {
         // Frame commits refresh hover separately; subcell motion cannot change the target.
         if moved {
             self.hover();
+        }
+        let drag_start = {
+            let mut state = self.state.borrow_mut();
+            // A plain click preserves pane focus. Crossing a cell starts selection from the press.
+            if state
+                .link
+                .as_ref()
+                .is_some_and(|press| !press.control && press.cell != (x, y))
+            {
+                state.link.take().map(|press| press.cell)
+            } else {
+                None
+            }
+        };
+        if let Some((column, row)) = drag_start {
+            self.claim_pointer();
+            self.clear_all_selection();
+            let result = {
+                let mut state = self.state.borrow_mut();
+                state.selecting = true;
+                state.viewport.select(column, row, true, 0, false, false)
+            };
+            match result {
+                Ok(damage) => self.damage(&damage),
+                Err(error) => self.error(error),
+            }
         }
         let result = {
             let mut state = self.state.borrow_mut();
