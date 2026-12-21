@@ -210,6 +210,18 @@ def daemon_perf(label: str = typer.Option(..., help="Filename label for retained
     measure(label, trials, compare)
 
 
+@measure.command("idle")
+def idle_perf(label: str = typer.Option(..., help="Filename label for retained measurements."),
+              seconds: float = typer.Option(10, min=1, help="Seconds to sample each workspace."),
+              tabs: list[int] = typer.Option([1, 10, 30], min=1, help="Terminal counts to measure."),
+              shell: bool = typer.Option(False, help="Use interactive /bin/sh instead of quiet cat.")):
+    """Measure idle private GUI and daemon CPU, context switches and memory."""
+    native_build.build_targets("worminal-rust", "worminald")
+    raise typer.Exit(run([sys.executable, "tests/idle_perf.py", "--label", label, "--seconds", str(seconds),
+                          *[arg for count in tabs for arg in ("--tabs", str(count))],
+                          *(["--shell"] if shell else [])]))
+
+
 
 @measure.command("changed-frames")
 def changed_frame_perf(label: str = typer.Option(..., help="Filename label for retained measurements."),
