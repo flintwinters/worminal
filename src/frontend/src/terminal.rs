@@ -225,7 +225,7 @@ impl Terminal {
                 },
             }
         };
-        self.0.damage(&damage);
+        self.0.damage(damage);
     }
     pub fn event(&self, event: &Event) -> io::Result<()> {
         if let EventKind::Selection {
@@ -270,7 +270,7 @@ impl Terminal {
         }
         if let Some(damage) = damage {
             crate::timing("frame");
-            self.0.damage(&damage);
+            self.0.damage(damage);
             // Text can change under a still pointer.
             self.0.hover();
         }
@@ -342,7 +342,7 @@ impl Terminal {
             .borrow_mut()
             .viewport
             .carry_selection(selection)?;
-        self.0.damage(&damage);
+        self.0.damage(damage);
         Ok(())
     }
     pub fn select_all(&self) {
@@ -355,7 +355,7 @@ impl Terminal {
             (state.viewport.select_all(), state.all_generation)
         };
         match damage {
-            Ok(damage) => self.0.damage(&damage),
+            Ok(damage) => self.0.damage(damage),
             Err(error) => {
                 self.0.error(error);
                 return;
@@ -467,7 +467,7 @@ impl Inner {
         };
         self.emit(Action::Resized(size.0, size.1));
     }
-    fn damage(&self, damage: &Damage) {
+    fn damage(&self, damage: Damage) {
         if damage.full {
             self.widget.queue_draw();
             return;
@@ -476,12 +476,13 @@ impl Inner {
         if let Some(painter) = &state.painter {
             let shift = painter.shift(state.viewport.frame().rows, self.widget.allocated_height());
             // Hover spans can arrive out of order and overlap, so normalize before merging.
-            let mut rows = damage.rows.clone();
+            let mut rows = damage.rows;
             rows.sort_unstable();
             rows.dedup();
-            let mut rectangles = rows.into_iter().map(|row| {
-                painter.damage(row, self.widget.allocated_width(), shift)
-            });
+            let width = self.widget.allocated_width();
+            let mut rectangles = rows
+                .into_iter()
+                .map(|row| painter.damage(row, width, shift));
             if let Some((x, mut y, w, mut h)) = rectangles.next() {
                 for (_, next_y, _, next_h) in rectangles {
                     if next_y <= y + h {
@@ -570,7 +571,7 @@ impl Inner {
                 .collect();
             Damage { full: false, rows }
         };
-        self.damage(&damage);
+        self.damage(damage);
     }
     fn input(self: &Rc<Self>, bytes: &[u8]) {
         self.deliver(CommandKind::Input {
@@ -600,7 +601,7 @@ impl Inner {
                 (damage, !state.viewport.live())
             };
             match damage {
-                Ok(damage) => self.damage(&damage),
+                Ok(damage) => self.damage(damage),
                 Err(error) => self.error(error),
             }
             if claim {
@@ -761,7 +762,7 @@ impl Inner {
             self.send(CommandKind::FocusState(focused));
         }
         let row = self.state.borrow().viewport.frame().cursor_y as usize;
-        self.damage(&Damage {
+        self.damage(Damage {
             full: false,
             rows: vec![row],
         });
@@ -799,7 +800,7 @@ impl Inner {
             .flatten()
             .flat_map(|span| span.start() / columns..=span.end() / columns)
             .collect();
-        self.damage(&Damage { full: false, rows });
+        self.damage(Damage { full: false, rows });
     }
     fn start_autoscroll(self: &Rc<Self>, y: f64) {
         const FRAME: Duration = Duration::from_millis(16);

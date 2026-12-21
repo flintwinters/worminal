@@ -140,7 +140,7 @@ impl Inner {
                 )
             };
             match result {
-                Ok(damage) => self.damage(&damage),
+                Ok(damage) => self.damage(damage),
                 Err(error) => self.error(error),
             }
             if release {
@@ -187,7 +187,7 @@ impl Inner {
                 state.viewport.select(column, row, true, 0, false, false)
             };
             match result {
-                Ok(damage) => self.damage(&damage),
+                Ok(damage) => self.damage(damage),
                 Err(error) => self.error(error),
             }
         }
@@ -224,7 +224,7 @@ impl Inner {
         }
         if let Some(result) = result.1 {
             match result {
-                Ok(damage) => self.damage(&damage),
+                Ok(damage) => self.damage(damage),
                 Err(error) => self.error(error),
             }
         }
