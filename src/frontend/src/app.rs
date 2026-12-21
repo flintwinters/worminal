@@ -805,15 +805,7 @@ impl App {
                     .map_or_else(|| self.notebook(), |pane| pane.notebook.clone());
                 self.new_page(record.id, record.browser, &record.url, &notebook)?
             };
-            let mut palette_changed = false;
-            // The catalog lists overrides only through the last one; later entries are defaults.
-            for index in 0..worminal_config::COLOR_COUNT {
-                let color = record.colors.get(index).filter(|color| !color.is_empty());
-                palette_changed |= page
-                    .palette
-                    .borrow_mut()
-                    .set(index, color.map(String::as_str));
-            }
+            let palette_changed = page.palette.borrow_mut().update(&record.colors);
             if let Some(terminal) = &page.terminal {
                 terminal.configure(record.mode, record.cursor, palette_changed);
             }

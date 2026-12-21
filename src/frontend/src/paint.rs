@@ -1,36 +1,54 @@
 //! GTK terminal painting: matching background runs first, then Pango glyphs and cursor ink.
 use crate::{graphics_ffi, viewport::Viewport};
 use gtk::gdk::RGBA;
+use std::rc::Rc;
 use worminal_config as theme;
 use worminal_engine::Cell;
 use worminal_protocol::cell::*;
 use worminal_workspace::screen_view;
 
+// Configuration is immutable for this frontend generation. The common case
+// shares one palette until a terminal actually changes a color.
+thread_local! {
+    static DEFAULT_COLORS: Rc<Vec<RGBA>> = Rc::new((0..theme::COLOR_COUNT)
+        .map(|index| theme::palette_rgb(theme::get(), index).map(rgba)
+            .unwrap_or_else(|| RGBA::new(0.0, 0.0, 0.0, 0.0)))
+        .collect());
+}
+
 pub struct Palette {
-    colors: Vec<RGBA>,
+    colors: Rc<Vec<RGBA>>,
+    overrides: usize,
 }
 impl Default for Palette {
     fn default() -> Self {
-        let mut palette = Self {
-            colors: vec![RGBA::new(0.0, 0.0, 0.0, 0.0); theme::COLOR_COUNT],
-        };
-        for index in 0..palette.colors.len() {
-            palette.set(index, None);
+        Self {
+            colors: DEFAULT_COLORS.with(Rc::clone),
+            overrides: 0,
         }
-        palette
     }
 }
 impl Palette {
-    pub fn set(&mut self, index: usize, value: Option<&str>) -> bool {
-        let Some(current) = self.colors.get(index) else {
-            return false;
-        };
-        let color = value
-            .and_then(|value| RGBA::parse(value).ok())
-            .or_else(|| theme::palette_rgb(theme::get(), index).map(rgba))
-            .unwrap_or(*current);
-        let changed = *current != color;
-        self.colors[index] = color;
+    pub fn update(&mut self, values: &[String]) -> bool {
+        // The catalog omits trailing defaults. Reset overrides that disappeared
+        // without revisiting the untouched suffix of the palette.
+        let count = values.len().min(theme::COLOR_COUNT);
+        let limit = count.max(self.overrides);
+        self.overrides = count;
+        let mut changed = false;
+        for index in 0..limit {
+            let color = values
+                .get(index)
+                .filter(|value| !value.is_empty())
+                .and_then(|value| RGBA::parse(value).ok())
+                .or_else(|| theme::palette_rgb(theme::get(), index).map(rgba));
+            if let Some(color) = color {
+                if self.colors[index] != color {
+                    Rc::make_mut(&mut self.colors)[index] = color;
+                    changed = true;
+                }
+            }
+        }
         changed
     }
     pub fn color(&self, value: u32) -> RGBA {
@@ -512,7 +530,22 @@ fn clipped_rows(
 
 #[cfg(test)]
 mod tests {
-    use super::clipped_rows;
+    use super::{clipped_rows, Palette, Rc};
+
+    #[test]
+    fn catalog_colors_are_private_and_truncated_overrides_reset() {
+        let mut first = Palette::default();
+        let second = Palette::default();
+        assert!(!first.update(&[]));
+        assert!(Rc::ptr_eq(&first.colors, &second.colors));
+        let mut values = vec![String::new(); 17];
+        values[16] = "#ffffff".into();
+        assert!(first.update(&values));
+        assert_ne!(first.color(16), second.color(16));
+        assert!(!first.update(&values));
+        assert!(first.update(&[]));
+        assert_eq!(first.color(16), second.color(16));
+    }
 
     #[test]
     fn sparse_clips_preserve_overlapping_ink_once_and_skip_the_gap() {
