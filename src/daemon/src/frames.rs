@@ -62,13 +62,19 @@ fn find_move(before: &[u8], current: &[Option<Vec<u8>>], width: usize) -> Option
             .as_deref()
             .unwrap_or(&before[row * width..(row + 1) * width])
     };
-    let now: Vec<_> = (0..current.len())
-        .map(|row| row_hash(row_bytes(row)))
+    let now: Vec<_> = current
+        .iter()
+        .enumerate()
+        .map(|(row, bytes)| bytes.as_deref().map_or(old[row], row_hash))
         .collect();
     let changed: Vec<_> = current
         .iter()
         .enumerate()
-        .map(|(row, _)| before[row * width..(row + 1) * width] != *row_bytes(row))
+        .map(|(row, bytes)| {
+            bytes
+                .as_deref()
+                .is_some_and(|bytes| before[row * width..(row + 1) * width] != *bytes)
+        })
         .collect();
     let mut best = None;
     let mut best_score = 1;
@@ -177,16 +183,10 @@ impl Screen {
         let mut current = Vec::with_capacity(rows);
         let mut cells: Vec<Cell> = Vec::new();
         for (row, dirty) in dirty.iter().enumerate() {
-            if !full && !search_move && !dirty {
-                current.push(None);
-                continue;
-            }
             // A full request still sends every row, but clean rows already have authoritative
             // encoded bytes. Damage and dimension changes invalidate reuse; held full claims clear
             // the baseline. Link runs are refreshed separately because capability changes may expose them.
-            let encoded = if reusable && !dirty && full {
-                None
-            } else if reusable && !dirty {
+            let encoded = if reusable && !dirty {
                 None
             } else {
                 core(engine.row(row as i32, &mut cells))?;
