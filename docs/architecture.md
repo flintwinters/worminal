@@ -100,7 +100,10 @@ commands or restores processes/scrollback. Real shell startup must respect that 
 
 Rust owns bounded queues, controller checks and process identities. Queue complete frames before flushing; unchanged
 encoded rows/catalog state must not generate traffic. Negotiated row moves and cell spans preserve older peers;
-synchronized redraw retains its deadline behavior. SSH directions advance independently under congestion. Spawn
+synchronized redraw retains its deadline behavior. Each terminal paces sustained output independently.
+Initial snapshots and input responses leave its output deadline unchanged so a prompt can follow immediately.
+Under congestion, retain queued frames and resume from their ordered baseline when the queue drains.
+SSH directions advance independently under congestion. Spawn
 local daemons and SSH without GUI fork hooks, in their own sessions, after validating the display. A failed launch
 must not create orphan tabs. GUI SSH authentication uses Worminal’s isolated askpass dialog; background reconnects
 never prompt, back off until a catalog arrives, and retain disconnection feedback. The same-user GUI broker

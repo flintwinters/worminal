@@ -888,6 +888,26 @@ pub(crate) fn receive_upgrade(scope: &[u8], legacy: bool) -> io::Result<()> {
 #[path = "network_tests.rs"]
 mod network_tests;
 
+#[test]
+fn busy_tab_does_not_delay_another_tabs_prompt() {
+    let mut fixture = network_tests::Fixture::sized(9, 40, 4, 2);
+    let service = &mut fixture.service;
+    for index in 0..2 {
+        service.send_frame(index, true, 1).unwrap();
+    }
+    service.tabs[0].feed(b"busy", 2).unwrap();
+    service.flush_due_frames(2).unwrap();
+    service.tabs[0].feed(b"more", 3).unwrap();
+    service.tabs[1].feed(b"prompt", 3).unwrap();
+    service.flush_due_frames(3).unwrap();
+    assert!(service.tabs[0].pending_frame);
+    assert!(!service.tabs[1].pending_frame);
+    service
+        .flush_due_frames(2 + WORKSPACE_FRAME_INTERVAL_NS as i64)
+        .unwrap();
+    assert!(!service.tabs[0].pending_frame);
+}
+
 #[cfg(test)]
 #[path = "grouping_tests.rs"]
 mod grouping_tests;

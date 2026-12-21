@@ -29,8 +29,8 @@ fn stream(name: &str) -> Box<dyn Write> {
     }
 }
 
-struct Fixture {
-    service: Service,
+pub(super) struct Fixture {
+    pub(super) service: Service,
     _peer: UnixStream,
 }
 impl Fixture {
@@ -40,7 +40,7 @@ impl Fixture {
     fn with_features(features: u32) -> Self {
         Self::sized(features, 120, 40, 1)
     }
-    fn sized(features: u32, columns: u32, rows: u32, tabs: u32) -> Self {
+    pub(super) fn sized(features: u32, columns: u32, rows: u32, tabs: u32) -> Self {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
         let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let scope = format!("network-{}-{serial}", std::process::id());
@@ -130,26 +130,6 @@ impl Drop for Fixture {
         }
         panic!("network fixture child did not exit");
     }
-}
-
-#[test]
-fn busy_tab_does_not_delay_another_tabs_prompt() {
-    let mut fixture = Fixture::sized(9, 40, 4, 2);
-    let service = &mut fixture.service;
-    for index in 0..2 {
-        service.send_frame(index, true, 1).unwrap();
-    }
-    service.tabs[0].feed(b"busy", 2).unwrap();
-    service.flush_due_frames(2).unwrap();
-    service.tabs[0].feed(b"more", 3).unwrap();
-    service.tabs[1].feed(b"prompt", 3).unwrap();
-    service.flush_due_frames(3).unwrap();
-    assert!(service.tabs[0].pending_frame);
-    assert!(!service.tabs[1].pending_frame);
-    service
-        .flush_due_frames(2 + WORKSPACE_FRAME_INTERVAL_NS as i64)
-        .unwrap();
-    assert!(!service.tabs[0].pending_frame);
 }
 
 #[test]
