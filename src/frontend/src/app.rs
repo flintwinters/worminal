@@ -442,6 +442,7 @@ impl App {
         WINDOWS.with(|windows| windows.borrow_mut().push(app.clone()));
         window_state::changed();
         if !staged {
+            crate::timing("map-request");
             crate::graphics_ffi::show_window(&app.window);
         }
         Ok(app)
