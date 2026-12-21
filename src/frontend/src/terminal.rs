@@ -133,7 +133,15 @@ impl Terminal {
         );
         inner
             .widget
-            .connect_map(glib::clone!(@weak inner => move |_| inner.prepare()));
+            .connect_map(glib::clone!(@weak inner => move |_| {
+                inner.prepare();
+                inner.start_blink();
+            }));
+        inner.widget.connect_unmap(glib::clone!(@weak inner => move |_| {
+            if let Some(timer) = inner.state.borrow_mut().timer.take() {
+                timer.remove();
+            }
+        }));
         inner.widget.connect_draw(
             glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
             move |_, cr| { inner.draw(cr); glib::Propagation::Proceed }),
@@ -432,6 +440,18 @@ impl Inner {
             state.painter = Some(Painter::new(layout, font));
             state.im = Some(im);
         }
+        if self.widget.is_realized() {
+            self.resize(
+                self.widget.allocated_width(),
+                self.widget.allocated_height(),
+            );
+        }
+        crate::timing("font");
+    }
+    fn start_blink(self: &Rc<Self>) {
+        if self.state.borrow().destroyed || self.state.borrow().timer.is_some() {
+            return;
+        }
         let weak = Rc::downgrade(self);
         let timer = glib::timeout_add_local(Duration::from_millis(800), move || {
             if let Some(inner) = weak.upgrade() {
@@ -442,13 +462,6 @@ impl Inner {
             }
         });
         self.state.borrow_mut().timer = Some(timer);
-        if self.widget.is_realized() {
-            self.resize(
-                self.widget.allocated_width(),
-                self.widget.allocated_height(),
-            );
-        }
-        crate::timing("font");
     }
     fn resize(&self, width: i32, height: i32) {
         let size = {
