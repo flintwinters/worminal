@@ -362,8 +362,8 @@ class NavigationKeysTest(unittest.TestCase):
             ("ctrl+shift+End", b"\033[1;6F"),
         )
         # Exercise the full ASCII Control family, not individual editor bindings.
-        # t/w and bare digits are Worminal shortcuts; Alt bypasses those shortcuts.
-        letters = "abcdefghijklmnopqrsuvxyz"
+        # h (History), t/w and bare digits are Worminal shortcuts; Alt bypasses those shortcuts.
+        letters = "abcdefgijklmnopqrsuvxyz"
         controls = [(f"ctrl+{c}", bytes([ord(c) - ord('a') + 1])) for c in letters]
         controls += [(f"ctrl+alt+{c}", b"\033" + bytes([ord(c) - ord('a') + 1]))
                      for c in "abcdefghijklmnopqrstuvwxyz"]
