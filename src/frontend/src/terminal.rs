@@ -475,8 +475,23 @@ impl Inner {
         let state = self.state.borrow();
         if let Some(painter) = &state.painter {
             let shift = painter.shift(state.viewport.frame().rows, self.widget.allocated_height());
-            for row in &damage.rows {
-                let (x, y, w, h) = painter.damage(*row, self.widget.allocated_width(), shift);
+            // Hover spans can arrive out of order and overlap, so normalize before merging.
+            let mut rows = damage.rows.clone();
+            rows.sort_unstable();
+            rows.dedup();
+            let mut rectangles = rows.into_iter().map(|row| {
+                painter.damage(row, self.widget.allocated_width(), shift)
+            });
+            if let Some((x, mut y, w, mut h)) = rectangles.next() {
+                for (_, next_y, _, next_h) in rectangles {
+                    if next_y <= y + h {
+                        h = h.max(next_y + next_h - y);
+                    } else {
+                        self.widget.queue_draw_area(x, y, w, h);
+                        y = next_y;
+                        h = next_h;
+                    }
+                }
                 self.widget.queue_draw_area(x, y, w, h);
             }
         }
