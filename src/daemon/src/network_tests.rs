@@ -133,11 +133,34 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn busy_tab_does_not_delay_another_tabs_prompt() {
+    let mut fixture = Fixture::sized(9, 40, 4, 2);
+    let service = &mut fixture.service;
+    for index in 0..2 {
+        service.send_frame(index, true, 1).unwrap();
+    }
+    service.tabs[0].feed(b"busy", 2).unwrap();
+    service.flush_due_frames(2).unwrap();
+    service.tabs[0].feed(b"more", 3).unwrap();
+    service.tabs[1].feed(b"prompt", 3).unwrap();
+    service.flush_due_frames(3).unwrap();
+    assert!(service.tabs[0].pending_frame);
+    assert!(!service.tabs[1].pending_frame);
+    service
+        .flush_due_frames(2 + WORKSPACE_FRAME_INTERVAL_NS as i64)
+        .unwrap();
+    assert!(!service.tabs[0].pending_frame);
+}
+
+#[test]
 fn congestion_retains_partial_bytes_and_resumes_with_a_delta() {
     let mut fixture = Fixture::new();
     fixture.send(1);
     fixture.output().flush(&mut io::sink(), usize::MAX).unwrap();
-    fixture.output().append(&vec![7; WORKSPACE_FRAME_BACKLOG_BYTES as usize]).unwrap();
+    fixture
+        .output()
+        .append(&vec![7; WORKSPACE_FRAME_BACKLOG_BYTES as usize])
+        .unwrap();
     fixture.output().flush(&mut io::sink(), 17).unwrap();
     fixture.output().append(&[7; 17]).unwrap();
     let queued = fixture.output().pending().to_vec();
@@ -145,7 +168,10 @@ fn congestion_retains_partial_bytes_and_resumes_with_a_delta() {
     fixture.send(2);
     assert!(fixture.service.clients[&1].needs_resync);
     assert_eq!(fixture.output().pending(), queued);
-    fixture.output().flush(&mut io::sink(), WORKSPACE_RESYNC_BACKLOG_BYTES as usize).unwrap();
+    fixture
+        .output()
+        .flush(&mut io::sink(), WORKSPACE_RESYNC_BACKLOG_BYTES as usize)
+        .unwrap();
     fixture.service.resync(48_000_001).unwrap();
     assert!(
         fixture.service.clients[&1].needs_resync,

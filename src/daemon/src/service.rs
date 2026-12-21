@@ -49,7 +49,6 @@ pub(crate) struct Service {
     pub closed: u32,
     pub fallback: u32,
     epoch: Instant,
-    last_frame: i64,
     next_directory: i64,
     pub upgrade_watch: Option<crate::upgrade_io::Watch>,
     /// Present while this daemon's `worminal.file_sidebar` is on.
@@ -666,8 +665,7 @@ impl Service {
                 let due = if frame.redraw_deadline != 0 {
                     Some(frame.redraw_deadline)
                 } else {
-                    tab.pending_frame
-                        .then_some(self.last_frame + WORKSPACE_FRAME_INTERVAL_NS as i64)
+                    tab.pending_frame.then_some(tab.next_output_frame)
                 };
                 if let Some(due) = due {
                     deadline = Some(deadline.map_or(due, |old: i64| old.min(due)));
@@ -682,6 +680,20 @@ impl Service {
             sources,
             reactor::wait(&interests, deadline.map(|due| (due - now).max(0)))?,
         ))
+    }
+
+    fn flush_due_frames(&mut self, now: i64) -> io::Result<()> {
+        for index in 0..self.tabs.len() {
+            let tab = &self.tabs[index];
+            if tab.pending_frame
+                && now >= tab.next_output_frame
+                && self.send_frame(index, false, now)?
+            {
+                self.tabs[index].next_output_frame = now + WORKSPACE_FRAME_INTERVAL_NS as i64;
+                self.tabs[index].input_frame = false;
+            }
+        }
+        Ok(())
     }
 
     fn maintain(&mut self) -> io::Result<()> {
@@ -710,18 +722,7 @@ impl Service {
                 index += 1;
             }
         }
-        let mut emitted = false;
-        if self.last_frame == 0 || now - self.last_frame >= WORKSPACE_FRAME_INTERVAL_NS as i64 {
-            for index in 0..self.tabs.len() {
-                if self.tabs[index].pending_frame && self.send_frame(index, false, now)? {
-                    self.tabs[index].input_frame = false;
-                    emitted = true;
-                }
-            }
-        }
-        if emitted {
-            self.last_frame = now;
-        }
+        self.flush_due_frames(now)?;
         self.finish_api_waits(now)?;
         self.group_by_title();
         if self.closed != 0
@@ -842,7 +843,6 @@ fn create(scope: &[u8], listener: UnixListener) -> io::Result<(Service, io::Resu
         closed: 0,
         fallback: 0,
         epoch: Instant::now(),
-        last_frame: 0,
         next_directory: 0,
         upgrade_watch: None,
         files: None,

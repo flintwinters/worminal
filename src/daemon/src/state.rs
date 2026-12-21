@@ -164,6 +164,8 @@ pub(crate) struct Tab {
     pub regroup: bool,
     /// Severity of an alert by some view not yet answered by input (0 none); Service::set_attention changes it.
     pub attention: u32,
+    /// Only paced output advances this deadline. An initial blank snapshot must not delay the prompt.
+    pub next_output_frame: i64,
     pub pending_frame: bool,
     pub input_frame: bool,
     /// Displayed by its controller; only Service::show changes it while controlled.
@@ -266,6 +268,7 @@ impl Tab {
             catalog_dirty: true,
             regroup: false,
             attention: 0,
+            next_output_frame: 0,
             pending_frame: false,
             input_frame: false,
             shown: false,
