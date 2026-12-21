@@ -222,6 +222,11 @@ pub fn decode(packet: Packet) -> io::Result<Option<Event>> {
     let mut body = Payload::new(&packet.body);
     let kind = match packet.kind {
         WIRE_CATALOG => EventKind::Catalog(catalog(&packet.body)?),
+        WIRE_TITLE => {
+            let title = string(&mut body)?;
+            body.finish()?;
+            EventKind::Title(title)
+        }
         WIRE_FRAME => {
             let columns = body.u32()?;
             let rows = body.u32()?;
@@ -395,6 +400,7 @@ pub fn encode(event: &Event) -> io::Result<Packet> {
     }
     let mut body = Buffer::default();
     let kind = match &event.kind {
+        EventKind::Title(title) => encode_string(title, &mut body, WIRE_TITLE)?,
         EventKind::Catalog(catalog) => {
             encode_catalog(catalog, &mut body)?;
             WIRE_CATALOG

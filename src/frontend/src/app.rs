@@ -543,8 +543,23 @@ impl App {
     }
     fn event(self: &Rc<Self>, event: Event) -> io::Result<()> {
         let link = &self.primary;
-        if let EventKind::Catalog(catalog) = event.kind {
-            return self.receive_catalog(catalog);
+        match event.kind {
+            EventKind::Catalog(catalog) => return self.receive_catalog(catalog),
+            EventKind::Title(title) => {
+                let mut catalog = link.last_catalog.borrow().clone().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "title before catalog")
+                })?;
+                let tab = catalog
+                    .tabs
+                    .iter_mut()
+                    .find(|tab| tab.id == event.tab)
+                    .ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::InvalidData, "title for unknown tab")
+                    })?;
+                tab.title = title;
+                return self.receive_catalog(catalog);
+            }
+            _ => {}
         }
         match &event.kind {
             EventKind::Capabilities(bits) => link.features.set(*bits),

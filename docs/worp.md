@@ -19,6 +19,14 @@ The daemon owns the state; transports deliver the same contract without deciding
 Device membership is owned by the queried authority; see [the device registry](devices.md). Availability
 observations run on demand in the caller, so network waits never block a terminal service.
 
+## Catalog title updates
+
+Clients that advertise `WIRE_FEATURE_TITLE` receive a `WIRE_TITLE` event for a single title-only
+catalog change. The packet identifies the tab and carries a length-prefixed title. A full catalog
+establishes the baseline and remains authoritative for other changes, including simultaneous title
+changes. Clients apply each title update to their last catalog before using it. Clients that do not
+advertise the feature continue to receive full catalogs.
+
 ## Frame stream
 
 Frontends render daemon viewports without linking the terminal engine. `worminal_protocol::cell` is the

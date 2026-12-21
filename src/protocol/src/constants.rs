@@ -175,3 +175,7 @@ pub const WIRE_EXPAND_DIRECTORY: u32 = 46;
 /// Show the folder at an absolute string path at the top of a terminal tab's file sidebar instead of its working
 /// directory, until the shell changes directory. The owning daemon keeps it, so every view browses together.
 pub const WIRE_BROWSE_DIRECTORY: u32 = 47;
+
+/// Negotiated catalog title update. Body is one title string; packet tab identifies its record.
+pub const WIRE_TITLE: u32 = 48;
+pub const WIRE_FEATURE_TITLE: u32 = 1 << 13;

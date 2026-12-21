@@ -33,6 +33,8 @@ pub struct Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EventKind {
     Catalog(Catalog),
+    /// Replace one catalog record title after an initial catalog.
+    Title(Vec<u8>),
     FrameStart(FrameState),
     Row {
         row: u32,

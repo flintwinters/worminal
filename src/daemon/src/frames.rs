@@ -48,9 +48,11 @@ struct Move {
 }
 
 fn row_hash(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(14695981039346656037, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(1099511628211)
-    })
+    use std::hash::{DefaultHasher, Hasher};
+    // Hash each whole slice instead of serially multiplying for every wire byte.
+    let mut hash = DefaultHasher::new();
+    hash.write(bytes);
+    hash.finish()
 }
 
 fn find_move(before: &[u8], current: &[Option<Vec<u8>>], width: usize) -> Option<Move> {
@@ -190,14 +192,14 @@ impl Screen {
                 None
             } else {
                 core(engine.row(row as i32, &mut cells))?;
-                let mut encoded = Buffer::default();
-                encoded.reserve(width)?;
+                let mut encoded = Vec::new();
+                encoded.try_reserve_exact(width).map_err(io::Error::other)?;
                 for cell in &cells {
                     let fields = [cell.rune, cell.attributes, cell.foreground, cell.background]
                         .map(u32::to_be_bytes);
-                    encoded.put_bytes(fields.as_flattened())?;
+                    encoded.extend_from_slice(fields.as_flattened());
                 }
-                Some(encoded.into_bytes())
+                Some(encoded)
             };
             current.push(encoded);
         }

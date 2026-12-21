@@ -967,3 +967,46 @@ fn multiple_simultaneous_label_changes_are_all_processed() {
     assert_eq!(ids, [2, 3, 4, 1]);
     assert!(fixture.service.tabs.iter().all(|tab| !tab.regroup));
 }
+
+#[test]
+fn title_updates_require_negotiation_and_preserve_full_catalogs_for_other_changes() {
+    for features in [0, WIRE_FEATURE_TITLE] {
+        let mut fixture = Fixture::with_features(features);
+        fixture.service.publish(1).unwrap();
+        fixture.output().flush(&mut io::sink(), usize::MAX).unwrap();
+        fixture.feed(b"\x1b]2;updated\x07", 1);
+        fixture.service.publish(20_000_000).unwrap();
+        let mut bytes = Vec::new();
+        fixture.output().flush(&mut bytes, usize::MAX).unwrap();
+        let mut decoder = Decoder::default();
+        let mut remaining = bytes.as_slice();
+        let mut events = Vec::new();
+        while !remaining.is_empty() {
+            let (used, packet) = decoder.push(remaining).unwrap();
+            remaining = &remaining[used..];
+            if let Some(packet) = packet {
+                if let Some(event) = worp::v2_events::decode(packet).unwrap() {
+                    events.push(event);
+                }
+            }
+        }
+        if features == 0 {
+            assert!(events
+                .iter()
+                .any(|event| matches!(event.kind, EventKind::Catalog(_))));
+            assert!(!events
+                .iter()
+                .any(|event| matches!(event.kind, EventKind::Title(_))));
+        } else {
+            assert!(
+                events
+                    .iter()
+                    .any(|event| event.tab == 1
+                        && event.kind == EventKind::Title(b"updated".to_vec()))
+            );
+            assert!(!events
+                .iter()
+                .any(|event| matches!(event.kind, EventKind::Catalog(_))));
+        }
+    }
+}

@@ -44,6 +44,7 @@ fn every_event_roundtrips_and_catalog_keeps_filename_bytes() {
                 },
             ],
         }),
+        EventKind::Title(vec![b'x', 0, 255]),
         EventKind::FrameStart(FrameState {
             columns: 80,
             rows: 24,

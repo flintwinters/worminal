@@ -16,7 +16,11 @@ fn cpu_ns() -> i64 {
 #[test]
 #[ignore = "release changed-frame measurement through manage.py"]
 fn changed_frames() {
-    for full in [false, true] {
+    for (name, full, scroll) in [
+        ("changed_row_100x40", false, false),
+        ("changed_full_100x40", true, false),
+        ("scroll_100x40", false, true),
+    ] {
         let mut engine = Engine::new(100, 40).unwrap();
         let mut screen = Screen::default();
         let mut output = Queue::new(4 * 1024 * 1024);
@@ -28,12 +32,27 @@ fn changed_frames() {
                 input.extend_from_slice(format!("\x1b[{row};1H").as_bytes());
                 input.extend_from_slice(text);
             }
+            if scroll {
+                input = format!("\x1b[40;1H\r\nline {iteration}").into_bytes();
+            }
             let (used, events) = engine.feed(&input, 1).unwrap();
             assert_eq!(used, input.len());
             assert!(events.is_empty());
             let start = cpu_ns();
             screen
-                .replicate(&mut engine, &mut output, 1, full, false, false, 1)
+                .replicate_encoded(
+                    &mut engine,
+                    &mut output,
+                    1,
+                    full,
+                    if scroll {
+                        worminal_protocol::WIRE_FEATURE_COPY_ROWS
+                    } else {
+                        0
+                    },
+                    false,
+                    1,
+                )
                 .unwrap();
             if iteration > 0 {
                 elapsed += cpu_ns() - start;
@@ -41,13 +60,6 @@ fn changed_frames() {
             black_box(output.pending());
             output.flush(&mut std::io::sink(), usize::MAX).unwrap();
         }
-        println!(
-            "DAEMON_PERF {} {elapsed} 500",
-            if full {
-                "changed_full_100x40"
-            } else {
-                "changed_row_100x40"
-            }
-        );
+        println!("DAEMON_PERF {name} {elapsed} 500");
     }
 }
