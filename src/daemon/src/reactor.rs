@@ -18,47 +18,68 @@ pub(crate) struct Ready {
 }
 
 pub(crate) fn wait(interests: &[Interest], timeout_ns: Option<i64>) -> io::Result<Vec<Ready>> {
-    let mut descriptors: Vec<_> = interests
-        .iter()
-        .map(|interest| libc::pollfd {
-            fd: interest.fd,
-            events: (if interest.read { libc::POLLIN } else { 0 })
-                | (if interest.write { libc::POLLOUT } else { 0 }),
-            revents: 0,
-        })
-        .collect();
-    let timeout = timeout_ns.map(|ns| libc::timespec {
-        tv_sec: ns.max(0) / 1_000_000_000,
-        tv_nsec: ns.max(0) % 1_000_000_000,
-    });
-    let status = unsafe {
-        libc::ppoll(
-            descriptors.as_mut_ptr(),
-            descriptors.len() as libc::nfds_t,
-            timeout.as_ref().map_or(ptr::null(), ptr::from_ref),
-            ptr::null(),
-        )
-    };
-    if status < 0 {
-        let error = io::Error::last_os_error();
-        if error.kind() == io::ErrorKind::Interrupted {
-            return Ok(Vec::new());
-        }
-        return Err(crate::process::operation("workspace ppoll", error));
+    let mut poll = PollSet::default();
+    for interest in interests {
+        poll.push(interest.fd, interest.read, interest.write);
     }
-    Ok(descriptors
-        .iter()
-        .enumerate()
-        .filter_map(|(index, descriptor)| {
-            (descriptor.revents != 0).then_some(Ready {
-                index,
-                read: descriptor.revents
-                    & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)
-                    != 0,
-                write: descriptor.revents & libc::POLLOUT != 0,
-            })
-        })
-        .collect())
+    let ready = poll.wait(timeout_ns)?;
+    Ok(ready.collect())
+}
+
+/// Rebuild interests each turn but retain capacity across wakeups. Ready events
+/// borrow the completed poll so dispatch never needs a second event buffer.
+#[derive(Default)]
+pub(crate) struct PollSet(Vec<libc::pollfd>);
+
+impl PollSet {
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+    pub fn push(&mut self, fd: RawFd, read: bool, write: bool) {
+        self.0.push(libc::pollfd {
+            fd,
+            events: (if read { libc::POLLIN } else { 0 }) | (if write { libc::POLLOUT } else { 0 }),
+            revents: 0,
+        });
+    }
+    pub fn wait(
+        &mut self,
+        timeout_ns: Option<i64>,
+    ) -> io::Result<impl Iterator<Item = Ready> + '_> {
+        let descriptors = &mut self.0;
+        let timeout = timeout_ns.map(|ns| libc::timespec {
+            tv_sec: ns.max(0) / 1_000_000_000,
+            tv_nsec: ns.max(0) % 1_000_000_000,
+        });
+        let status = unsafe {
+            libc::ppoll(
+                descriptors.as_mut_ptr(),
+                descriptors.len() as libc::nfds_t,
+                timeout.as_ref().map_or(ptr::null(), ptr::from_ref),
+                ptr::null(),
+            )
+        };
+        if status < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                descriptors.clear();
+            } else {
+                return Err(crate::process::operation("workspace ppoll", error));
+            }
+        }
+        Ok(descriptors
+            .iter()
+            .enumerate()
+            .filter_map(|(index, descriptor)| {
+                (descriptor.revents != 0).then_some(Ready {
+                    index,
+                    read: descriptor.revents
+                        & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)
+                        != 0,
+                    write: descriptor.revents & libc::POLLOUT != 0,
+                })
+            }))
+    }
 }
 
 pub(crate) struct Signals {

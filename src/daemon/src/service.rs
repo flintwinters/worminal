@@ -3,7 +3,7 @@ use crate::{
     frames::Outcome,
     process::{self, ChildReaper},
     queue::Queue,
-    reactor::{self, Interest, Signals},
+    reactor::{self, PollSet, Signals},
     state::{core, Client, ClientId, Notice, Tab, CLIENT_QUEUE},
 };
 use std::{
@@ -591,53 +591,40 @@ impl Service {
         Ok(())
     }
 
-    fn wait(&mut self, signals: &Signals) -> io::Result<(Vec<Source>, Vec<reactor::Ready>)> {
-        let mut readable = vec![
-            (self.listener.as_raw_fd(), Source::Listener),
-            (signals.fd(), Source::Signals),
-        ];
+    fn wait<'a>(
+        &mut self,
+        signals: &Signals,
+        poll: &'a mut PollSet,
+        sources: &mut Vec<Source>,
+    ) -> io::Result<impl Iterator<Item = reactor::Ready> + 'a> {
+        poll.clear();
+        sources.clear();
+        let mut watch_fd = |fd, write, source| {
+            poll.push(fd, true, write);
+            sources.push(source);
+        };
+        watch_fd(self.listener.as_raw_fd(), false, Source::Listener);
+        watch_fd(signals.fd(), false, Source::Signals);
         if let Some(watch) = &self.upgrade_watch {
-            readable.push((watch.as_raw_fd(), Source::Upgrade));
+            watch_fd(watch.as_raw_fd(), false, Source::Upgrade);
         }
         if let Some(files) = &self.files {
-            readable.push((files.fd(), Source::Files));
-            readable.push((files.wakeup_fd(), Source::FileSurveys));
+            watch_fd(files.fd(), false, Source::Files);
+            watch_fd(files.wakeup_fd(), false, Source::FileSurveys);
         }
-        let (mut interests, mut sources): (Vec<_>, Vec<_>) = readable
-            .into_iter()
-            .map(|(fd, source)| {
-                let interest = Interest {
-                    fd,
-                    read: true,
-                    write: false,
-                };
-                (interest, source)
-            })
-            .unzip();
         if let Some((id, listener)) = &self.handin {
-            interests.push(Interest {
-                fd: listener.as_raw_fd(),
-                read: true,
-                write: false,
-            });
-            sources.push(Source::Handin(*id));
+            watch_fd(listener.as_raw_fd(), false, Source::Handin(*id));
         }
         for (&id, client) in &self.clients {
-            interests.push(Interest {
-                fd: client.socket.as_raw_fd(),
-                read: true,
-                write: !client.output.is_empty(),
-            });
-            sources.push(Source::Client(id));
+            watch_fd(
+                client.socket.as_raw_fd(),
+                !client.output.is_empty(),
+                Source::Client(id),
+            );
         }
         for master in &self.masters {
             if let Some((fd, write)) = master.fd() {
-                interests.push(Interest {
-                    fd,
-                    read: true,
-                    write,
-                });
-                sources.push(Source::Master(master.serial));
+                watch_fd(fd, write, Source::Master(master.serial));
             }
         }
         let now = self.now();
@@ -654,12 +641,7 @@ impl Service {
         for tab in &mut self.tabs {
             if let Some(terminal) = &mut tab.terminal {
                 if let Some(fd) = terminal.pty.fd() {
-                    interests.push(Interest {
-                        fd,
-                        read: true,
-                        write: !terminal.input.is_empty(),
-                    });
-                    sources.push(Source::Terminal(tab.id));
+                    watch_fd(fd, !terminal.input.is_empty(), Source::Terminal(tab.id));
                 }
                 let frame = core(terminal.engine.frame(now))?;
                 let due = if frame.redraw_deadline != 0 {
@@ -676,10 +658,7 @@ impl Service {
             deadline =
                 Some(deadline.map_or(self.next_directory, |old| old.min(self.next_directory)));
         }
-        Ok((
-            sources,
-            reactor::wait(&interests, deadline.map(|due| (due - now).max(0)))?,
-        ))
+        poll.wait(deadline.map(|due| (due - now).max(0)))
     }
 
     fn flush_due_frames(&mut self, now: i64) -> io::Result<()> {
@@ -758,6 +737,8 @@ impl Service {
                 Err(error) => process::diagnostic(&format!("File sidebar unavailable: {error}")),
             }
         }
+        let mut poll = PollSet::default();
+        let mut sources = Vec::new();
         while self.running {
             if signals.stopping() {
                 break;
@@ -767,7 +748,7 @@ impl Service {
                 return Ok(());
             }
             self.maintain()?;
-            let (sources, ready) = self.wait(&signals)?;
+            let ready = self.wait(&signals, &mut poll, &mut sources)?;
             for ready in ready {
                 // An earlier callback can close/reuse an FD. Stable IDs reject obsolete readiness.
                 match sources[ready.index] {
