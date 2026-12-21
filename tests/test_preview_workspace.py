@@ -694,7 +694,7 @@ class PreviewWorkspaceTest(unittest.TestCase):
             self.assertEqual(kind, 7, "stale resize released the new controller")
 
     def test_new_tab_output_frame_latency(self):
-        # A separately paced tab keeps the shared batching clock active.
+        # A busy sibling must not consume the new tab’s output budget.
         background = ("import os,time\nos.write(1,b'READY'); i=0\nwhile True:\n"
                       " os.write(1,b'\\x1b[H'+bytes([46+i%2])); i+=1; time.sleep(.004)\n")
         self.launch(f"exec python3 -u -c {shlex.quote(background)}")

@@ -20,7 +20,7 @@ from rich.console import Console
 from rich.table import Table
 
 from perf_metrics import cpu_time, descendants, main_cpu_time, memory
-from visible_latency import capture_failure, launch, ready, stop, summarize, wait_for
+from visible_latency import capture_failure, image_bytes, launch, ready, stop, summarize, wait_for
 from x11 import close_window, isolated_display, keypress
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,7 +30,7 @@ OTHER = 0x778899
 
 
 def color_at(window, x, y):
-    data = window.get_image(x, y, 1, 1, X.ZPixmap, 0xffffffff).data
+    data = image_bytes(window.get_image(x, y, 1, 1, X.ZPixmap, 0xffffffff))
     return int.from_bytes(data, sys.byteorder) & 0xffffff
 
 
