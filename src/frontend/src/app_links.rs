@@ -200,7 +200,7 @@ impl App {
         self.primary.clear();
     }
     pub(super) fn clear_message(&self) {
-        if !self.primary.down() && self.status_deadline.get().is_none() {
+        if !self.primary.down() {
             self.message(None);
         }
     }

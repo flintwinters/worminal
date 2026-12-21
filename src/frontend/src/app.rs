@@ -292,7 +292,6 @@ struct App {
     status: gtk::Label,
     browser_hover: gtk::Label,
     browser_hover_id: Cell<Option<u32>>,
-    status_deadline: Cell<Option<Instant>>,
     config: Config,
     fonts: Rc<RefCell<Fonts>>,
     pages: RefCell<Vec<Page>>,
@@ -421,7 +420,6 @@ impl App {
             status,
             browser_hover,
             browser_hover_id: Cell::new(None),
-            status_deadline: Cell::new(None),
             pages: RefCell::new(Vec::new()),
             shortcuts: RefCell::new(Vec::new()),
             active: Cell::new(0),
@@ -492,23 +490,8 @@ impl App {
         Ok(app)
     }
     fn message(&self, message: Option<&str>) {
-        self.status_deadline.set(None);
         self.status.set_text(message.unwrap_or(""));
         self.status.set_visible(message.is_some());
-    }
-    fn timed_message(self: &Rc<Self>, message: &str, duration: Duration) {
-        self.message(Some(message));
-        let deadline = Instant::now() + duration;
-        self.status_deadline.set(Some(deadline));
-        let app = Rc::downgrade(self);
-        glib::timeout_add_local_once(duration, move || {
-            if let Some(app) = app
-                .upgrade()
-                .filter(|app| app.status_deadline.get() == Some(deadline))
-            {
-                app.message(None);
-            }
-        });
     }
     fn terminal(&self, id: u32) -> Option<Terminal> {
         self.pages

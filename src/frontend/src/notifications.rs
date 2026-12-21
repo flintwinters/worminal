@@ -8,7 +8,7 @@ pub(super) use desktop::Desktop;
 
 const MAX_TEXT: usize = 16 * 1024;
 const MAX_PENDING: usize = 32;
-pub(super) const UPDATE_DURATION: Duration = Duration::from_secs(5);
+const UPDATE_DURATION: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub(super) struct Notifications {

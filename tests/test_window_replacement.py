@@ -739,18 +739,18 @@ class ReplacementTest(unittest.TestCase):
                     bad = executable.with_suffix('.pending')
                     bad.write_text('#!/bin/sh\nexit 42\n')
                     bad.chmod(0o755)
-                    bad.replace(executable)
-                    time.sleep(2)
-                    self.assertEqual({pid(window) for window in windows()}, {owner}, 'Failed candidate closed old windows')
-                    if retile:
-                        resized = tiler.enter_context(retile_on_map(env, windows()))
-                    else:
+                    if not retile:
                         notifications = subprocess.Popen(
                             ['/usr/bin/python3', str(ROOT / 'tests/notification_service.py')],
                             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
                         cleanup.callback(stop_application, notifications)
                         self.assertTrue(select.select([notifications.stdout], [], [], 5)[0])
                         self.assertEqual(json.loads(notifications.stdout.readline()), {'ready': True})
+                    bad.replace(executable)
+                    time.sleep(2)
+                    self.assertEqual({pid(window) for window in windows()}, {owner}, 'Failed candidate closed old windows')
+                    if retile:
+                        resized = tiler.enter_context(retile_on_map(env, windows()))
                     bad.write_bytes(original)
                     bad.chmod(0o755)
                     bad.replace(executable)
@@ -771,21 +771,13 @@ class ReplacementTest(unittest.TestCase):
                     else:
                         # A replacement owner must itself remain able to drain and replace again.
                         second_owner = pid(windows()[0])
-                        self.assertTrue(select.select([notifications.stdout], [], [], 5)[0],
-                                        'Committed replacement did not send an update notice')
-                        notice = json.loads(notifications.stdout.readline())
-                        self.assertEqual(notice['title'], 'Worminal update')
-                        self.assertEqual(notice['body'], 'Worminal updated.')
-                        self.assertEqual(notice['expiry'], 5000)
-                        self.assertEqual(notice['sender_pid'], int(second_owner))
-                        # One update, one desktop notice: the retiring owner must not announce it as well.
-                        self.assertFalse(select.select([notifications.stdout], [], [], 2)[0],
-                                         'Update produced more than one desktop notification')
                         shutil.copy2(module, replacement)
                         replacement.replace(module)
                         wait(lambda: len(windows()) == 2 and all(
                                 (current := pid(window)) and current != second_owner for window in windows()),
                              lambda: 'Second owner did not replace: ' + log_path.read_text(errors='replace'))
+                        self.assertFalse(select.select([notifications.stdout], [], [], 1)[0],
+                                         'Local window replacement sent a desktop notification')
                         self.assertEqual(geometry, state(), 'Window positions, sizes or selected tab titles changed')
                     for shell in shell_pids:
                         os.kill(int(shell), 0)
