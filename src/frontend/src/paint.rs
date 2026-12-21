@@ -319,8 +319,7 @@ impl Painter {
         viewport: &Viewport,
         style: &Style<'_>,
         cr: &cairo::Context,
-        first: usize,
-        end: usize,
+        rows: impl Iterator<Item = usize>,
     ) -> Result<(), cairo::Error> {
         let matrix = cr.matrix();
         let aligned = |value: f64| value == value.floor();
@@ -331,7 +330,7 @@ impl Painter {
             && aligned(2.0 * matrix.yy() + matrix.y0())
             && aligned(f64::from(self.font.metrics.width) * matrix.xx())
             && aligned(f64::from(self.font.metrics.height) * matrix.yy());
-        for y in first..end {
+        for y in rows {
             let Some(row) = viewport.row(y) else {
                 continue;
             };
@@ -372,15 +371,20 @@ impl Painter {
         let (_, y1, _, y2) = cr.clip_extents()?;
         let metrics = self.font.metrics;
         let overlap = f64::from(self.overlap() + metrics.height);
-        let first = ((y1 - 2.0 - overlap) / f64::from(metrics.height))
-            .floor()
-            .max(0.0) as usize;
-        let end = (((y2 - 2.0 + overlap) / f64::from(metrics.height))
-            .ceil()
-            .max(0.0) as usize)
-            .min(viewport.frame().rows as usize);
-        self.backgrounds(viewport, style, cr, first, end)?;
-        for y in first..end {
+        // A bounding box alone makes two small changes repaint every row between them.
+        // Keep the same ink margin on each clip and visit overlapping rows only once.
+        let clips = cr.copy_clip_rectangle_list().ok();
+        let rows = clipped_rows(
+            y1,
+            y2,
+            clips.as_deref().unwrap_or_default(),
+            f64::from(metrics.height),
+            overlap,
+            viewport.frame().rows as usize,
+        );
+        self.backgrounds(viewport, style, cr, rows.clone())?;
+        let mut ink = None;
+        for y in rows {
             let Some(row) = viewport.row(y) else {
                 continue;
             };
@@ -398,7 +402,10 @@ impl Painter {
                 if blank && !cursor {
                     continue;
                 }
-                source(cr, &fg);
+                if ink != Some(fg) {
+                    source(cr, &fg);
+                    ink = Some(fg);
+                }
                 if character != ' ' {
                     self.text(
                         cr,
@@ -436,6 +443,7 @@ impl Painter {
                     cr.fill()?;
                 }
                 if cursor {
+                    ink = None;
                     source(cr, &style.palette.color(COLOR_DEFAULT_CURSOR));
                     match style.cursor {
                         0..=2 => {
@@ -477,5 +485,44 @@ impl Painter {
             );
         }
         Ok(())
+    }
+}
+
+fn clipped_rows(
+    top: f64,
+    bottom: f64,
+    clips: &[cairo::Rectangle],
+    height: f64,
+    overlap: f64,
+    count: usize,
+) -> impl Iterator<Item = usize> + Clone + '_ {
+    let range = move |a: f64, b: f64| {
+        let first = ((a - 2.0 - overlap) / height).floor().max(0.0) as usize;
+        let end = ((b - 2.0 + overlap) / height).ceil().max(0.0) as usize;
+        first..end.min(count)
+    };
+    // Non-rectangular clips use the conservative bounds. Cairo still clips the ink.
+    range(top, bottom).filter(move |row| {
+        clips.len() <= 1
+            || clips
+                .iter()
+                .any(|rect| range(rect.y(), rect.y() + rect.height()).contains(row))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clipped_rows;
+
+    #[test]
+    fn sparse_clips_preserve_overlapping_ink_once_and_skip_the_gap() {
+        let clips = [
+            cairo::Rectangle::new(0.0, 2.0, 20.0, 10.0),
+            cairo::Rectangle::new(0.0, 22.0, 20.0, 10.0),
+            cairo::Rectangle::new(0.0, 92.0, 20.0, 10.0),
+        ];
+        let rows = |rects| clipped_rows(2.0, 102.0, rects, 10.0, 10.0, 10).collect::<Vec<_>>();
+        assert_eq!(rows(&clips), [0, 1, 2, 3, 8, 9]);
+        assert_eq!(rows(&[]), (0..10).collect::<Vec<_>>());
     }
 }

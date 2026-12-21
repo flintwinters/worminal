@@ -131,18 +131,7 @@ impl Terminal {
                 | gdk::EventMask::SMOOTH_SCROLL_MASK
                 | gdk::EventMask::FOCUS_CHANGE_MASK,
         );
-        inner
-            .widget
-            .connect_map(glib::clone!(@weak inner => move |_| {
-                inner.prepare();
-                inner.start_blink();
-            }));
-        inner.widget.connect_unmap(glib::clone!(@weak inner => move |_| {
-            let timer = inner.state.borrow_mut().timer.take();
-            if let Some(timer) = timer {
-                timer.remove();
-            }
-        }));
+        Inner::connect_visibility(&inner);
         inner.widget.connect_draw(
             glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
             move |_, cr| { inner.draw(cr); glib::Propagation::Proceed }),
@@ -421,6 +410,24 @@ impl Inner {
     }
     fn send(&self, kind: CommandKind) {
         self.emit(Action::Send(kind));
+    }
+    // Preparation can also be requested by input or zoom while hidden. Only
+    // mapped terminals need a periodic source, even after their first draw.
+    fn connect_visibility(inner: &Rc<Self>) {
+        inner
+            .widget
+            .connect_map(glib::clone!(@weak inner => move |_| {
+                inner.prepare();
+                inner.start_blink();
+            }));
+        inner
+            .widget
+            .connect_unmap(glib::clone!(@weak inner => move |_| {
+                let timer = inner.state.borrow_mut().timer.take();
+                if let Some(timer) = timer {
+                    timer.remove();
+                }
+            }));
     }
     fn prepare(self: &Rc<Self>) {
         if self.state.borrow().painter.is_some() || self.state.borrow().destroyed {
