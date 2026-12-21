@@ -68,7 +68,7 @@ def measure(label, trials, compare=None, *, network=False, changed=False):
             print(f"Preparing disposable baseline {revision[:12]}", flush=True)
             baseline = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="daemon-baseline-", dir=CHECKS)))
             archive = subprocess.check_output(["git", "archive", revision, "src", "tests", "tools", "assets",
-                                               "manage.py", "Cargo.toml", "Cargo.lock", ".cargo"], cwd=build.ROOT)
+                                               "manage.py", "Cargo.toml", "Cargo.lock", ".cargo", "docs/man"], cwd=build.ROOT)
             with tarfile.open(fileobj=io.BytesIO(archive)) as source:
                 source.extractall(baseline, filter="data")
             # Both owners execute the exact same workload and CPU clock, independent of their implementations.
