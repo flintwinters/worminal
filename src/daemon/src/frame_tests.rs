@@ -521,3 +521,19 @@ fn clean_full_frame_reuses_baseline_without_owned_row_payloads() {
     assert_eq!(plan.updates.len(), 4);
     assert!(plan.updates.iter().all(|update| update.bytes.is_none()));
 }
+
+#[test]
+fn move_search_uses_baseline_for_clean_rows() {
+    let before = b"aabbccdd";
+    let current = vec![
+        Some(b"bb".to_vec()),
+        Some(b"cc".to_vec()),
+        None,
+        Some(b"aa".to_vec()),
+    ];
+    let movement = super::find_move(before, &current, 2).unwrap();
+    assert_eq!(
+        (movement.source, movement.destination, movement.count),
+        (1, 0, 2)
+    );
+}

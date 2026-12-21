@@ -55,14 +55,20 @@ fn row_hash(bytes: &[u8]) -> u64 {
 
 fn find_move(before: &[u8], current: &[Option<Vec<u8>>], width: usize) -> Option<Move> {
     let old: Vec<_> = before.chunks_exact(width).map(row_hash).collect();
-    let now: Vec<_> = current
-        .iter()
-        .map(|row| row_hash(row.as_ref().unwrap()))
+    // Clean rows already exist in the baseline. Borrow them during move detection
+    // instead of allocating and copying each row solely for the search.
+    let row_bytes = |row: usize| {
+        current[row]
+            .as_deref()
+            .unwrap_or(&before[row * width..(row + 1) * width])
+    };
+    let now: Vec<_> = (0..current.len())
+        .map(|row| row_hash(row_bytes(row)))
         .collect();
     let changed: Vec<_> = current
         .iter()
         .enumerate()
-        .map(|(row, bytes)| before[row * width..(row + 1) * width] != **bytes.as_ref().unwrap())
+        .map(|(row, _)| before[row * width..(row + 1) * width] != *row_bytes(row))
         .collect();
     let mut best = None;
     let mut best_score = 1;
@@ -98,7 +104,7 @@ fn find_move(before: &[u8], current: &[Option<Vec<u8>>], width: usize) -> Option
     best.filter(|m| {
         (0..m.count).all(|offset| {
             let source = (m.source + offset) * width;
-            before[source..source + width] == **current[m.destination + offset].as_ref().unwrap()
+            before[source..source + width] == *row_bytes(m.destination + offset)
         })
     })
 }
@@ -181,7 +187,7 @@ impl Screen {
             let encoded = if reusable && !dirty && full {
                 None
             } else if reusable && !dirty {
-                Some(self.bytes[row * width..(row + 1) * width].to_vec())
+                None
             } else {
                 core(engine.row(row as i32, &mut cells))?;
                 let mut encoded = Buffer::default();
