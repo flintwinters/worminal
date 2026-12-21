@@ -1,4 +1,5 @@
 /* See LICENSE. Ephemeral bounded observation over the engine's existing cells. */
+#include <stdlib.h>
 #include <string.h>
 #include "engine_parser.h"
 
@@ -38,13 +39,16 @@ worminal_engine_output(WorminalEngine *engine, WorminalOutputPosition start, Wor
     }
     *next = start;
     unsigned rows = 0;
+    Line scratch = NULL;
     for (uint64_t row = start.row; row <= end.row; row++) {
         int begin = row == start.row ? start.column : 0;
         int limit = row == end.row ? end.column : t->col;
         if (row == end.row && begin == limit) { *next = end; break; }
         if (rows == 1000 || capacity - *bytes < (size_t)t->col * 4 + 1) { *flags |= 2; break; }
         int y = (int)(row - first) - (int)history;
-        Line line = y >= 0 ? t->line[y] : t->hist[(t->histi + y + te_history_size) % te_history_size];
+        if (y < 0 && !scratch) scratch = te_alloc(t->col * sizeof(Glyph));
+        Line line = y >= 0 ? t->line[y] :
+            te_readrow(t->hist[(t->histi + y + te_history_size) % te_history_size], t->col, scratch);
         while (limit > begin && line[limit - 1].u == ' ') limit--;
         for (int x = begin; x < limit; x++) {
             if (line[x].mode & ATTR_WDUMMY) continue;
@@ -57,5 +61,6 @@ worminal_engine_output(WorminalEngine *engine, WorminalOutputPosition start, Wor
         rows++;
         *next = row == end.row ? end : (WorminalOutputPosition){end.epoch, row + 1, 0};
     }
+    free(scratch);
     return WORMINAL_OK;
 }

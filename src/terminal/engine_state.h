@@ -35,9 +35,25 @@ typedef struct {
 	int alt;
 } Selection;
 
+/* The last stored glyph repeats through the right margin, attributes included. */
+typedef struct {
+	Line cells;
+	int count;
+} HistoryRow;
+
+int te_rowcount(Line line, int columns);
+HistoryRow te_packrow(Line line, int columns);
+Line te_readrow(HistoryRow row, int columns, Line scratch);
+static inline Glyph
+te_rowcell(HistoryRow row, int x)
+{
+	return row.cells[x < row.count ? x : row.count - 1];
+}
+
 typedef struct {
 	int row, col;
-	Line *line, *alt, *hist;
+	Line *line, *alt;
+	HistoryRow *hist;
 	int histlen, histi, scr;
 	int *dirty;
 	TCursor c;

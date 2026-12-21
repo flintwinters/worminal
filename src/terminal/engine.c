@@ -11,6 +11,36 @@ te_dimensions(int32_t columns, int32_t rows)
 	       (size_t)columns * rows <= 16000000;
 }
 
+int
+te_rowcount(Line line, int columns)
+{
+	int count = columns;
+	while (count > 1 && !memcmp(&line[count - 2], &line[count - 1], sizeof(Glyph)))
+		count--;
+	return count;
+}
+
+HistoryRow
+te_packrow(Line line, int columns)
+{
+	int count = te_rowcount(line, columns);
+	if (count < columns)
+		line = te_realloc(line, count * sizeof(Glyph));
+	return (HistoryRow){line, count};
+}
+
+/* Streaming readers must not permanently inflate history on export or resize. */
+Line
+te_readrow(HistoryRow row, int columns, Line scratch)
+{
+	if (row.count == columns) return row.cells;
+	if (scratch != row.cells)
+		memcpy(scratch, row.cells, row.count * sizeof(Glyph));
+	for (int i = row.count; i < columns; i++)
+		scratch[i] = row.cells[row.count - 1];
+	return scratch;
+}
+
 int te_history_size = 10000, te_scroll_multiplier = 3;
 static int engines_created;
 
@@ -51,7 +81,7 @@ te_freegrid(TermEngine *engine)
 	}
 	free(grid->line); free(grid->alt);
 	if (grid->hist)
-		for (int y = 0; y < te_history_size; y++) free(grid->hist[y]);
+		for (int y = 0; y < te_history_size; y++) free(grid->hist[y].cells);
 	free(grid->hist); free(grid->dirty); free(grid->tabs);
 	memset(grid, 0, sizeof(*grid));
 }
@@ -271,9 +301,13 @@ worminal_engine_row(WorminalEngine *engine, int32_t row, WorminalCell *cells,
 	*required = engine->term.col;
 	*dirty = !!engine->term.dirty[row];
 	if (capacity < *required) return WORMINAL_CAPACITY;
-	Line source = te_tline(engine, row);
-	for (size_t x = 0; x < *required; x++)
-		cells[x] = (WorminalCell){source[x].u, source[x].mode, source[x].fg, source[x].bg};
+	HistoryRow source = te_tline(engine, row);
+	for (int x = 0; x < source.count; x++) {
+		Glyph g = source.cells[x];
+		cells[x] = (WorminalCell){g.u, g.mode, g.fg, g.bg};
+	}
+	for (size_t x = source.count; x < *required; x++)
+		cells[x] = cells[source.count - 1];
 	return WORMINAL_OK;
 }
 
@@ -285,8 +319,8 @@ worminal_engine_row_links(WorminalEngine *engine, int32_t row, uint16_t *ids, si
 		return WORMINAL_INVALID;
 	*required = engine->term.col;
 	if (capacity < *required) return WORMINAL_CAPACITY;
-	Line source = te_tline(engine, row);
-	for (size_t x = 0; x < *required; x++) ids[x] = source[x].link;
+	HistoryRow source = te_tline(engine, row);
+	for (size_t x = 0; x < *required; x++) ids[x] = te_rowcell(source, x).link;
 	return WORMINAL_OK;
 }
 

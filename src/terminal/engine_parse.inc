@@ -636,7 +636,7 @@ te_csihandle(TermEngine *session)
 			te_selclear(session);
 			if (term.hist) {
 				for (int i = 0; i < te_history_size; i++)
-					free(term.hist[i]);
+					free(term.hist[i].cells);
 				free(term.hist);
 				term.hist = NULL;
 			}

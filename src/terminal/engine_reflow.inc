@@ -46,11 +46,16 @@ te_tresizeplain(TermEngine *session, int col, int row)
 	if (col != term.col) {
 		Glyph blank = { .u = ' ', .fg = defaultfg, .bg = defaultbg };
 		for (i = 0; i < te_history_size && term.hist; i++) {
-			if (!term.hist[i])
+			if (!term.hist[i].cells)
 				continue;
-			term.hist[i] = te_realloc(term.hist[i], col * sizeof(Glyph));
+			HistoryRow *stored = &term.hist[i];
+			stored->cells = te_realloc(stored->cells, col * sizeof(Glyph));
+			Line resized = stored->cells;
+			if (stored->count < col)
+				te_readrow(*stored, MIN(col, term.col), resized);
 			for (int j = term.col; j < col; j++)
-				term.hist[i][j] = blank;
+				resized[j] = blank;
+			term.hist[i] = te_packrow(resized, col);
 		}
 	}
 	for (i = 0; i < minrow; i++) {
@@ -150,10 +155,11 @@ te_treflow(TermEngine *session, int col, int row)
 	out.lines = te_alloc(out.cap * sizeof(Line));
 	memset(out.lines, 0, out.cap * sizeof(Line));
 	te_treflownew(session, &out);
+	Line scratch = oldhistlen ? te_alloc(oldcol * sizeof(Glyph)) : NULL;
 	for (n = 0; n < oldhistlen + last + 1; n++) {
 		if (n < oldhistlen)
-			source = term.hist[(term.histi - oldhistlen + n + te_history_size)
-			                   % te_history_size];
+			source = te_readrow(term.hist[(term.histi - oldhistlen + n + te_history_size)
+			                   % te_history_size], oldcol, scratch);
 		else
 			source = term.line[n - oldhistlen];
 		if (previouswrap && out.x == col) {
@@ -250,20 +256,21 @@ te_treflow(TermEngine *session, int col, int row)
 	for (i = 0; i < term.row; i++)
 		free(term.line[i]);
 	free(term.line);
+	free(scratch);
 	if (term.hist) {
 		for (i = 0; i < te_history_size; i++)
-			free(term.hist[i]);
+			free(term.hist[i].cells);
 		free(term.hist);
 	}
 	term.line = te_alloc(row * sizeof(Line));
 	term.histlen = MIN((size_t)te_history_size, start - first);
-	term.hist = term.histlen ? te_alloc(te_history_size * sizeof(Line)) : NULL;
+	term.hist = term.histlen ? te_alloc(te_history_size * sizeof(*term.hist)) : NULL;
 	if (term.hist)
-		memset(term.hist, 0, te_history_size * sizeof(Line));
+		memset(term.hist, 0, te_history_size * sizeof(*term.hist));
 	term.histi = te_history_size ? term.histlen % te_history_size : 0;
 	for (i = 0; i < term.histlen; i++) {
 		size_t position = start - term.histlen + i;
-		term.hist[i] = out.lines[position % out.cap];
+		term.hist[i] = te_packrow(out.lines[position % out.cap], col);
 		out.lines[position % out.cap] = NULL;
 	}
 	for (i = 0; i < row; i++) {

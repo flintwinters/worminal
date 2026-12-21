@@ -7,7 +7,7 @@ selection_cell(TermEngine *session, int x, int y)
 		WorminalCell cell = session->selection_cells[(size_t)y * term.col + x];
 		return (Glyph){.u = cell.rune, .mode = cell.attributes, .fg = cell.foreground, .bg = cell.background};
 	}
-	return te_tline(session, y)[x];
+	return te_rowcell(te_tline(session, y), x);
 }
 
 static void
@@ -336,25 +336,20 @@ te_tnew(TermEngine *session, int col, int row)
 	te_treset(session);
 }
 
-Line
+HistoryRow
 te_tline(TermEngine *session, int y)
 {
-	return te_tlineat(session, y, term.scr);
-}
-
-Line
-te_tlineat(TermEngine *session, int y, int scroll)
-{
+	int scroll = term.scr;
 	LIMIT(scroll, 0, term.histlen);
 	if (IS_SET(MODE_ALTSCREEN))
 		scroll = 0;
 	if (y < scroll) {
 		if (!term.hist || te_history_size <= 0)
 			te_fail("invalid scrollback viewport\n");
-		return term.hist[(term.histi - scroll + y + te_history_size)
-		                 % te_history_size];
+		int slot = (term.histi - scroll + y + te_history_size) % te_history_size;
+		return term.hist[slot];
 	}
-	return term.line[y - scroll];
+	return (HistoryRow){term.line[y - scroll], term.col};
 }
 
 static Line
@@ -365,11 +360,25 @@ te_thistorypush(TermEngine *session, Line line)
 	if (te_history_size <= 0)
 		te_fail("history is disabled\n");
 	if (!term.hist) {
-		term.hist = te_alloc(te_history_size * sizeof(Line));
-		memset(term.hist, 0, te_history_size * sizeof(Line));
+		term.hist = te_alloc(te_history_size * sizeof(*term.hist));
+		memset(term.hist, 0, te_history_size * sizeof(*term.hist));
 	}
-	recycled = term.hist[term.histi];
-	term.hist[term.histi] = line;
+	HistoryRow *slot = &term.hist[term.histi];
+	int count = te_rowcount(line, term.col);
+	if (count < term.col) {
+		/* Reuse the short history allocation and keep the full row on screen.
+		 * Shrinking and growing the same two buffers on every scroll fragments the heap. */
+		if (slot->count != count)
+			slot->cells = te_realloc(slot->cells, count * sizeof(Glyph));
+		memcpy(slot->cells, line, count * sizeof(Glyph));
+		recycled = line;
+	} else {
+		recycled = slot->cells;
+		if (recycled && slot->count < term.col)
+			recycled = te_realloc(recycled, term.col * sizeof(Glyph));
+		slot->cells = line;
+	}
+	slot->count = count;
 	term.histi = (term.histi + 1) % te_history_size;
 	session->output_base++;
 	if (term.histlen < te_history_size)

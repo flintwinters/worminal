@@ -134,7 +134,7 @@ snapshot_validation(void)
 {
 	WorminalEngine *engine, *copy;
 	assert(worminal_engine_create(8, 3, &engine) == WORMINAL_OK);
-	feed(engine, "one\r\ntwo\r\nthree\r\nfour\033[31", 1);
+	feed(engine, "one\033[44m\033[K\033[0m\r\ntwo\r\nthree\r\nfour\033[31", 1);
 	WorminalTransportState transport = {.pending_bytes = 2, .output_kind = 1};
 	transport.pending[0] = 0xe2; transport.pending[1] = 0x82;
 	size_t bytes;
@@ -153,6 +153,14 @@ snapshot_validation(void)
 		assert(worminal_engine_row(copy, row, after, 8, &count, &dirty) == WORMINAL_OK);
 		assert(!memcmp(before, after, sizeof(before)));
 	}
+	/* Snapshot reads must leave the styled suffix compact on both owners. */
+	assert(engine->term.hist[0].count == 4 && copy->term.hist[0].count == 4);
+	assert(worminal_engine_scroll(copy, 1, 1) == WORMINAL_OK);
+	assert(worminal_engine_row(copy, 0, after, 8, &count, &dirty) == WORMINAL_OK);
+	assert(copy->term.hist[0].count == 4);
+	assert(after[2].rune == 'e' && after[2].background != after[3].background);
+	for (int x = 4; x < 8; x++)
+		assert(!memcmp(&after[3], &after[x], sizeof(after[x])));
 	worminal_engine_destroy(copy);
 	/* No truncated import can publish a partial instance or overwrite application transport state. */
 	const size_t lengths[] = {0, 1, 20, 256, bytes - 1};
@@ -173,6 +181,24 @@ snapshot_validation(void)
 	header->selection = (Selection){.type = SEL_REGULAR, .ne = {.y = header->row + 1}};
 	assert(worminal_engine_import(data, bytes, &copy, &imported) == WORMINAL_INVALID && !copy);
 	free(data);
+	worminal_engine_destroy(engine);
+}
+
+static void
+compact_history(void)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(180, 2, &engine) == WORMINAL_OK);
+	for (int i = 0; i < te_history_size + 3; i++)
+		feed(engine, "0123456789012345678901234567890123456789\r\n", 1);
+	assert(engine->term.histlen == te_history_size);
+	size_t cells = 0;
+	for (int i = 0; i < te_history_size; i++)
+		cells += engine->term.hist[i].count;
+	assert(cells == (size_t)te_history_size * 41);
+	/* A full row displacing a compact row must recycle a full-width screen buffer. */
+	feed(engine, "\033[180GX\r\n\r\n", 1);
+	assert(engine->term.hist[(engine->term.histi + te_history_size - 1) % te_history_size].count == 180);
 	worminal_engine_destroy(engine);
 }
 
@@ -438,6 +464,7 @@ main(void)
 	input_modes();
 	malformed_input();
 	snapshot_validation();
+	compact_history();
 	clear_scrollback();
 	borrowed_selection();
 	hyperlinks();
