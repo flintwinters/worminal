@@ -292,24 +292,6 @@ impl App {
     }
 }
 
-// Terminal labels come from directories. An animated OSC title should change
-// window chrome only, even when dozens of unrelated tabs share the catalog.
-fn terminal_titles(mut prior: super::Catalog, next: &super::Catalog) -> Option<Vec<usize>> {
-    if next.closed != 0 || next.fallback != 0 || prior.tabs.len() != next.tabs.len() {
-        return None;
-    }
-    let mut changed = Vec::new();
-    for (index, (old, new)) in prior.tabs.iter_mut().zip(&next.tabs).enumerate() {
-        if new.kind == super::TabKind::Terminal && old.title != new.title {
-            changed.push(index);
-            old.title.clone_from(&new.title);
-        }
-    }
-    // Compare the complete records after normalizing just those titles. New
-    // protocol fields automatically require reconciliation if they change.
-    (!changed.is_empty() && prior == *next).then_some(changed)
-}
-
 impl App {
     pub(super) fn receive_catalog(self: &Rc<Self>, catalog: super::Catalog) -> io::Result<()> {
         let link = &self.primary;
@@ -324,7 +306,7 @@ impl App {
                     && !self.syncing.get()
                     && self.early_keys.borrow().is_empty()
             })
-            .and_then(|old| terminal_titles(old, &catalog));
+            .and_then(|old| old.terminal_titles(&catalog));
         if let Some(changes) = changes {
             let mut active_changed = false;
             {
@@ -344,6 +326,10 @@ impl App {
         } else {
             self.catalog(&catalog)?;
         }
+        // Close and fallback are one-shot instructions. A later delta must not replay them.
+        let mut catalog = catalog;
+        catalog.closed = 0;
+        catalog.fallback = 0;
         link.last_catalog.replace(Some(catalog));
         Ok(())
     }
@@ -351,7 +337,6 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::terminal_titles;
     use worminal_protocol::worp::events::{Catalog, TabKind, TabRecord};
 
     #[test]
@@ -373,17 +358,17 @@ mod tests {
             tabs: vec![tab],
         };
         let mut next = old.clone();
-        assert_eq!(terminal_titles(old.clone(), &next), None);
+        assert_eq!(old.clone().terminal_titles(&next), None);
         next.tabs[0].title = b"working".to_vec();
-        assert_eq!(terminal_titles(old.clone(), &next), Some(vec![0]));
+        assert_eq!(old.clone().terminal_titles(&next), Some(vec![0]));
         next.tabs[0].mode = 1;
-        assert_eq!(terminal_titles(old.clone(), &next), None);
+        assert_eq!(old.clone().terminal_titles(&next), None);
         next.tabs[0].mode = 0;
         next.closed = 2;
-        assert_eq!(terminal_titles(old.clone(), &next), None);
+        assert_eq!(old.clone().terminal_titles(&next), None);
         next.closed = 0;
         old.tabs[0].kind = TabKind::Browser;
         next.tabs[0].kind = TabKind::Browser;
-        assert_eq!(terminal_titles(old, &next), None);
+        assert_eq!(old.terminal_titles(&next), None);
     }
 }

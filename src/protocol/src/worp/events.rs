@@ -143,6 +143,25 @@ pub struct Catalog {
     pub tabs: Vec<TabRecord>,
 }
 
+impl Catalog {
+    /// Return changed terminal indices only if no other reconciliation is needed.
+    pub fn terminal_titles(mut self, next: &Self) -> Option<Vec<usize>> {
+        if next.closed != 0 || next.fallback != 0 || self.tabs.len() != next.tabs.len() {
+            return None;
+        }
+        let mut changed = Vec::new();
+        for (index, (old, new)) in self.tabs.iter_mut().zip(&next.tabs).enumerate() {
+            if new.kind == TabKind::Terminal && old.title != new.title {
+                changed.push(index);
+                old.title.clone_from(&new.title);
+            }
+        }
+        // Compare the complete records after normalizing just those titles. New
+        // protocol fields automatically require reconciliation if they change.
+        (!changed.is_empty() && self == *next).then_some(changed)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabKind {
     Terminal,

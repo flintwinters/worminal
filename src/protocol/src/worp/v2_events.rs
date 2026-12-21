@@ -395,9 +395,6 @@ fn encode_links(row: u32, runs: &[LinkRun], body: &mut Buffer) -> io::Result<u32
 }
 
 pub fn encode(event: &Event) -> io::Result<Packet> {
-    if let EventKind::Reply(reply) = &event.kind {
-        return v2::encode_reply(event.tab, reply);
-    }
     let mut body = Buffer::default();
     let kind = match &event.kind {
         EventKind::Title(title) => encode_string(title, &mut body, WIRE_TITLE)?,
@@ -489,7 +486,7 @@ pub fn encode(event: &Event) -> io::Result<Packet> {
             WIRE_SELECT_ALL
         }
         EventKind::Files(list) => encode_file_list(list, &mut body)?,
-        EventKind::Reply(_) => unreachable!(),
+        EventKind::Reply(reply) => return v2::encode_reply(event.tab, reply),
     };
     Ok(Packet {
         kind,

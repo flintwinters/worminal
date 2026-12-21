@@ -21,11 +21,15 @@ observations run on demand in the caller, so network waits never block a termina
 
 ## Catalog title updates
 
+The daemon coalesces local terminal titles at 100 ms intervals. It allows up to half a frame
+of scheduling slack to share a wakeup with incoming output. The final title is delivered even
+if output stops. Other metadata can trigger an earlier update.
+
 Clients that advertise `WIRE_FEATURE_TITLE` receive a `WIRE_TITLE` event for a single title-only
 catalog change. The packet identifies the tab and carries a length-prefixed title. A full catalog
 establishes the baseline and remains authoritative for other changes, including simultaneous title
-changes. Clients apply each title update to their last catalog before using it. Clients that do not
-advertise the feature continue to receive full catalogs.
+changes. Clients apply each title update to their last catalog without replaying close or
+fallback instructions. Clients that do not advertise the feature continue to receive full catalogs.
 
 ## Frame stream
 

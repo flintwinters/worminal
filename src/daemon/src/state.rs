@@ -160,6 +160,8 @@ pub(crate) struct Tab {
     catalog_record: Option<worminal_protocol::worp::events::TabRecord>,
     pub catalog_pending: bool,
     pub catalog_dirty: bool,
+    /// An unpublished terminal title, tracked separately so other metadata stays immediate.
+    pub title_dirty: bool,
     /// The title changed since the service last considered grouping this tab.
     pub regroup: bool,
     /// Severity of an alert by some view not yet answered by input (0 none); Service::set_attention changes it.
@@ -266,6 +268,7 @@ impl Tab {
             catalog_record: None,
             catalog_pending: false,
             catalog_dirty: true,
+            title_dirty: false,
             regroup: false,
             attention: 0,
             next_output_frame: 0,
@@ -381,7 +384,11 @@ impl Tab {
     }
 
     pub fn metadata(&mut self, now: i64) -> io::Result<&[u8]> {
-        if !self.catalog_dirty && !self.catalog_pending && !self.catalog.is_empty() {
+        if !self.catalog_dirty
+            && !self.title_dirty
+            && !self.catalog_pending
+            && !self.catalog.is_empty()
+        {
             return Ok(&self.catalog);
         }
         if self
@@ -570,7 +577,7 @@ impl Tab {
                     };
                     if self.title != title {
                         self.title = title;
-                        self.catalog_dirty = true;
+                        self.title_dirty = true;
                     }
                 }
                 terminal::WORMINAL_MODE => {

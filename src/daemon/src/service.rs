@@ -25,6 +25,7 @@ use worminal_workspace::{
     socket,
 };
 
+const TITLE_INTERVAL: i64 = 100_000_000;
 const PTY_EXIT_RECOVERY_GRACE: Duration = Duration::from_secs(1);
 
 pub(crate) struct Service {
@@ -50,6 +51,7 @@ pub(crate) struct Service {
     pub fallback: u32,
     epoch: Instant,
     next_directory: i64,
+    next_title: i64,
     pub upgrade_watch: Option<crate::upgrade_io::Watch>,
     /// Present while this daemon's `worminal.file_sidebar` is on.
     pub files: Option<crate::files::Files>,
@@ -460,6 +462,11 @@ impl Service {
             }
         }
         let bytes = self.catalog(now)?;
+        // A subscriber may see an intermediate title that reverts before the
+        // deadline. Reestablish a shared baseline before sending more deltas.
+        if self.published.as_ref() != Some(&bytes) {
+            self.published = None;
+        }
         self.emit(
             client,
             Event {
@@ -532,20 +539,35 @@ impl Service {
                 self.send_frame(index, false, now)?;
             }
         }
+        // A title-only update retains the catalog's ordering and all other metadata.
+        // Clients opt in after receiving a full baseline and reconstruct the same catalog.
+        let title = self
+            .published
+            .take()
+            .and_then(|old| old.terminal_titles(&bytes))
+            .and_then(|indices| match indices.as_slice() {
+                [index] => Some(&bytes.tabs[*index]),
+                _ => None,
+            });
         let clients: Vec<_> = self
             .clients
             .values()
             .filter(|client| client.ready)
-            .map(|c| c.id)
+            .map(|client| (client.id, client.features & WIRE_FEATURE_TITLE != 0))
             .collect();
-        for client in clients {
-            self.emit(
-                client,
+        for (client, supports_title) in clients {
+            let event = if let Some(tab) = title.filter(|_| supports_title) {
+                Event {
+                    tab: tab.id,
+                    kind: EventKind::Title(tab.title.clone()),
+                }
+            } else {
                 Event {
                     tab: 0,
                     kind: EventKind::Catalog(bytes.clone()),
-                },
-            );
+                }
+            };
+            self.emit(client, event);
         }
         bytes.closed = 0;
         bytes.fallback = 0;
@@ -629,6 +651,16 @@ impl Service {
         }
         let now = self.now();
         let mut deadline = self.api_waits.values().map(|wait| wait.deadline).min();
+        if self
+            .tabs
+            .iter()
+            .any(|tab| tab.title_dirty && !tab.catalog_pending)
+        {
+            // A producer running at 20 or 30 Hz often writes just after 100 ms.
+            // Let that PTY wake deliver the title. Bound the extra wait if it stops.
+            let due = self.next_title + i64::from(WORKSPACE_FRAME_INTERVAL_NS) / 2;
+            deadline = Some(deadline.map_or(due, |old| old.min(due)));
+        }
         if let Some(recovery) = self.recovery_deferred_until {
             deadline = Some(deadline.map_or(recovery, |old| old.min(recovery)));
         }
@@ -675,6 +707,29 @@ impl Service {
         Ok(())
     }
 
+    fn publish_due(&mut self, now: i64) -> io::Result<()> {
+        if self.closed != 0
+            || self
+                .tabs
+                .iter()
+                .any(|tab| tab.catalog_dirty || tab.catalog_pending)
+            || self.published.is_none()
+            || (now >= self.next_title && self.tabs.iter().any(|tab| tab.title_dirty))
+        {
+            let had_titles = self.tabs.iter().any(|tab| tab.title_dirty);
+            self.publish(now)?;
+            if had_titles {
+                for tab in &mut self.tabs {
+                    if !tab.catalog_pending {
+                        tab.title_dirty = false;
+                    }
+                }
+                self.next_title = now + TITLE_INTERVAL;
+            }
+        }
+        Ok(())
+    }
+
     fn maintain(&mut self) -> io::Result<()> {
         self.reaper.reap();
         let now = self.now();
@@ -704,15 +759,7 @@ impl Service {
         self.flush_due_frames(now)?;
         self.finish_api_waits(now)?;
         self.group_by_title();
-        if self.closed != 0
-            || self
-                .tabs
-                .iter()
-                .any(|tab| tab.catalog_dirty || tab.catalog_pending)
-            || self.published.is_none()
-        {
-            self.publish(now)?;
-        }
+        self.publish_due(now)?;
         if self.recovery_deferred_until.is_some_and(|due| now >= due) {
             self.recovery_deferred_until = None;
             self.save();
@@ -825,6 +872,7 @@ fn create(scope: &[u8], listener: UnixListener) -> io::Result<(Service, io::Resu
         fallback: 0,
         epoch: Instant::now(),
         next_directory: 0,
+        next_title: 0,
         upgrade_watch: None,
         files: None,
         masters: Vec::new(),
@@ -887,6 +935,9 @@ pub(crate) fn receive_upgrade(scope: &[u8], legacy: bool) -> io::Result<()> {
 #[cfg(test)]
 #[path = "network_tests.rs"]
 mod network_tests;
+#[cfg(test)]
+#[path = "title_tests.rs"]
+mod title_tests;
 
 #[test]
 fn busy_tab_does_not_delay_another_tabs_prompt() {

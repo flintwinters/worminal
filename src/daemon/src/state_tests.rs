@@ -90,6 +90,23 @@ fn arbitrary_chunks_keep_utf8_effects_and_terminal_replies_in_order() {
 }
 
 #[test]
+fn title_updates_remain_pending_until_published() {
+    let mut fixture = Fixture::new();
+    let tab = &mut fixture.tab;
+    tab.metadata(1).unwrap();
+    tab.feed(b"\x1b]2;first\x07", 2).unwrap();
+    assert!(tab.title_dirty);
+    assert!(!tab.catalog_dirty);
+    tab.metadata(3).unwrap();
+    assert!(
+        tab.title_dirty,
+        "a new subscriber must not consume an unpublished title"
+    );
+    tab.feed(b"\x1b]2;latest\x07", 4).unwrap();
+    assert_eq!(tab.metadata_record(5).unwrap().title, b"latest");
+}
+
+#[test]
 fn synchronized_output_holds_catalog_and_reset_releases_palette_storage() {
     let mut fixture = Fixture::new();
     let tab = &mut fixture.tab;
