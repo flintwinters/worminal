@@ -8,9 +8,14 @@ Build, test, install and runtime preparation are indexed in [development.md](dev
 `python3 manage.py measure idle --label NAME` samples idle private Xvfb workspaces with 1, 10 and 30
 local terminals. Use `--shell` for interactive `/bin/sh`, `--tabs N` to choose sizes, and `--seconds N`
 to lengthen each interval. Add `--activity` to replace the visible command with a dense screen whose title
-and first and last rows change about 20 times per second. The retained JSON in `build/checks` separates process CPU, main-thread context
+and first and last rows change about 20 times per second. Use `--titles` instead for 30 title changes per
+second without screen damage. The retained JSON in `build/checks` separates process CPU, main-thread context
 switches and RSS/PSS snapshots. CPU uses Linux clock ticks; short samples can round to zero. It excludes
 browser, SSH, the display server and physical presentation; memory snapshots are not peaks.
+
+`python3 manage.py measure catalog` observes the running local workspace for five seconds with a passive
+subscription. It reports aggregate traffic and changes to tab fields, excluding palette and host details.
+It neither claims a terminal nor stores tab contents.
 
 `./manage.py check perf` runs the existing warmed release daemon CPU and deterministic network workloads,
 then fails if any median exceeds its fixed maximum in `tools/perf_limits.json`. It also runs in the native

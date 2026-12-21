@@ -43,7 +43,17 @@ while True:
 """
 
 
-def trial(count, seconds, shell, activity):
+TITLES = r"""
+import time
+i = 0
+while True:
+    print(f'\033]2;sample {i}\007', end='', flush=True)
+    i += 1
+    time.sleep(1/30)
+"""
+
+
+def trial(count, seconds, shell, activity, titles):
     with isolated_display() as display, profile(display) as env:
         env['XDG_CONFIG_HOME'] = str(Path(env['XDG_STATE_HOME']).parent / 'config')
         with service(env):
@@ -52,7 +62,9 @@ def trial(count, seconds, shell, activity):
             for _ in range(count - 1):
                 subprocess.run([daemon, 'api', 'open', '--', *command], env=env, check=True,
                                stdout=subprocess.DEVNULL, timeout=10)
-            if activity:
+            if titles:
+                command = [sys.executable, '-c', TITLES]
+            elif activity:
                 command = [sys.executable, '-c', ACTIVITY]
             log_path = CHECKS / 'idle-perf-frontend.log'
             with log_path.open('ab') as log:
@@ -108,15 +120,18 @@ def main():
     parser.add_argument('--tabs', type=int, action='append', required=True)
     parser.add_argument('--shell', action='store_true')
     parser.add_argument('--activity', action='store_true')
+    parser.add_argument('--titles', action='store_true')
     args = parser.parse_args()
+    if args.activity and args.titles:
+        parser.error('Choose one workload')
     if not re.fullmatch(r'[A-Za-z0-9_-]+', args.label) or args.seconds < 1 or min(args.tabs) < 1:
         parser.error('Label must be alphanumeric, underscore or hyphen; seconds and tab counts must be positive')
-    report = {'activity': args.activity,
+    report = {'titles': args.titles, 'activity': args.activity,
               'scope': 'Private Xvfb; local terminals; no browser or SSH. CPU is process-wide; '
                        'context switches are main-thread counters. RSS/PSS are snapshots, not peaks.',
               'terminal_command': ['/bin/sh', '-i'] if args.shell else ['/bin/cat'],
               'clock_ticks_per_second': os.sysconf('SC_CLK_TCK'),
-              'trials': [trial(count, args.seconds, args.shell, args.activity) for count in args.tabs]}
+              'trials': [trial(count, args.seconds, args.shell, args.activity, args.titles) for count in args.tabs]}
     path = CHECKS / f'idle-perf-{args.label}.json'
     path.write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps({'report': str(path), **report}, indent=2))
