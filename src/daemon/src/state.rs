@@ -315,16 +315,12 @@ impl Tab {
             return;
         };
         let pid = terminal.pty.live_pid();
+        let foreground = terminal.pty.fd().and_then(crate::ssh::foreground_group);
         if self.shortcut.as_deref().is_some_and(|metadata| {
             worminal_protocol::worp::launch::shortcut_status(metadata).is_none()
         }) && self.shortcut_process.is_none()
         {
-            if let Some(group) = terminal
-                .pty
-                .fd()
-                .and_then(crate::ssh::foreground_group)
-                .filter(|group| *group != pid && pid > 0)
-            {
+            if let Some(group) = foreground.filter(|group| *group != pid && pid > 0) {
                 if let Ok(process) = crate::process::PinnedProcess::prepare(group) {
                     if process.live_pid() != 0 {
                         self.shortcut_process = Some(process);
@@ -342,21 +338,16 @@ impl Tab {
         } else {
             Vec::new()
         };
-        let ssh_user = terminal
-            .pty
-            .fd()
+        let ssh_user = foreground
             .filter(|_| pid > 0)
-            .and_then(|fd| crate::ssh::foreground_user(fd, &crate::ssh::local_user()));
+            .and_then(crate::ssh::foreground_user);
         if self.directory != bytes || self.ssh_user != ssh_user {
             self.directory = bytes;
             self.ssh_user = ssh_user;
             self.catalog_dirty = true;
             self.regroup = true;
         }
-        let background = terminal.pty.fd().is_some_and(|fd| {
-            crate::ssh::foreground_group(fd)
-                .is_some_and(|foreground| crate::jobs::background(pid, foreground))
-        });
+        let background = foreground.is_some_and(|group| crate::jobs::background(pid, group));
         let bit = worminal_protocol::cell::MODE_BACKGROUND_JOB;
         let next = if background {
             self.mode | bit
@@ -367,14 +358,7 @@ impl Tab {
         self.mode = next;
         // A task that exits without withdrawing its OSC 9;4 progress would leave the tab busy forever.
         // The shell leads its own process group, so the shell in the foreground means nothing is running.
-        if self.mode & terminal::MODE_BUSY != 0
-            && terminal
-                .pty
-                .fd()
-                .filter(|_| pid > 0)
-                .and_then(crate::ssh::foreground_group)
-                == Some(pid)
-        {
+        if self.mode & terminal::MODE_BUSY != 0 && pid > 0 && foreground == Some(pid) {
             self.mode &= !terminal::MODE_BUSY;
             self.catalog_dirty = true;
         }

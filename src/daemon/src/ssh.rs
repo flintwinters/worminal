@@ -81,8 +81,7 @@ pub fn foreground_group(master: RawFd) -> Option<libc::pid_t> {
 }
 
 /// The foreground job of the terminal on `master`, when its leader is an ssh client.
-pub fn foreground_user(master: RawFd, local_user: &[u8]) -> Option<Vec<u8>> {
-    let group = foreground_group(master)?;
+pub fn foreground_user(group: libc::pid_t) -> Option<Vec<u8>> {
     // Reading cmdline takes the target's mmap lock, which a program mapped from a stalled hard mount can hold
     // indefinitely; comm is lock-free, so only an ssh leader's arguments are read.
     let comm = std::fs::read(format!("/proc/{group}/comm")).ok()?;
@@ -95,7 +94,7 @@ pub fn foreground_user(master: RawFd, local_user: &[u8]) -> Option<Vec<u8>> {
         .take_while(|arg| !arg.is_empty())
         .map(<[u8]>::to_vec)
         .collect();
-    user(&args, local_user)
+    user(&args, &local_user())
 }
 
 #[cfg(test)]
