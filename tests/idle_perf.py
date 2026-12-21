@@ -1,10 +1,11 @@
-"""Measure idle private X11 workspace resources, including its daemon and children."""
+"""Measure private X11 workspace resources, including its daemon and children."""
 import argparse
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 
 from perf_metrics import descendants, memory, workspace_processes
@@ -29,7 +30,20 @@ def sample(pids):
     return result
 
 
-def trial(count, seconds, shell):
+ACTIVITY = r"""
+import os, time
+columns, rows = os.get_terminal_size()
+for y in range(1, rows + 1):
+    print(f'\033[{y};1H' + 'dense text ' * ((columns - 1) // 11), end='')
+i = 0
+while True:
+    print(f'\033]2;sample {i}\007\033[1;1H{i}\033[{rows};1H{i}', end='', flush=True)
+    i += 1
+    time.sleep(.05)
+"""
+
+
+def trial(count, seconds, shell, activity):
     with isolated_display() as display, profile(display) as env:
         env['XDG_CONFIG_HOME'] = str(Path(env['XDG_STATE_HOME']).parent / 'config')
         with service(env):
@@ -38,6 +52,8 @@ def trial(count, seconds, shell):
             for _ in range(count - 1):
                 subprocess.run([daemon, 'api', 'open', '--', *command], env=env, check=True,
                                stdout=subprocess.DEVNULL, timeout=10)
+            if activity:
+                command = [sys.executable, '-c', ACTIVITY]
             log_path = CHECKS / 'idle-perf-frontend.log'
             with log_path.open('ab') as log:
                 gui = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Worminal idle measurement',
@@ -91,14 +107,16 @@ def main():
     parser.add_argument('--seconds', type=float, default=10)
     parser.add_argument('--tabs', type=int, action='append', required=True)
     parser.add_argument('--shell', action='store_true')
+    parser.add_argument('--activity', action='store_true')
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9_-]+', args.label) or args.seconds < 1 or min(args.tabs) < 1:
         parser.error('Label must be alphanumeric, underscore or hyphen; seconds and tab counts must be positive')
-    report = {'scope': 'Private Xvfb; local idle terminals; no browser or SSH. CPU is process-wide; '
+    report = {'activity': args.activity,
+              'scope': 'Private Xvfb; local terminals; no browser or SSH. CPU is process-wide; '
                        'context switches are main-thread counters. RSS/PSS are snapshots, not peaks.',
               'terminal_command': ['/bin/sh', '-i'] if args.shell else ['/bin/cat'],
               'clock_ticks_per_second': os.sysconf('SC_CLK_TCK'),
-              'trials': [trial(count, args.seconds, args.shell) for count in args.tabs]}
+              'trials': [trial(count, args.seconds, args.shell, args.activity) for count in args.tabs]}
     path = CHECKS / f'idle-perf-{args.label}.json'
     path.write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps({'report': str(path), **report}, indent=2))
