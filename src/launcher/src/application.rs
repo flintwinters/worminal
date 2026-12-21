@@ -28,7 +28,7 @@ fn forward(args: &[OsString], candidate: bool) -> io::Result<Forward> {
 }
 
 fn run(candidate: bool) -> io::Result<()> {
-    native::timing("main");
+    worminal_workspace::trace::timing("main");
     let args: Vec<_> = std::env::args_os().collect();
     // Only window commands run here; the daemon owns every other command.
     if !worminal_workspace::ssh::is_askpass(&args) {
@@ -44,7 +44,7 @@ fn run(candidate: bool) -> io::Result<()> {
         None
     } else {
         let outcome = forward(&args, candidate);
-        native::timing("broker");
+        worminal_workspace::trace::timing("broker");
         match outcome? {
             Forward::Complete => return Ok(()),
             Forward::Owner(_) if bookmark => {

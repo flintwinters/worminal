@@ -38,8 +38,11 @@ main(int argc, char **argv)
 	char ready[80];
 	int ready_length = snprintf(ready, sizeof(ready), "\033[?25l\033[48;2;%lu;%lu;%lum\033[2J\033[H",
 	    color >> 16, (color >> 8) & 255, color & 255);
-	char echo[32];
-	int echo_length = 0;
+	/* Echo at the terminal's centre: window chrome such as the file sidebar
+	 * leaves fewer columns than requested, and a clamped position could fall
+	 * outside the pixels the observer samples. */
+	char echo[32] = "\033[12;40H ";
+	int echo_length = 9;
 	int initial = 1;
 	struct sigaction action = {.sa_handler = resize};
 	sigset_t blocked, previous;
@@ -54,10 +57,10 @@ main(int argc, char **argv)
 	for (;;) {
 		if (resized) {
 			resized = 0;
-			/* A sidebar can narrow the PTY enough to put a fixed column outside the sampled pixels. */
 			struct winsize size;
-			if (ioctl(0, TIOCGWINSZ, &size) < 0) return 1;
-			echo_length = snprintf(echo, sizeof(echo), "\033[%u;%uH ", 1u + size.ws_row / 2, 1u + size.ws_col / 2);
+			if (!ioctl(0, TIOCGWINSZ, &size) && size.ws_row && size.ws_col)
+				echo_length = snprintf(echo, sizeof(echo), "\033[%u;%uH ",
+				    size.ws_row / 2u + 1u, size.ws_col / 2u + 1u);
 			/* Early GTK allocations can resize the PTY after its first output.
 			 * Restore the ready canvas until the first measured key arrives. */
 			if (initial) {

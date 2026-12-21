@@ -79,10 +79,6 @@ compatibility compromises. Measure private software presentation; do not infer p
 Move delivery guarantees (correlation, deadlines, retry safety, resumable events, identity, authorization) into
 Worp so transports are byte pipes; see [delivery adapters](docs/worp.md#delivery-adapters). No new listener first.
 
-Make machines managed resources per the [north star](NORTH_STAR.md): one device inventory (today connection
-history and enrolled devices are separate), system-chosen placement and agent parity
-([gaps](docs/automation.md#gaps-toward-parity)). Hard-sounding per-host limits in docs are current limits.
-
 Remote daemons older than 2fc0825 can resend idle full frames at link rate; upgrade them before metered use.
 Negotiated focused frames suppress hidden-tab traffic. Use syslog lifecycle/event-loop/fatal terminal diagnostics
 when investigating reliability, and preserve the evidence across cleanup.

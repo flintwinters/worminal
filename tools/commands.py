@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
@@ -47,8 +48,21 @@ def run(args, *, env=None):
     # Maintenance checks must never read or overwrite the user's recovery recipes.
     private_env = {**(os.environ if env is None else env),
                    "XDG_STATE_HOME": str(CHECKS / "state")}
-    with timing.span(" ".join(str(part) for part in args)[:120].replace(sys.executable, "python"), "run"):
-        return subprocess.run(args, env=private_env).returncode
+    # Every run also lands whole in a log, so a caller that truncates the stream can still read each failure.
+    logs = CHECKS / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    slug = "-".join(part for part in sys.argv[1:] if part.replace("-", "").isalnum() and part[0] != "-")[:60] or "run"
+    log = logs / f"{slug}-{time.strftime('%Y%m%dT%H%M%S')}.log"
+    with timing.span(" ".join(str(part) for part in args)[:120].replace(sys.executable, "python"), "run"), \
+            log.open("wb") as record:
+        process = subprocess.Popen(args, env=private_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        for line in process.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
+            record.write(line)
+        code = process.wait()
+    print(f"full log: {log.relative_to(ROOT)}", flush=True)
+    return code
 
 
 def check_file_limits():
@@ -746,11 +760,13 @@ def latency_visible(trials: int = typer.Option(10, min=1), keys: int = typer.Opt
                     bridge_delay_ms: int = typer.Option(None, min=0, help="Use a private delayed SSH bridge fixture."),
                     master: str = typer.Option(None, help="Measure real SSH using an isolated remote workspace."),
                     remote_echo: str = typer.Option(None, help="Path to build/latency_echo on the remote host."),
+                    input_method: str = typer.Option("none", help="none, or ibus: a private ibus-daemon, as on "
+                                                                     "desktops with GTK_IM_MODULE=ibus."),
                     snapshot: Path = typer.Option(None, help="Save current binaries/modules as a comparison baseline."),
                     compare: Path = typer.Option(None, help="Alternate trials with a saved baseline directory.")):
     """Measure real key events to visible echo and fresh/additional window presentation."""
     native_build.build_targets("worminal", "worminald", "build/latency_echo")
-    options = (["--snapshot", str(snapshot)] if snapshot else []) + (["--compare", str(compare)] if compare else [])
+    options = ["--input-method", input_method] + (["--snapshot", str(snapshot)] if snapshot else []) + (["--compare", str(compare)] if compare else [])
     if varied_labels:
         options += ["--varied-labels"]
     if startup_resources:

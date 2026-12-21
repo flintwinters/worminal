@@ -1,19 +1,66 @@
 use crate::{service::Service, state::core};
 use std::io::{self, Read};
 use worminal_protocol::{WORKSPACE_IO_BYTES, WORKSPACE_RESYNC_BACKLOG_BYTES};
+use worminal_workspace::trace::timing;
 
 impl Service {
     pub fn client_flush(&mut self, id: u64) {
         let failed = self.clients.get_mut(&id).is_some_and(|client| {
-            client
+            match client
                 .output
                 .flush(&mut client.socket, WORKSPACE_IO_BYTES as usize)
-                .is_err()
+            {
+                Ok(count) if count != 0 => {
+                    timing("daemon-socket-write");
+                    false
+                }
+                Ok(_) => false,
+                Err(_) => true,
+            }
         });
         if failed {
             self.drop_client(id);
         }
         self.finish_replacement(id);
+    }
+
+    fn terminal_flush(&mut self, index: usize) {
+        let tab = &mut self.tabs[index];
+        let Some(terminal) = &mut tab.terminal else {
+            return;
+        };
+        if let Some(master) = terminal.pty.master() {
+            match terminal.input.flush(master, WORKSPACE_IO_BYTES as usize) {
+                Ok(count) if count != 0 => {
+                    timing("daemon-pty-write");
+                    tab.input_frame = true;
+                }
+                Ok(_) => {}
+                Err(_) => terminal.pty.stop(),
+            }
+        }
+    }
+
+    /// Write queued PTY input and client output as soon as it exists. Poll write interest only covers
+    /// backpressure: waiting for POLLOUT first cost every keystroke two extra loop passes, one before
+    /// the PTY saw the key and one before the window saw its echo.
+    pub fn flush_queued(&mut self) {
+        let clients: Vec<_> = (self.clients.iter())
+            .filter(|(_, client)| !client.output.is_empty())
+            .map(|(&id, _)| id)
+            .collect();
+        for id in clients {
+            self.client_flush(id);
+        }
+        for index in 0..self.tabs.len() {
+            if self.tabs[index]
+                .terminal
+                .as_ref()
+                .is_some_and(|terminal| !terminal.input.is_empty())
+            {
+                self.terminal_flush(index);
+            }
+        }
     }
 
     pub fn client_ready(&mut self, id: u64, read: bool, write: bool) -> io::Result<()> {
@@ -32,7 +79,10 @@ impl Service {
                 self.drop_client(id);
                 return Ok(());
             }
-            Ok(count) => count,
+            Ok(count) => {
+                timing("daemon-socket-read");
+                count
+            }
             Err(error)
                 if matches!(
                     error.kind(),
@@ -80,25 +130,15 @@ impl Service {
         let Some(index) = self.index(id) else {
             return Ok(());
         };
-        let Some(terminal) = &mut self.tabs[index].terminal else {
-            return Ok(());
-        };
         if write {
-            if let Some(master) = terminal.pty.master() {
-                match terminal.input.flush(master, WORKSPACE_IO_BYTES as usize) {
-                    Ok(count) if count != 0 => self.tabs[index].input_frame = true,
-                    Ok(_) => {}
-                    Err(_) => {
-                        terminal.pty.stop();
-                        return Ok(());
-                    }
-                }
-            }
+            self.terminal_flush(index);
         }
         if !read {
             return Ok(());
         }
-        let terminal = self.tabs[index].terminal.as_mut().unwrap();
+        let Some(terminal) = self.tabs[index].terminal.as_mut() else {
+            return Ok(());
+        };
         let Some(master) = terminal.pty.master() else {
             return Ok(());
         };
@@ -118,7 +158,10 @@ impl Service {
                 terminal.pty.stop();
                 return Ok(());
             }
-            Ok(count) => count,
+            Ok(count) => {
+                timing("daemon-pty-read");
+                count
+            }
             Err(error)
                 if matches!(
                     error.kind(),
@@ -140,6 +183,7 @@ impl Service {
             || (self.tabs[index].controller.is_some() && self.tabs[index].screen.bytes.is_empty()))
             && self.send_frame(index, false, now)?
         {
+            timing("daemon-frame");
             self.tabs[index].input_frame = false;
         }
         Ok(())

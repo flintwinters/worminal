@@ -25,11 +25,7 @@ pub mod viewport;
 mod web_proxy;
 mod wsl_frame;
 
-pub(crate) fn timing(event: &str) {
-    if std::env::var_os("WORMINAL_TRACE_TIMING").is_some() {
-        eprintln!("worminal-timing {event} {}", glib::monotonic_time() * 1000);
-    }
-}
+pub(crate) use worminal_workspace::trace::timing;
 
 /// Run a widget test on the one thread GTK accepts; libtest gives every test its own thread. Tests run on
 /// a private display (`manage.py check frontend`) and fail rather than skip without one.

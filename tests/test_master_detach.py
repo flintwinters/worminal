@@ -164,12 +164,12 @@ class MasterDetachTest(unittest.TestCase):
                                    env=env, check=True, capture_output=True, timeout=10)
                     self.wait(lambda: [row[4] for row in windows()] == ['joined-master'], 'master joined')
                     shared = self.wait(remote_tabs, 'remote tab')
-                    # Ctrl+Shift+N and a desktop shortcut running plain `worminal` (Win+Enter) both
+                    # An attached window and a desktop shortcut running plain `worminal` (Win+Enter) both
                     # once opened windows holding only their primary host: the master was unreachable.
                     openers = (lambda: (subprocess.run(['xdotool', 'windowfocus', '--sync', source], env=env,
                                                        check=True, timeout=3),
-                                        subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+shift+n'],
-                                                       env=env, check=True)),
+                                        subprocess.run([executable, '--attach'], env=env, check=True,
+                                                       capture_output=True, timeout=10)),
                                lambda: subprocess.Popen([executable], env=env, stdout=log, stderr=log).wait(10))
                     for count, opener in enumerate(openers, 2):
                         # The first opener focuses the master source; the second uses the first new

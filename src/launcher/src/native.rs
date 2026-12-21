@@ -24,7 +24,6 @@ unsafe extern "C" {
         data: *const u8,
         length: usize,
     ) -> *mut libc::c_char;
-    fn g_get_monotonic_time() -> i64;
 }
 /// `GChecksumType` value of `G_CHECKSUM_SHA256` in glib/gchecksum.h (a stable ABI enum).
 const G_CHECKSUM_SHA256: libc::c_int = 2;
@@ -46,13 +45,6 @@ pub fn hash(key: &[u8]) -> io::Result<Vec<u8>> {
             key.as_ptr(),
             key.len(),
         ))
-    }
-}
-
-pub fn timing(phase: &str) {
-    if std::env::var_os("WORMINAL_TRACE_TIMING").is_some() {
-        let now = unsafe { g_get_monotonic_time() } * 1000;
-        eprintln!("worminal-timing {phase} {now}");
     }
 }
 

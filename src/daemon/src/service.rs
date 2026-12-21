@@ -619,6 +619,7 @@ impl Service {
         poll: &'a mut PollSet,
         sources: &mut Vec<Source>,
     ) -> io::Result<impl Iterator<Item = reactor::Ready> + 'a> {
+        self.flush_queued();
         poll.clear();
         sources.clear();
         let mut watch_fd = |fd, write, source| {

@@ -234,6 +234,7 @@ impl Terminal {
         {
             return self.0.all_event(*generation, *done, text);
         }
+        crate::timing("event");
         let (damage, immediate, clear_all) = {
             let mut state = self.0.state.borrow_mut();
             if state.destroyed {
@@ -241,6 +242,7 @@ impl Terminal {
             }
             let old_alternate = state.viewport.frame().alternate;
             let damage = state.viewport.event(event)?;
+            crate::timing("imported");
             let frame = state.viewport.frame();
             let clear_all = old_alternate != frame.alternate && state.all_text.is_some();
             if !clear_all && state.all_text.is_some() && damage.as_ref().is_some_and(|d| d.full) {
@@ -274,7 +276,9 @@ impl Terminal {
         }
         if immediate {
             if let Some(window) = self.0.widget.window() {
+                crate::timing("update");
                 crate::graphics_ffi::process_updates(&window);
+                crate::timing("presented");
             }
         }
         Ok(())
@@ -552,6 +556,7 @@ impl Inner {
                 },
                 cr,
             );
+            crate::timing("painted");
             let frame = viewport.frame();
             let metrics = painter.font().metrics;
             (
@@ -637,6 +642,7 @@ impl Inner {
         if event.event_type() == gdk::EventType::KeyRelease {
             return im.is_some_and(|im| im.filter_keypress(event));
         }
+        crate::timing("key");
         self.stop_autoscroll();
         let action = {
             let mut state = self.state.borrow_mut();

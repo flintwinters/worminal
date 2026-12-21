@@ -33,7 +33,7 @@ def wait_for(check, description):
 @unittest.skipUnless(muffin.available() and all(shutil.which(tool) for tool in ("dbus-run-session", "Xvfb", "xdotool")),
                      "Muffin, D-Bus, Xvfb and xdotool are required")
 class WindowActivationTests(unittest.TestCase):
-    def test_forwarded_and_shortcut_launches_activate_new_windows(self):
+    def test_forwarded_launches_activate_new_windows(self):
         with isolated_display() as display, profile(display) as env, service(env):
             env["GIO_USE_VFS"] = "local"
             env["GSETTINGS_BACKEND"] = "memory"
@@ -101,11 +101,11 @@ class WindowActivationTests(unittest.TestCase):
                              "Ctrl+N did not reach the terminal as byte 0x0e")
                     self.assertEqual(output("xdotool", "search", "--onlyvisible", "--pid", str(owner.pid)),
                                      before, "Ctrl+N opened a window")
-                    subprocess.run(["xdotool", "key", "ctrl+shift+n"], env=env, check=True)
-                    wait_for(lambda: output("xdotool", "getwindowfocus") not in (first, second, ""),
-                             "New-window shortcut did not focus its window")
-                    focused = output("xdotool", "getwindowfocus")
-                    self.assertIn("Worminal", output("xdotool", "getwindowname", focused))
+                    subprocess.run(["xdotool", "key", "ctrl+shift+n", "type", "SHIFTED"], env=env, check=True)
+                    wait_for(lambda: b"\x0eSHIFTED" in log_path.read_bytes(),
+                             "Ctrl+Shift+N did not reach the terminal as byte 0x0e")
+                    self.assertEqual(output("xdotool", "search", "--onlyvisible", "--pid", str(owner.pid)),
+                                     before, "Ctrl+Shift+N opened a window")
                 finally:
                     if owner is not None:
                         owner.terminate()

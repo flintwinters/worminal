@@ -417,7 +417,7 @@ class RustApplicationTest(unittest.TestCase):
                     subprocess.run([str(runtime_binary("worminald")), '--stop'], env=env,
                                    stdout=subprocess.DEVNULL, stderr=log, timeout=5)
 
-    def test_tabs_ctrl_n_and_shell_survival_after_window_close(self):
+    def test_tabs_and_shell_survival_after_window_close(self):
         with isolated_display() as env:
             env.update(GDK_BACKEND='x11', SHELL='/bin/sh', G_DEBUG='fatal-criticals')
             env.pop('WAYLAND_DISPLAY', None)
@@ -472,7 +472,7 @@ class RustApplicationTest(unittest.TestCase):
                     subprocess.run(['xdotool', 'keydown', 'ctrl', 'click', button, 'keyup', 'ctrl'],
                                    env=env, check=True)
                     wait_title(env, wid, expected)
-                subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+shift+n'], env=env, check=True)
+                subprocess.run([executable, '--attach'], env=env, check=True, timeout=10)
                 deadline = time.monotonic() + 5
                 while True:
                     found = subprocess.run(['xdotool', 'search', '--onlyvisible', '--pid', str(app.pid)],
