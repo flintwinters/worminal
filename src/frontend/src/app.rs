@@ -162,7 +162,7 @@ struct Link {
     initial_claim: Cell<bool>,
     open_if_empty: Cell<bool>,
     update_fences: RefCell<update_fences::Fences>,
-    catalog_tabs: RefCell<Vec<u32>>,
+    last_catalog: RefCell<Option<Catalog>>,
     pending_tabs: Cell<u32>,
     requested: Cell<u32>,
     features: Cell<u32>,
@@ -178,7 +178,7 @@ impl Link {
             initial_claim: Cell::new(true),
             open_if_empty: Cell::new(false),
             update_fences: RefCell::new(update_fences::Fences::default()),
-            catalog_tabs: RefCell::new(Vec::new()),
+            last_catalog: RefCell::new(None),
             pending_tabs: Cell::new(0),
             requested: Cell::new(0),
             features: Cell::new(0),
@@ -200,6 +200,7 @@ impl Link {
             }
         }
         self.connection.borrow_mut().take();
+        self.last_catalog.borrow_mut().take();
         self.update_fences.borrow_mut().disconnected();
     }
 }
@@ -542,9 +543,11 @@ impl App {
     }
     fn event(self: &Rc<Self>, event: Event) -> io::Result<()> {
         let link = &self.primary;
+        if let EventKind::Catalog(catalog) = event.kind {
+            return self.receive_catalog(catalog);
+        }
         match &event.kind {
             EventKind::Capabilities(bits) => link.features.set(*bits),
-            EventKind::Catalog(catalog) => self.catalog(catalog)?,
             EventKind::Created => {
                 link.requested.set(event.tab);
                 link.pending_tabs
@@ -726,7 +729,6 @@ impl App {
                 colors: tab.colors.iter().map(|color| text(color)).collect(),
             });
         }
-        *link.catalog_tabs.borrow_mut() = catalog.tabs.iter().map(|tab| tab.id).collect();
         let reconnected = link.down();
         link.retry_delay.set(links::RETRY_INITIAL);
         let initial_claim = link.initial_claim.replace(false);

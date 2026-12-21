@@ -53,6 +53,14 @@ while True:
 """
 
 
+def title_counter(env, window):
+    title = subprocess.check_output(['xdotool', 'getwindowname', window], env=env, text=True, timeout=3)
+    match = re.fullmatch(r'sample (\d+)', title.strip())
+    if not match:
+        raise RuntimeError('The private terminal did not display its changing title')
+    return int(match[1])
+
+
 def trial(count, seconds, shell, activity, titles):
     with isolated_display() as display, profile(display) as env:
         env['XDG_CONFIG_HOME'] = str(Path(env['XDG_STATE_HOME']).parent / 'config')
@@ -76,7 +84,7 @@ def trial(count, seconds, shell, activity, titles):
                         if gui.poll() is not None:
                             raise RuntimeError(f'Frontend exited; see {log_path}')
                         found = subprocess.run(['xdotool', 'search', '--onlyvisible', '--pid', str(gui.pid)],
-                                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                               env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
                         if found.returncode == 0:
                             break
                         time.sleep(.05)
@@ -85,12 +93,20 @@ def trial(count, seconds, shell, activity, titles):
                     time.sleep(2)
                     pids = workspace_processes(env) | descendants(gui.pid)
                     before_memory = memory(pids)
+                    window = found.stdout.splitlines()[0]
+                    initial_title = title_counter(env, window) if titles else None
                     before = sample(pids)
                     start = time.monotonic()
                     time.sleep(seconds)
                     elapsed = time.monotonic() - start
                     after_pids = workspace_processes(env) | descendants(gui.pid)
                     after = sample(after_pids)
+                    progress = {}
+                    if titles:
+                        steps = title_counter(env, window) - initial_title
+                        if steps <= 0:
+                            raise RuntimeError('The visible terminal title stopped advancing')
+                        progress['title_sequence_delta'] = steps
                     processes = []
                     for pid in sorted(before.keys() & after.keys()):
                         a, b = before[pid], after[pid]
@@ -101,7 +117,7 @@ def trial(count, seconds, shell, activity, titles):
                                           / os.sysconf('SC_CLK_TCK') / elapsed,
                                           'voluntary_switches': b['voluntary'] - a['voluntary'],
                                           'involuntary_switches': b['involuntary'] - a['involuntary']})
-                    return {'tabs': count, 'elapsed_seconds': elapsed, 'processes': processes,
+                    return {**progress, 'tabs': count, 'elapsed_seconds': elapsed, 'processes': processes,
                             'memory_before': before_memory, 'memory_after': memory(after_pids),
                             'processes_started_or_exited': sorted(before.keys() ^ after.keys())}
                 finally:
