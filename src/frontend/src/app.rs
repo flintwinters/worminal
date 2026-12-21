@@ -734,6 +734,14 @@ impl App {
             // A daemon can outlive every window. Inspect its catalog before creating the first shell.
             self.open_terminal(0, None, Vec::new());
         }
+        // A title or mode update carries the whole catalog. Only structural changes
+        // need notebook reconciliation and a new positional layout snapshot.
+        let structure_changed = self
+            .pages
+            .borrow()
+            .iter()
+            .map(|page| (page.id, page.browser))
+            .ne(records.iter().map(|record| (record.id, record.browser)));
         let mut replaced_active = false;
         self.syncing.set(true);
         let obsolete: Vec<_> = self
@@ -839,7 +847,7 @@ impl App {
                     record.mode & worminal_protocol::cell::MODE_BACKGROUND_JOB != 0;
             }
         }
-        {
+        if structure_changed {
             let mut pages = self.pages.borrow_mut();
             // The daemon's catalog owns tab order. Update the collection before painting or hit testing it.
             let order: std::collections::HashMap<_, _> = records
@@ -855,7 +863,6 @@ impl App {
             self.rebuild();
         }
         self.syncing.set(false);
-        self.show_sidebar(&self.focused_pane());
         let requested = link.requested.replace(0);
         let active = self.active.get();
         // Tabs that appear never move the selection unless the user asked for their master.
@@ -893,12 +900,15 @@ impl App {
                 || requested != 0
                 || replaced_active
                 || (initial_claim && (!page.browser || page.view.borrow().is_some()));
-            self.syncing.set(true);
-            self.show_page(page.id);
-            self.syncing.set(false);
+            if structure_changed || changed || self.active_of(&self.focused_pane()) != Some(chosen)
+            {
+                self.syncing.set(true);
+                self.show_page(page.id);
+                self.syncing.set(false);
+            }
             if changed {
                 self.activate(chosen);
-            } else {
+            } else if self.window.title().as_deref() != Some(page.title.as_str()) {
                 self.window.set_title(&page.title);
             }
         } else if closed != 0 && self.awaited.borrow().is_none() && link.pending_tabs.get() == 0 {

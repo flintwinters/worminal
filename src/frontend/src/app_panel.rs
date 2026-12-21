@@ -161,7 +161,11 @@ impl App {
         self.panel.sidebar().tabs().focus(in_sidebar);
         // The divider rule spans the whole column, so a focus change repaints it all, not just the strip.
         self.panel.sidebar().widget().queue_draw();
-        self.panes.widget().queue_draw();
+        // Only splits have pane outlines. Invalidating a single pane here also
+        // invalidates the whole terminal on every catalog or file-list refresh.
+        if self.panes.list.borrow().len() > 1 {
+            self.panes.widget().queue_draw();
+        }
         for pane in self.panes() {
             pane.strip.focus(!in_sidebar && pane.id == focused);
         }

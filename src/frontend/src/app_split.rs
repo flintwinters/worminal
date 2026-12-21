@@ -689,7 +689,10 @@ impl App {
         for pane in self.panes() {
             for (position, id) in self.tabs_of(&pane).into_iter().enumerate() {
                 if let Some(widget) = self.page_widget(id) {
-                    pane.notebook.reorder_child(&widget, Some(position as u32));
+                    let target = Some(position as u32);
+                    if pane.notebook.page_num(&widget) != target {
+                        pane.notebook.reorder_child(&widget, target);
+                    }
                 }
             }
         }
