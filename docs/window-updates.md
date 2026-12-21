@@ -1,7 +1,7 @@
 # Automatic window updates
 
 Owners built with window replacement watch the executable, frontend and browser module files. An atomic file
-replacement opens the updated owner with the same windows, selected tabs, splits, font zoom and window state, then
+replacement opens the updated owner with the same windows, selected tabs, terminal text selections, splits, font zoom and window state, then
 closes the old windows after the replacement is ready. On X11 it restores window position, size and virtual desktop;
 owners before 1.0.4 send neither splits nor desktops, and 1.0.4 sends splits without divider positions. On Wayland the
 compositor controls placement; size and selected tabs are restored, but coordinates cannot be guaranteed.
@@ -25,7 +25,9 @@ Progress appears in the existing windows. After commit, the replacement windows 
 message for five seconds. With `worminal.update_notifications` enabled, the replacement also requests a
 five-second desktop notification. The desktop controls its actual display time.
 
-Each window transfers its one daemon link and retains its selected local or master tab. Master links belong
+Each window transfers its one daemon link and retains its selected local or master tab. Terminal text
+selection bounds are restored when the replacement has a viewport with matching dimensions, scroll
+position and screen mode. Donors predating selection transfer send no selection bounds. Master links belong
 to the local daemon, so no master, reachable or not, takes part in replacement. Windows of earlier versions
 carried their own master links; the receiver hands those masters to the daemon without prompting, and their
 master tabs leave the transferred split. The bounded handoff supports 128 descriptors across all windows;

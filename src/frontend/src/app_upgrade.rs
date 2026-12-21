@@ -175,6 +175,12 @@ fn snapshot() -> io::Result<Vec<Window>> {
                 flags,
                 zoom,
                 arrangement: app.arrangement()?,
+                selections: app
+                    .pages
+                    .borrow()
+                    .iter()
+                    .filter_map(|page| page.terminal.as_ref()?.selection_snapshot(page.id))
+                    .collect(),
                 desktop: crate::graphics_ffi::desktop(&app.window)
                     .unwrap_or(gui_handoff::NO_DESKTOP),
             })

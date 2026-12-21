@@ -20,6 +20,7 @@ fn window(selected: u32) -> Window {
         zoom: 1.5,
         arrangement: Vec::new(),
         desktop: gui_handoff::NO_DESKTOP,
+        selections: Vec::new(),
     }
 }
 
@@ -40,7 +41,17 @@ fn transfers_multiple_windows_and_descriptor_ownership() {
     });
     first.arrangement = vec![0, 0, 0, 1, 0, 0, 0, 0];
     first.desktop = 2;
-    let state = [first, window(11)];
+    let mut state = [first, window(11)];
+    state[0].selections.push(gui_handoff::TerminalSelection {
+        tab: 7,
+        columns: 80,
+        rows: 24,
+        scroll: 12,
+        alternate: false,
+        first: [4, 2],
+        last: [6, 5],
+        rectangular: true,
+    });
     let expected = gui_handoff::encode(&state).unwrap();
     gui_handoff::send(&mut sender, &listener, &lease, &state).unwrap();
     let (received_listener, received_lease, received) =
@@ -81,9 +92,12 @@ fn accepts_previous_single_link_handoff_version() {
         UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).unwrap()).unwrap();
     let lease = File::open("/dev/null").unwrap();
     let state = [window(7)];
-    for version in [1u32, 2, 3] {
+    for version in [1u32, 2, 3, 4] {
         let mut body = gui_handoff::encode(&state).unwrap();
-        body.truncate(body.len() - 8); // before v4: no split or desktop.
+        body.truncate(body.len() - 4); // before v5: no text selections.
+        if version < 4 {
+            body.truncate(body.len() - 8); // before v4: no split or desktop.
+        }
         body[..4].copy_from_slice(&version.to_be_bytes());
         if version < 3 {
             body.drain(8..12); // v1/v2 did not carry stable window identities.

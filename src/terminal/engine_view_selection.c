@@ -68,6 +68,47 @@ worminal_selection_clear(WorminalSelection *selection)
 	return WORMINAL_OK;
 }
 
+static int
+valid_bounds(const WorminalSelection *selection, const WorminalSelectionBounds *bounds)
+{
+	return bounds->first_x >= 0 && bounds->first_x < selection->frame.columns &&
+	       bounds->last_x >= 0 && bounds->last_x < selection->frame.columns &&
+	       bounds->first_y >= 0 && bounds->first_y <= bounds->last_y &&
+	       bounds->last_y < selection->frame.rows &&
+	       (bounds->rectangular == 0 || bounds->rectangular == 1) &&
+	       ((!bounds->rectangular && bounds->first_y != bounds->last_y) ||
+	        bounds->first_x <= bounds->last_x);
+}
+
+int
+worminal_selection_bounds(const WorminalSelection *selection, WorminalSelectionBounds *bounds)
+{
+	if (!selection || !bounds) return 0;
+	const Selection *state = &selection->state;
+	if (state->ob.x < 0 || state->mode == SEL_EMPTY || state->alt != selection->frame.alternate)
+		return 0;
+	*bounds = (WorminalSelectionBounds){
+		.first_x = state->nb.x, .first_y = state->nb.y,
+		.last_x = state->ne.x, .last_y = state->ne.y,
+		.rectangular = state->type == SEL_RECTANGULAR
+	};
+	return valid_bounds(selection, bounds);
+}
+
+int
+worminal_selection_restore(WorminalSelection *selection, const WorminalSelectionBounds *bounds)
+{
+	if (!selection || !bounds || !valid_bounds(selection, bounds)) return WORMINAL_INVALID;
+	/* The donor already snapped and normalized the selection. Keep those exact bounds. */
+	selection->state = (Selection){
+		.mode = SEL_IDLE, .type = bounds->rectangular ? SEL_RECTANGULAR : SEL_REGULAR,
+		.alt = selection->frame.alternate,
+		.ob = {bounds->first_x, bounds->first_y}, .oe = {bounds->last_x, bounds->last_y},
+		.nb = {bounds->first_x, bounds->first_y}, .ne = {bounds->last_x, bounds->last_y}
+	};
+	return WORMINAL_OK;
+}
+
 int
 worminal_selection_select(WorminalSelection *selection, const WorminalCell *cells, size_t capacity,
                           int32_t column, int32_t row, int32_t start, int32_t snap, int32_t type, int32_t done)

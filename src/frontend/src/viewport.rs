@@ -1,12 +1,13 @@
 //! One imported viewport. Frame deltas remain bounded and private until FRAME_FINISH.
 use std::{io, ops::RangeInclusive, rc::Rc};
-use worminal_engine::{Cell, Frame, Selection, SelectionRange};
+use worminal_engine::{Cell, Frame, Selection, SelectionBounds, SelectionRange};
 use worminal_protocol::cell::{
     ATTR_BLINK, ATTR_WIDE, ATTR_WRAP, COLOR_DEFAULT_BACKGROUND, COLOR_DEFAULT_FOREGROUND,
 };
 use worminal_protocol::worp::events::{Event, EventKind};
 use worminal_protocol::worp::v2_events;
 use worminal_protocol::*;
+use worminal_workspace::gui_handoff::TerminalSelection;
 
 fn invalid() -> io::Error {
     io::Error::new(
@@ -120,6 +121,7 @@ pub struct Viewport {
     live: bool,
     selection: Option<Selection>,
     selected: Vec<SelectionRange>,
+    carried_selection: Option<TerminalSelection>,
 }
 
 impl Viewport {
@@ -138,6 +140,7 @@ impl Viewport {
             live: false,
             selection: None,
             selected: Vec::new(),
+            carried_selection: None,
         })
     }
     pub fn frame(&self) -> Frame {
@@ -409,9 +412,7 @@ impl Viewport {
         }
         self.frame = frame;
         self.live = true;
-        if let Some(selection) = &mut self.selection {
-            engine(selection.ranges(&mut self.selected))?;
-        }
+        self.commit_selection(&mut damage)?;
         Ok(Damage {
             full,
             rows: damage
@@ -420,6 +421,72 @@ impl Viewport {
                 .filter_map(|(row, dirty)| dirty.then_some(row))
                 .collect(),
         })
+    }
+
+    fn commit_selection(&mut self, damage: &mut [bool]) -> io::Result<()> {
+        let carried = self.carried_selection.is_some();
+        self.restore_carried_selection()?;
+        if carried && self.carried_selection.is_none() {
+            for row in self.selection_damage()?.rows {
+                damage[row] = true;
+            }
+        } else if let Some(selection) = &mut self.selection {
+            engine(selection.ranges(&mut self.selected))?;
+        }
+        Ok(())
+    }
+
+    pub fn selection_snapshot(&self, tab: u32) -> Option<TerminalSelection> {
+        let bounds = match self.selection.as_ref().and_then(Selection::bounds) {
+            Some(bounds) => bounds,
+            None => return self.carried_selection,
+        };
+        let frame = self.frame;
+        Some(TerminalSelection {
+            tab,
+            columns: frame.columns,
+            rows: frame.rows,
+            scroll: frame.scroll,
+            alternate: frame.alternate != 0,
+            first: [bounds.first_x, bounds.first_y],
+            last: [bounds.last_x, bounds.last_y],
+            rectangular: bounds.rectangular != 0,
+        })
+    }
+
+    pub fn carry_selection(&mut self, selection: TerminalSelection) -> io::Result<Damage> {
+        self.carried_selection = Some(selection);
+        self.restore_carried_selection()?;
+        self.selection_damage()
+    }
+
+    fn restore_carried_selection(&mut self) -> io::Result<()> {
+        let Some(saved) = self.carried_selection else {
+            return Ok(());
+        };
+        let frame = self.frame;
+        if !self.live
+            || self.pending.is_some()
+            || (
+                frame.columns,
+                frame.rows,
+                frame.scroll,
+                frame.alternate != 0,
+            ) != (saved.columns, saved.rows, saved.scroll, saved.alternate)
+        {
+            return Ok(());
+        }
+        let mut selection = engine(Selection::new(&frame))?;
+        engine(selection.restore(&SelectionBounds {
+            first_x: saved.first[0],
+            first_y: saved.first[1],
+            last_x: saved.last[0],
+            last_y: saved.last[1],
+            rectangular: i32::from(saved.rectangular),
+        }))?;
+        self.selection = Some(selection);
+        self.carried_selection = None;
+        Ok(())
     }
 
     pub fn select(
@@ -431,6 +498,7 @@ impl Viewport {
         rectangular: bool,
         done: bool,
     ) -> io::Result<Damage> {
+        self.carried_selection = None;
         if self.cells.is_empty() {
             self.cells = vec![blank(); self.frame.columns as usize * self.frame.rows as usize];
         }
@@ -453,6 +521,7 @@ impl Viewport {
         )
     }
     pub fn clear_selection(&mut self) -> io::Result<Damage> {
+        self.carried_selection = None;
         if let Some(selection) = &mut self.selection {
             engine(selection.clear())?;
         }

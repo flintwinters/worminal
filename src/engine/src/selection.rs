@@ -4,6 +4,7 @@ use crate::{Cell, Error, Frame};
 use std::ptr::{self, NonNull};
 use worminal_engine_sys as sys;
 
+pub type SelectionBounds = sys::WorminalSelectionBounds;
 pub type SelectionRange = sys::WorminalSelectionRange;
 
 pub struct Selection {
@@ -23,6 +24,16 @@ impl Selection {
 
     pub fn configure(&mut self, frame: &Frame) -> Result<(), Error> {
         check(unsafe { sys::worminal_selection_configure(self.handle.as_ptr(), frame) })
+    }
+
+    pub fn bounds(&self) -> Option<SelectionBounds> {
+        let mut bounds = SelectionBounds::default();
+        (unsafe { sys::worminal_selection_bounds(self.handle.as_ptr(), &mut bounds) } != 0)
+            .then_some(bounds)
+    }
+
+    pub fn restore(&mut self, bounds: &SelectionBounds) -> Result<(), Error> {
+        check(unsafe { sys::worminal_selection_restore(self.handle.as_ptr(), bounds) })
     }
 
     pub fn clear(&mut self) -> Result<(), Error> {

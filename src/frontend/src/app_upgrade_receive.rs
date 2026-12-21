@@ -120,6 +120,9 @@ pub(crate) fn receive(token: &OsStr, candidate: bool) -> io::Result<()> {
                                     }
                                 }
                                 app.window.set_sensitive(true);
+                                if let Some(terminal) = app.terminal(app.active.get()) {
+                                    terminal.widget().grab_focus();
+                                }
                                 // Activation hosts only the active tab; a split's other browsers follow here.
                                 app.show_visible_browsers();
                                 if Some(app.state_id) == focus {
@@ -184,6 +187,7 @@ pub(crate) fn receive(token: &OsStr, candidate: bool) -> io::Result<()> {
                     let value = result.borrow_mut().take();
                     if let Some(value) = value {
                         value?;
+                        prepared.arrange();
                         for app in windows() {
                             app.window.set_sensitive(false);
                             app.handoff_frozen.set(true);

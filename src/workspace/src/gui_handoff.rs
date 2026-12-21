@@ -12,8 +12,8 @@ use worminal_protocol::{Buffer, Decoder, Payload};
 
 pub const MAX_WINDOWS: usize = 32;
 pub const TIMEOUT_SECONDS: u64 = 15;
-/// Version 4 adds each window's split and X11 desktop; older donors send neither.
-const VERSION: u32 = 4;
+/// Version 5 adds terminal selections to the frozen window snapshot.
+const VERSION: u32 = 5;
 const MAX_DESCRIPTORS: usize = 128;
 pub const MAX_LINKS: usize = 16;
 /// No X11 desktop recorded (Wayland, or a window on all desktops).
@@ -22,8 +22,10 @@ const MAX_ARRANGEMENT: usize = 64 * 1024;
 /// Keep the original host available for explicit reattachment, without reconnecting on replacement.
 pub const PRIMARY_DETACHED: u32 = 8;
 
+mod selection;
 #[path = "gui_handoff_view.rs"]
 mod view;
+pub use selection::TerminalSelection;
 pub use view::{decode_presentations, encode_presentations, Presentation, CLOSE_REQUESTED};
 
 pub struct Link {
@@ -42,6 +44,7 @@ pub struct Window {
     /// The window's split as the frontend encodes it; empty for a single pane.
     pub arrangement: Vec<u8>,
     pub desktop: u32,
+    pub selections: Vec<TerminalSelection>,
 }
 
 impl Window {
@@ -125,6 +128,7 @@ fn encode_with(windows: &[Window], configuration: bool) -> io::Result<Vec<u8>> {
             body.put_string(&window.arrangement)?;
             body.put_u32(window.desktop)?;
         }
+        selection::write(&window.selections, &mut body, configuration)?;
     }
     Ok(body.into_bytes())
 }
@@ -212,7 +216,13 @@ pub fn receive(peer: &mut UnixStream) -> io::Result<(UnixListener, File, Vec<Win
         } else {
             (Vec::new(), NO_DESKTOP)
         };
+        let selections = if version >= 5 {
+            selection::read(&mut body)?
+        } else {
+            Vec::new()
+        };
         windows.push(Window {
+            selections,
             request,
             links,
             arrangement,

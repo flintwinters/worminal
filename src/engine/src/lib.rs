@@ -9,7 +9,7 @@ pub use ffi::{Cell, Engine, Error, Event, Frame, OutputPosition, TransportState}
 pub use paste::{
     chunks as paste_chunks, envelope as paste_envelope, paste_begin, paste_end, PasteFilter,
 };
-pub use selection::{Selection, SelectionRange};
+pub use selection::{Selection, SelectionBounds, SelectionRange};
 pub use worminal_engine_sys::{ATTR_WDUMMY, WORMINAL_PENDING_BYTES};
 pub use worminal_engine_sys::{MODE_BRCKTPASTE, MODE_BUSY, MODE_FOCUS, MODE_REVERSE};
 pub use worminal_engine_sys::{

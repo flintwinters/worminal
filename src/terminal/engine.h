@@ -83,6 +83,8 @@ typedef struct {
 	int64_t redraw_deadline;
 } WorminalFrame;
 typedef struct { int32_t first, end; } WorminalSelectionRange;
+/* Inclusive normalized cell bounds, using the configured viewport. */
+typedef struct { int32_t first_x, first_y, last_x, last_y, rectangular; } WorminalSelectionBounds;
 typedef struct {
 	uint32_t type;
 	int32_t argument;
@@ -168,6 +170,8 @@ int worminal_selection_create(WorminalSelection **);
 void worminal_selection_destroy(WorminalSelection *);
 int worminal_selection_configure(WorminalSelection *, const WorminalFrame *);
 int worminal_selection_clear(WorminalSelection *);
+int worminal_selection_bounds(const WorminalSelection *, WorminalSelectionBounds *);
+int worminal_selection_restore(WorminalSelection *, const WorminalSelectionBounds *);
 int worminal_selection_select(WorminalSelection *, const WorminalCell *, size_t,
                              int32_t, int32_t, int32_t, int32_t, int32_t, int32_t);
 int worminal_selection_text(WorminalSelection *, const WorminalCell *, size_t, uint8_t *, size_t, size_t *);

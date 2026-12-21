@@ -627,6 +627,70 @@ class ReplacementTest(unittest.TestCase):
                     owner.wait(timeout=5)
                     stop_fixture(remote)
 
+    @unittest.skipUnless(shutil.which('xclip'), 'xclip is not installed')
+    def test_selected_tab_and_terminal_text_survive_replacement(self):
+        with isolated_display() as display, profile(display) as env, service(env), \
+                tempfile.TemporaryDirectory(prefix='replacement-selection-', dir=CHECKS) as directory:
+            base = Path(directory)
+            executable = copy_runtime(base)
+            config = base/'config/worminal/worminal.yaml'
+            config.parent.mkdir(parents=True)
+            config.write_text('worminal: {file_sidebar: false}\n')
+            env = {**env, 'GDK_BACKEND': 'x11', 'XDG_CONFIG_HOME': str(base/'config')}
+            env.pop('DBUS_SESSION_BUS_ADDRESS', None)
+
+            def xdo(*args):
+                return subprocess.check_output(['xdotool', *args], env=env, text=True).strip()
+
+            def clipboard(selection):
+                result = subprocess.run(['xclip', '-selection', selection, '-out'],
+                                        env=env, capture_output=True, text=True, timeout=2)
+                return result.stdout
+
+            def selected_tab():
+                for window in normal_windows(env, 'ReplacementSelectionFixture'):
+                    title = subprocess.run(['xdotool', 'getwindowname', window], env=env,
+                                           capture_output=True, text=True)
+                    if title.stdout.strip() == 'Selected':
+                        return window
+
+            with (base/'owner.log').open('wb') as log:
+                owner = subprocess.Popen([str(executable), '-c', 'ReplacementSelectionFixture',
+                    '-T', 'First', '-e', '/bin/sleep', '60'], env=env, stdout=log, stderr=log)
+                try:
+                    first = wait(lambda: normal_windows(env, 'ReplacementSelectionFixture'),
+                                 'The first tab did not open')[0]
+                    xdo('windowsize', first, '760', '420', 'windowfocus', '--sync', first)
+                    typed = base/'typed'
+                    row = 'abcdefghijklmnopqrstuvwxyz0123456789'
+                    script = ("printf '\033]2;Selected\007'; i=0; while [ $i -lt 100 ]; do "
+                              f"printf '%s\n' {row}; i=$((i+1)); done; exec /bin/cat > {shlex.quote(str(typed))}")
+                    subprocess.check_call([str(runtime_binary('worminald')), 'api', 'open',
+                                           '--', '/bin/sh', '-c', script], cwd=base, env=env, stdout=log)
+                    _, gate = gate_candidate(base, executable)
+                    xdo('key', '--clearmodifiers', 'alt+2')
+                    window = wait(selected_tab, 'The second tab was not selected')
+                    time.sleep(.3)
+                    xdo('mousemove', '--window', window, '260', '180', 'mousedown', '1',
+                        'sleep', '.1', 'mousemove', '--window', window, '325', '180',
+                        'sleep', '.1', 'mouseup', '1')
+                    text = wait(lambda: clipboard('primary').strip(), 'The drag selected no terminal text')
+                    self.assertIn(text, row)
+
+                    gate.touch()
+                    wait(lambda: owner.poll() is not None,
+                         lambda: 'Update did not commit: ' + (base/'owner.log').read_text(errors='replace'))
+                    window = wait(selected_tab, 'The replacement lost the selected tab')
+                    xdo('windowfocus', '--sync', window, 'key', '--clearmodifiers', 'ctrl+shift+c')
+                    wait(lambda: clipboard('clipboard').strip() == text, 'The replacement lost the terminal selection')
+                    xdo('type', '--clearmodifiers', 'after reload')
+                    xdo('key', '--clearmodifiers', 'Return')
+                    wait(lambda: typed.read_text() == 'after reload\n', 'The selected tab lost keyboard focus')
+                finally:
+                    (base/'continue-update').touch()
+                    stop_fixture(env)
+                    owner.wait(timeout=5)
+
     def test_terminal_windows_replace_without_restarting_shells(self):
         self.terminal_replacement(retile=False)
 
