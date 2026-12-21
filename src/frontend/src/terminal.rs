@@ -138,7 +138,8 @@ impl Terminal {
                 inner.start_blink();
             }));
         inner.widget.connect_unmap(glib::clone!(@weak inner => move |_| {
-            if let Some(timer) = inner.state.borrow_mut().timer.take() {
+            let timer = inner.state.borrow_mut().timer.take();
+            if let Some(timer) = timer {
                 timer.remove();
             }
         }));
