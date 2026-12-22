@@ -12,7 +12,7 @@ extern "C" {
     fn gdk_x11_window_move_to_desktop(window: *mut gtk::gdk::ffi::GdkWindow, desktop: u32);
 }
 
-pub(crate) fn show_window(window: &gtk::Window) {
+pub(crate) fn presentation_time(window: &gtk::Window) -> u32 {
     use gtk::prelude::*;
     #[allow(unused_mut)]
     let mut time = gtk::gdk::ffi::GDK_CURRENT_TIME as u32;
@@ -31,6 +31,12 @@ pub(crate) fn show_window(window: &gtk::Window) {
             }
         }
     }
+    time
+}
+
+pub(crate) fn show_window(window: &gtk::Window) {
+    use gtk::prelude::*;
+    let time = presentation_time(window);
     window.show_all();
     window.present_with_time(time);
 }

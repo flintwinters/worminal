@@ -15,13 +15,17 @@ impl Inner {
         );
         self.widget.connect_drag_data_received(
             glib::clone!(@weak self as inner => move |widget, context, _, _, data, _, time| {
-                let paths = file_paths(&data.uris());
-                let accepted = paths.is_some() && !inner.state.borrow().destroyed;
-                if accepted {
-                    widget.grab_focus();
-                    inner.paste_bytes(paths.unwrap());
+                let Some(paths) = file_paths(&data.uris()).filter(|_| !inner.state.borrow().destroyed) else {
+                    context.drag_finish(false, false, time);
+                    return;
+                };
+                inner.emit(Action::Claim);
+                widget.grab_focus();
+                if let Some(window) = widget.toplevel().and_then(|top| top.downcast::<gtk::Window>().ok()) {
+                    window.present_with_time(crate::graphics_ffi::presentation_time(&window));
                 }
-                context.drag_finish(accepted, false, time);
+                inner.paste_bytes(paths);
+                context.drag_finish(true, false, time);
             }),
         );
     }
