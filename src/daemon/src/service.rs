@@ -158,6 +158,9 @@ impl Service {
 
     /// `Focus` makes a window display one tab (`Pane` adds to the shown ones): mark it shown and every other tab it controls hidden.
     pub fn show(&mut self, index: usize, client: ClientId) {
+        if let Some(view) = self.clients.get_mut(&client) {
+            view.focused_tab = Some(self.tabs[index].id);
+        }
         for (position, tab) in self.tabs.iter_mut().enumerate() {
             if tab.controller == Some(client) {
                 tab.shown = position == index;
@@ -179,31 +182,11 @@ impl Service {
         }
     }
 
-    /// Where a tab `client` opens goes: right after the tab its window shows, past that tab's title group, so
-    /// terminal and browser tabs opened from a view land beside it. Headless opens (`None`) append. A new
-    /// terminal inherits the shown tab's directory, so it joins that group rather than waiting at the end for a
-    /// title change that never comes (the label is already settled at creation).
     pub(crate) fn beside_shown(&self, client: Option<ClientId>) -> usize {
-        let active = client.and_then(|client| {
-            self.tabs
-                .iter()
-                .position(|tab| tab.shown && tab.controller == Some(client))
-        });
-        active.map_or(self.tabs.len(), |index| {
-            let mut position = index + 1;
-            if worminal_config::get().group_tabs_by_title {
-                if let Some(group) = self.tabs[index].group() {
-                    while self
-                        .tabs
-                        .get(position)
-                        .is_some_and(|next| next.group().as_ref() == Some(&group))
-                    {
-                        position += 1;
-                    }
-                }
-            }
-            position
-        })
+        client
+            .and_then(|id| self.clients.get(&id)?.focused_tab)
+            .and_then(|id| self.index(id))
+            .map_or(self.tabs.len(), |index| index + 1)
     }
 
     pub fn open_terminal(
@@ -585,6 +568,7 @@ impl Service {
                     decoder: Decoder::default(),
                     output: Queue::new(CLIENT_QUEUE),
                     needs_resync: false,
+                    focused_tab: None,
                     selection: None,
                 },
             );

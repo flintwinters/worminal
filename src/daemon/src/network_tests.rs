@@ -60,6 +60,7 @@ impl Fixture {
                 decoder: Decoder::default(),
                 output: Queue::new(CLIENT_QUEUE),
                 needs_resync: false,
+                focused_tab: None,
                 selection: None,
             },
         );
@@ -449,6 +450,7 @@ fn attention_reaches_other_views_once_and_input_answers_it_everywhere() {
                 decoder: Decoder::default(),
                 output: Queue::new(CLIENT_QUEUE),
                 needs_resync: false,
+                focused_tab: None,
                 selection: None,
             },
         );
@@ -752,6 +754,7 @@ fn automation_reads_and_types_without_replacing_the_controller() {
             decoder: Decoder::default(),
             output: Queue::new(CLIENT_QUEUE),
             needs_resync: false,
+            focused_tab: None,
             selection: None,
         },
     );
@@ -885,7 +888,8 @@ fn a_new_tab_opens_beside_the_tab_its_window_shows() {
     for (tab, name) in fixture.service.tabs.iter_mut().zip(["one", "two", "three"]) {
         tab.directory = format!("/work/{name}").into();
     }
-    fixture.service.tabs[1].shown = true;
+    fixture.service.show(1, 1);
+    fixture.service.tabs[0].shown = true;
     let mut launch = Launch::restore(Vec::new());
     launch.arguments = vec!["/bin/cat".into()];
     let index = fixture.service.open_terminal(&launch, Some(1)).unwrap();
@@ -903,7 +907,8 @@ fn a_new_browser_tab_opens_beside_the_tab_its_window_shows() {
     for (tab, name) in fixture.service.tabs.iter_mut().zip(["one", "two", "three"]) {
         tab.directory = format!("/work/{name}").into();
     }
-    fixture.service.tabs[1].shown = true;
+    fixture.service.show(1, 1);
+    fixture.service.tabs[0].shown = true;
     fixture
         .service
         .open_browser(b"file:///a.png".to_vec(), Some(1))
@@ -931,15 +936,23 @@ fn a_new_browser_tab_opens_beside_the_tab_its_window_shows() {
 }
 
 #[test]
-fn new_and_renamed_tabs_do_not_split_a_label_group() {
+fn opening_inside_a_title_group_keeps_the_focused_position() {
     let mut fixture = Fixture::sized(9, 80, 24, 4);
     for tab in &mut fixture.service.tabs {
         tab.directory = b"/work/shared".to_vec();
     }
-    fixture.service.tabs[1].shown = true;
+    fixture.service.show(1, 1);
     let mut launch = Launch::restore(Vec::new());
     launch.arguments = vec!["/bin/cat".into()];
-    assert_eq!(fixture.service.open_terminal(&launch, Some(1)).unwrap(), 4);
+    assert_eq!(fixture.service.open_terminal(&launch, Some(1)).unwrap(), 2);
+}
+
+#[test]
+fn renamed_tabs_do_not_split_a_label_group() {
+    let mut fixture = Fixture::sized(9, 80, 24, 4);
+    for tab in &mut fixture.service.tabs {
+        tab.directory = b"/work/shared".to_vec();
+    }
     fixture.service.tabs[1].directory = b"/work/other".to_vec();
     fixture.service.tabs[1].regroup = true;
     fixture.service.group_by_title();

@@ -30,6 +30,7 @@ pub(crate) struct Client {
     pub decoder: Decoder,
     pub output: Queue,
     pub needs_resync: bool,
+    pub focused_tab: Option<u32>,
     pub selection: Option<(u32, u32, Vec<u8>, usize)>,
 }
 
