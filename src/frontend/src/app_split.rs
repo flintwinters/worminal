@@ -808,30 +808,28 @@ impl App {
             self.layout_changed();
         }
     }
-    /// Tell each daemon which tabs this window shows. `Focus` leaves one tab shown per daemon, so the first
-    /// shown tab of each daemon takes it and the others join; an unchanged set is sent again only if forced.
     pub(super) fn present(self: &Rc<Self>, force: bool) {
         let active = self.active.get();
         let mut shown = self.visible();
-        shown.retain(|id| self.terminal(*id).is_some());
-        shown.sort_by_key(|id| *id != active);
+        shown.retain(|id| *id != active && self.terminal(*id).is_some());
+        if active != 0
+            && (shown.is_empty()
+                || self.features() & WIRE_FEATURE_PANES != 0
+                || self.terminal(active).is_some())
+        {
+            shown.insert(0, active);
+        }
         if !force && *self.panes.presented.borrow() == shown {
             return;
         }
         self.panes.presented.replace(shown.clone());
-        // One shown terminal is simply the focused one. With a browser active it is a visible terminal beside the
-        // browser, which must stay shown: the browser has no frames to give the daemon.
-        if shown.len() < 2 && self.terminal(active).is_some() {
-            shown = vec![active];
-        }
-        let mut focused = false;
-        for id in shown {
-            let Some(terminal) = self.terminal(id) else {
-                continue;
-            };
-            let (columns, rows) = terminal.dimensions();
-            let join = focused && self.features() & WIRE_FEATURE_PANES != 0;
-            focused = true;
+        for (position, id) in shown.into_iter().enumerate() {
+            let (columns, rows) = self
+                .terminal(id)
+                .map_or((self.config.columns, self.config.rows), |terminal| {
+                    terminal.dimensions()
+                });
+            let join = position != 0 && self.features() & WIRE_FEATURE_PANES != 0;
             self.send(
                 id,
                 if join {
