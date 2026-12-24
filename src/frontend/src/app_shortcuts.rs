@@ -43,20 +43,11 @@ impl App {
             }
         }
         let state = event.state() & (Mod::CONTROL_MASK | Mod::SHIFT_MASK | Mod::MOD1_MASK);
-        // F11 is the desktop convention; Ctrl+Shift+F serves window frames that offer no fullscreen control
-        // (WSLg) and keyboards without F11.
+        // F11 is the desktop convention; Ctrl+Shift+F also works on keyboards without F11.
         if (state.is_empty() && value == key::F11)
             || (state == Mod::CONTROL_MASK | Mod::SHIFT_MASK && value == key::f)
         {
-            let fullscreen = self
-                .window
-                .window()
-                .is_some_and(|window| window.state().contains(gdk::WindowState::FULLSCREEN));
-            if fullscreen {
-                self.window.unfullscreen();
-            } else {
-                self.window.fullscreen();
-            }
+            crate::wsl_frame::toggle_fullscreen(&self.window);
             return true;
         }
         let control_shift = Mod::CONTROL_MASK | Mod::SHIFT_MASK;

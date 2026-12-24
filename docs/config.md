@@ -69,9 +69,10 @@ daemon log.
   terminal, so changing `scrolling.history` needs a daemon restart (shells are preserved by the usual handoff).
 - Under WSL (WSLg), Weston's X11 window manager draws a white title bar and grey border inside the Windows window
   (Windows itself draws no caption). With `worminal.wsl_window_frame` (default on) windows instead draw a compact
-  GTK title bar in the terminal colors with minimize, maximize and close buttons; Weston then leaves them undecorated. Drag the bar to
-  move, double-click it to maximize, drag the outer 6px of the window edges (14px at corners) to resize; the frame hit-tests those
-  itself because Weston offers no compositing for GTK's usual shadow-margin handles. Nothing changes outside WSL.
+  GTK title bar in the terminal colors with fullscreen, minimize, maximize and close buttons. Press F11 or Ctrl+Shift+F
+  to exit fullscreen. Drag the bar to move, double-click it to maximize, or drag the outer 6px of the window edges
+  (14px at corners) to resize. The frame handles those edges because Weston offers no compositing for GTK's usual
+  shadow-margin handles.
 - Zoom (Ctrl+=, Ctrl+-, Ctrl+Shift+Page Up/Down/Home) resizes every window of the GUI process at once and, once it
   settles, saves the resulting size as `font.size` in `worminal.yaml` (rewriting the file without comments, like a
   sync), so later windows and restarts keep it. Ctrl+Shift+Home returns to the size the process started with. A

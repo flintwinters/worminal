@@ -84,10 +84,35 @@ pub(crate) fn style(window: gtk::Window) -> gtk::Window {
     });
     // WSLg's own frame offers maximize; the replacement keeps it (Weston draws no frame to fall back on).
     bar.set_decoration_layout(Some(":minimize,maximize,close"));
+    let fullscreen =
+        gtk::Button::from_icon_name(Some("view-fullscreen-symbolic"), gtk::IconSize::Button);
+    fullscreen.set_tooltip_text(Some("Fullscreen (F11)"));
+    fullscreen.set_focus_on_click(false);
+    fullscreen.connect_clicked({
+        let window = window.downgrade();
+        move |_| {
+            if let Some(window) = window.upgrade() {
+                toggle_fullscreen(&window);
+            }
+        }
+    });
+    bar.pack_end(&fullscreen);
+    fullscreen.show();
     bar.show();
     window.set_titlebar(Some(&bar));
     resize_from_edges(&window);
     window
+}
+
+pub(crate) fn toggle_fullscreen(window: &gtk::Window) {
+    if window
+        .window()
+        .is_some_and(|surface| surface.state().contains(gdk::WindowState::FULLSCREEN))
+    {
+        window.unfullscreen();
+    } else {
+        window.fullscreen();
+    }
 }
 
 /// Capture presses before the terminal sees them so the outermost pixels resize instead of selecting text.
