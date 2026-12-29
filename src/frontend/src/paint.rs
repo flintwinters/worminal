@@ -8,10 +8,12 @@ use worminal_workspace::screen_view;
 
 pub struct Palette {
     colors: Vec<RGBA>,
+    overrides: usize,
 }
 impl Default for Palette {
     fn default() -> Self {
         let mut palette = Self {
+            overrides: 0,
             colors: vec![RGBA::new(0.0, 0.0, 0.0, 0.0); theme::COLOR_COUNT],
         };
         for index in 0..palette.colors.len() {
@@ -21,7 +23,18 @@ impl Default for Palette {
     }
 }
 impl Palette {
-    pub fn set(&mut self, index: usize, value: Option<&str>) -> bool {
+    pub fn apply(&mut self, colors: &[String]) -> bool {
+        let previous = self.overrides;
+        self.overrides = colors.len().min(self.colors.len());
+        let mut changed = false;
+        for index in 0..previous.max(self.overrides) {
+            let value = colors.get(index).filter(|value| !value.is_empty());
+            changed |= self.set(index, value.map(String::as_str));
+        }
+        changed
+    }
+
+    fn set(&mut self, index: usize, value: Option<&str>) -> bool {
         let Some(current) = self.colors.get(index) else {
             return false;
         };
@@ -477,5 +490,23 @@ impl Painter {
             );
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shorter_catalogs_restore_dropped_palette_overrides() {
+        let mut palette = Palette::default();
+        let default = palette.color(2);
+        let overrides = [String::new(), String::new(), "#123456".to_owned()];
+        assert!(palette.apply(&overrides));
+        assert_ne!(palette.color(2), default);
+        assert!(!palette.apply(&overrides));
+        assert!(palette.apply(&overrides[..1]));
+        assert_eq!(palette.color(2), default);
+        assert!(!palette.apply(&[]));
     }
 }

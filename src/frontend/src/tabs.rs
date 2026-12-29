@@ -635,10 +635,12 @@ impl Tabs {
         };
         Some(mix(&palette.color(BG), &palette.color(FG), amount))
     }
-    pub fn focus(&self, focused: bool) {
-        if self.0.focused.replace(focused) != focused {
+    pub fn focus(&self, focused: bool) -> bool {
+        let changed = self.0.focused.replace(focused) != focused;
+        if changed {
             self.0.widget.queue_draw();
         }
+        changed
     }
     pub fn update(&self, entries: Vec<Tab>, active: u32, palette: Option<Rc<RefCell<Palette>>>) {
         self.0.active.set(active);

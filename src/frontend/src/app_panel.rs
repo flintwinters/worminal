@@ -158,10 +158,10 @@ impl App {
             .sidebar()
             .tabs()
             .update(entries, selected, palette);
-        self.panel.sidebar().tabs().focus(in_sidebar);
-        // The divider rule spans the whole column, so a focus change repaints it all, not just the strip.
-        self.panel.sidebar().widget().queue_draw();
-        self.panes.widget().queue_draw();
+        if self.panel.sidebar().tabs().focus(in_sidebar) {
+            self.panel.sidebar().widget().queue_draw();
+            self.panes.widget().queue_draw();
+        }
         for pane in self.panes() {
             pane.strip.focus(!in_sidebar && pane.id == focused);
         }

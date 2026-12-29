@@ -1,13 +1,15 @@
-use super::{text, App, Record};
+use super::{text, App, Page, Record};
 use std::{
     collections::BTreeMap, ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf, rc::Rc,
 };
+use worminal_protocol::cell::{MODE_BACKGROUND_JOB, MODE_BUSY};
 use worminal_protocol::worp::{
     commands::CommandKind,
     events::{Catalog, TabKind, TabRecord},
     launch::{shortcut_status, SHORTCUT_PREFIX},
 };
 
+#[derive(PartialEq, Eq)]
 pub(super) struct Shortcut {
     pub directory: Vec<u8>,
     pub name: String,
@@ -35,6 +37,27 @@ impl Shortcut {
     }
 }
 
+impl Page {
+    pub(super) fn update_metadata(&mut self, record: &Record) -> bool {
+        let busy = record.mode & MODE_BUSY != 0;
+        let background_job = record.mode & MODE_BACKGROUND_JOB != 0;
+        let title_changed =
+            self.title != record.title && (!record.browser || self.title.is_empty());
+        if title_changed {
+            self.title.clone_from(&record.title);
+        }
+        let strip_changed = self.busy != busy
+            || self.background_job != background_job
+            || (record.browser && title_changed);
+        self.busy = busy;
+        self.background_job = background_job;
+        self.directory.clone_from(&record.directory);
+        self.ssh_user.clone_from(&record.ssh_user);
+        self.host.clone_from(&record.host);
+        strip_changed
+    }
+}
+
 impl App {
     pub(super) fn reveal_shortcut(self: &Rc<Self>, id: u32) {
         if self.page_widget(id).is_some() {
@@ -56,7 +79,7 @@ impl App {
         self.send(tab, action);
     }
 
-    pub(super) fn visible_records(&self, catalog: &Catalog) -> Vec<Record> {
+    pub(super) fn visible_records(&self, catalog: &Catalog) -> (Vec<Record>, bool) {
         let mut shortcuts = self.shortcuts.borrow_mut();
         let mut next = BTreeMap::new();
         let mut records = Vec::new();
@@ -91,7 +114,8 @@ impl App {
                 colors: tab.colors.iter().map(|color| text(color)).collect(),
             });
         }
+        let changed = *shortcuts != next;
         *shortcuts = next;
-        records
+        (records, changed)
     }
 }

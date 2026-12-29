@@ -16,7 +16,6 @@ use std::{
     time::{Duration, Instant},
 };
 use worminal_engine::input::Encoded;
-use worminal_protocol::cell::MODE_BUSY;
 use worminal_protocol::worp::{
     commands::CommandKind,
     events::{Catalog, Event, EventKind},
@@ -739,7 +738,14 @@ impl App {
         let link = self.primary.clone();
         let closed = catalog.closed;
         let fallback = catalog.fallback;
-        let records = self.visible_records(catalog);
+        let (records, shortcuts_changed) = self.visible_records(catalog);
+        let order_changed = self
+            .pages
+            .borrow()
+            .iter()
+            .map(|page| (page.id, page.browser))
+            .ne(records.iter().map(|record| (record.id, record.browser)));
+        let mut refresh = order_changed || shortcuts_changed;
         let reconnected = link.down();
         link.retry_delay.set(links::RETRY_INITIAL);
         let initial_claim = link.initial_claim.replace(false);
@@ -810,15 +816,8 @@ impl App {
                     .map_or_else(|| self.notebook(), |pane| pane.notebook.clone());
                 self.new_page(record.id, record.browser, &record.url, &notebook)?
             };
-            let mut palette_changed = false;
-            // The catalog lists overrides only through the last one; later entries are defaults.
-            for index in 0..worminal_config::COLOR_COUNT {
-                let color = record.colors.get(index).filter(|color| !color.is_empty());
-                palette_changed |= page
-                    .palette
-                    .borrow_mut()
-                    .set(index, color.map(String::as_str));
-            }
+            let palette_changed = page.palette.borrow_mut().apply(&record.colors);
+            refresh |= changed || palette_changed || (record.browser && page.url != record.url);
             if let Some(terminal) = &page.terminal {
                 terminal.configure(record.mode, record.cursor, palette_changed);
             }
@@ -841,18 +840,10 @@ impl App {
                 .iter_mut()
                 .find(|page| page.id == record.id)
             {
-                if !record.browser || page.title.is_empty() {
-                    page.title = record.title.clone();
-                }
-                page.directory = record.directory.clone();
-                page.ssh_user = record.ssh_user.clone();
-                page.host = record.host.clone();
-                page.busy = record.mode & MODE_BUSY != 0;
-                page.background_job =
-                    record.mode & worminal_protocol::cell::MODE_BACKGROUND_JOB != 0;
+                refresh |= page.update_metadata(record);
             }
         }
-        {
+        if order_changed {
             let mut pages = self.pages.borrow_mut();
             // The daemon's catalog owns tab order. Update the collection before painting or hit testing it.
             let order: std::collections::HashMap<_, _> = records
@@ -862,13 +853,13 @@ impl App {
                 .collect();
             pages.sort_by_key(|page| order.get(&page.id).copied());
         }
-        self.reorder_panes();
-        let collapsed = self.collapse();
-        if collapsed {
-            self.rebuild();
+        if order_changed {
+            self.reorder_panes();
+            if self.collapse() {
+                self.rebuild();
+            }
         }
         self.syncing.set(false);
-        self.show_sidebar(&self.focused_pane());
         let requested = link.requested.replace(0);
         let requested = if records.iter().any(|record| record.id == requested) {
             requested
@@ -911,9 +902,11 @@ impl App {
                 || requested != 0
                 || replaced_active
                 || (initial_claim && (!page.browser || page.view.borrow().is_some()));
-            self.syncing.set(true);
-            self.show_page(page.id);
-            self.syncing.set(false);
+            if order_changed || changed {
+                self.syncing.set(true);
+                self.show_page(page.id);
+                self.syncing.set(false);
+            }
             if changed {
                 self.activate(chosen);
             } else {
@@ -939,7 +932,9 @@ impl App {
                 }
             }
         }
-        self.refresh_tabs();
+        if refresh || initial_claim || reconnected {
+            self.refresh_tabs();
+        }
         window_state::changed();
         Ok(())
     }
