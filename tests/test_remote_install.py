@@ -53,6 +53,19 @@ class PublicationTest(unittest.TestCase):
             remote_install.publish(self.layout, io.BytesIO(payload(self.files)))
         self.assertEqual(self.targets()[0].read_bytes(), self.files[0][1])
 
+    def test_wrong_owner_and_writable_prefix_are_rejected_without_publication(self):
+        with patch.object(remote_install.os, 'geteuid', return_value=self.prefix.stat().st_uid + 1):
+            with self.assertRaisesRegex(ValueError, 'Installation prefix'):
+                remote_install.publish(self.layout, io.BytesIO(payload(self.files)))
+        self.prefix.chmod(0o777)
+        try:
+            with self.assertRaisesRegex(ValueError, 'Installation prefix'):
+                remote_install.publish(self.layout, io.BytesIO(payload(self.files)))
+        finally:
+            self.prefix.chmod(0o700)
+        self.assertTrue(all(not path.exists() for path in self.targets()))
+        self.assertEqual(list(self.prefix.rglob('.worminal-install-*')), [])
+
     def test_truncated_or_corrupt_transfers_publish_nothing(self):
         for data in (payload(self.files)[:-1], payload(self.files).replace(b'candidate-daemon', b'changed!!-daemon')):
             with self.assertRaises(ValueError):

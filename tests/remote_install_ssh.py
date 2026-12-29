@@ -31,7 +31,9 @@ namespace = {}
 prefix, suffix = arguments[2].rsplit('exec(SOURCE)', 1)
 exec(prefix, namespace)
 source = namespace['SOURCE']
-source = source.replace("PREFIX = Path('/usr/local')",
+prefix_assignment = "PREFIX = Path('/usr/local')"
+assert source.count(prefix_assignment) == 1, 'fixture must replace the live installation prefix'
+source = source.replace(prefix_assignment,
                         'PREFIX = Path('+repr(os.environ['WORMINAL_TEST_INSTALL_PREFIX'])+')')
 if release := os.environ.get('WORMINAL_TEST_RELEASE'):
     source = source.replace("RELEASE = 'https://api.github.com/repos/flintwinters/worminal/releases/latest'",
