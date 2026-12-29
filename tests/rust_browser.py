@@ -26,6 +26,7 @@ from x11 import isolated_display, close_window, tab_title, windows_for_tab
 from test_window_state import private_bus
 from runtime import copy_runtime, RUST_BROWSER_MODULE
 from tools import linux
+from tools.update_storage import verification_environment
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = str(runtime_binary("worminal-rust"))
@@ -93,8 +94,10 @@ class RustBrowserTest(unittest.TestCase):
                               b'document.title="Playing:"+m.videoWidth};'
                               b'm.play().then(()=>document.title="Unexpected autoplay",'
                               b'()=>document.title="Autoplay blocked")</script>')
-            with (self.subTest(format=name), isolated_display() as private, profile(private) as base,
-                  audio(base) as env, fixture(handler=MediaFixture) as url):
+            with (self.subTest(format=name), verification_environment(ROOT) as storage,
+                  isolated_display() as private, profile(private) as base,
+                  audio(dict(base, XDG_RUNTIME_DIR=storage["WORMINAL_TEST_CHECKS_DIR"])) as env,
+                  fixture(handler=MediaFixture) as url):
                 env.update(GDK_BACKEND='x11'); env.pop('WAYLAND_DISPLAY', None)
                 with application(env, '--browser', url) as app:
                     wid = title(env, 'Autoplay blocked', app)
@@ -321,6 +324,7 @@ class RustBrowserTest(unittest.TestCase):
         with (isolated_display() as private, profile(private) as env,
               tempfile.TemporaryDirectory(prefix='rust-browser-palette-', dir=CHECKS) as directory):
             env.update(GDK_BACKEND='x11'); env.pop('WAYLAND_DISPLAY', None)
+            env.pop('WEBKIT_DISABLE_DMABUF_RENDERER', None)
             document = Path(directory) / 'blank.html'
             document.write_text('<!doctype html><title>Palette browser</title>')
             # Wait for real input so conversion cannot overtake parsing the PTY's palette change.
