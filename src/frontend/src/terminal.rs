@@ -740,6 +740,36 @@ impl Inner {
             frame.rows,
         )
     }
+    fn selection_button(self: &Rc<Self>, event: &gdk::EventButton, x: i32, y: i32, release: bool) {
+        if !release {
+            self.clear_all_selection();
+        }
+        let result = {
+            let mut state = self.state.borrow_mut();
+            state.selecting = !release;
+            let snap = match event.event_type() {
+                gdk::EventType::DoubleButtonPress => 1,
+                gdk::EventType::TripleButtonPress => 2,
+                _ => 0,
+            };
+            state.viewport.select(
+                x,
+                y,
+                !release,
+                snap,
+                event.state().contains(gdk::ModifierType::MOD1_MASK),
+                release,
+            )
+        };
+        match result {
+            Ok(damage) => self.damage(&damage),
+            Err(error) => self.error(error),
+        }
+        if release {
+            self.copy(gdk::SELECTION_PRIMARY);
+        }
+    }
+
     fn button(self: &Rc<Self>, event: &gdk::EventButton) {
         self.prepare();
         let release = event.event_type() == gdk::EventType::ButtonRelease;
@@ -830,33 +860,7 @@ impl Inner {
             return;
         }
         if event.button() == 1 {
-            if !release {
-                self.clear_all_selection();
-            }
-            let result = {
-                let mut state = self.state.borrow_mut();
-                state.selecting = !release;
-                let snap = match event.event_type() {
-                    gdk::EventType::DoubleButtonPress => 1,
-                    gdk::EventType::TripleButtonPress => 2,
-                    _ => 0,
-                };
-                state.viewport.select(
-                    x,
-                    y,
-                    !release,
-                    snap,
-                    event.state().contains(gdk::ModifierType::MOD1_MASK),
-                    release,
-                )
-            };
-            match result {
-                Ok(damage) => self.damage(&damage),
-                Err(error) => self.error(error),
-            }
-            if release {
-                self.copy(gdk::SELECTION_PRIMARY);
-            }
+            self.selection_button(event, x, y, release);
         } else if event.button() == 2 && release {
             self.paste(gdk::SELECTION_PRIMARY);
         }
