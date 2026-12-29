@@ -793,6 +793,13 @@ def browser_perf(trials: int = typer.Option(5, min=1),
     raise typer.Exit(run([sys.executable, "tests/browser_perf.py", "--trials", str(trials), *options]))
 
 
+@measure.command("catalog")
+def catalog_perf(trials: int = typer.Option(3, min=1)):
+    """Measure GUI redraws, CPU and memory during terminal title changes on private Xvfb."""
+    from tools.perf_check import measure_catalog
+    print(json.dumps(measure_catalog(trials), indent=2))
+
+
 @measure.command("resize")
 def resize_memory(cycles: int = typer.Option(10, min=1),
                   history: int = typer.Option(10000, min=0, max=100000)):

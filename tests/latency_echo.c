@@ -44,6 +44,8 @@ main(int argc, char **argv)
 	char echo[32] = "\033[12;40H ";
 	int echo_length = 9;
 	int initial = 1;
+	int titles = getenv("WORMINAL_TEST_TITLES") != NULL;
+	unsigned int sequence = 0;
 	struct sigaction action = {.sa_handler = resize};
 	sigset_t blocked, previous;
 	sigemptyset(&action.sa_mask);
@@ -54,9 +56,9 @@ main(int argc, char **argv)
 	if (tcgetattr(0, &mode) < 0) return 1;
 	cfmakeraw(&mode);
 	if (tcsetattr(0, TCSANOW, &mode) < 0) return 1;
+	const char row[] = "0123456789abcdefghijklmnopqrstuvwxyz0123456789\r\n";
 	const char *lines = getenv("WORMINAL_TEST_RESIZE_LINES");
 	if (lines) {
-		const char row[] = "0123456789abcdefghijklmnopqrstuvwxyz0123456789\r\n";
 		int count = atoi(lines);
 		for (int i = 0; i < count; i++)
 			if (write(1, row, sizeof(row) - 1) != sizeof(row) - 1) return 1;
@@ -91,6 +93,17 @@ main(int argc, char **argv)
 		if (count < 0 && errno == EINTR) continue;
 		if (count != 1) return count < 0;
 		if (command) { execvp(command[0], command); perror(command[0]); return 1; }
+		if (titles) {
+			if (initial) {
+				for (int i = 0; i < 20; i++)
+					if (write(1, row, sizeof(row) - 1) != sizeof(row) - 1) return 1;
+				initial = 0;
+			}
+			char title[64];
+			int length = snprintf(title, sizeof(title), "\033]2;Catalog %u\007", ++sequence);
+			if (write(1, title, length) != length) return 1;
+			continue;
+		}
 		initial = 0;
 		if (write(1, echo, echo_length) < 0) return 1;
 	}

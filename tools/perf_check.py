@@ -64,3 +64,20 @@ def check(limits=LIMITS):
         print(json.dumps({"suite": name, **results[name]}), flush=True)
     print(f"Saved {destination.relative_to(ROOT)}")
     return int(not all(item["passed"] for item in results.values()))
+
+
+def measure_catalog(trials):
+    import hashlib
+    import statistics
+    import sys
+    from tools import build
+    build.build_targets("worminal", "worminald", "build/latency_echo")
+    script = ROOT / "tests/catalog_perf.py"
+    digest = hashlib.sha256(script.read_bytes() + (ROOT / "tests/latency_echo.c").read_bytes())
+    rows = json.loads(subprocess.check_output([sys.executable, script, str(trials)], cwd=ROOT))
+    samples = {key: [row[key] for row in rows] for key in rows[0]}
+    report = {"workload_sha256": digest.hexdigest(), "unit": "metric suffix (ms, paints, KiB)",
+              "trials": trials, "samples": {"current": samples},
+              "medians": {"current": {key: statistics.median(values) for key, values in samples.items()}}}
+    (CHECKS / "catalog-perf.json").write_text(json.dumps(report, indent=2) + "\n")
+    return report
