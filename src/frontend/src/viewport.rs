@@ -8,8 +8,6 @@ use worminal_protocol::worp::events::{Event, EventKind};
 use worminal_protocol::worp::v2_events;
 use worminal_protocol::*;
 
-mod compact;
-
 fn invalid() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
@@ -114,7 +112,6 @@ impl Pending {
 pub struct Viewport {
     frame: Frame,
     cells: Vec<Cell>,
-    compact: Option<compact::Compact>,
     /// Derived from committed cells so idle blink ticks never scan the screen.
     blinking: Vec<bool>,
     /// Link runs per row, allocated when the first non-empty run list arrives. Rc keeps row copies cheap.
@@ -135,7 +132,6 @@ impl Viewport {
                 ..Frame::default()
             },
             cells: Vec::new(),
-            compact: None,
             blinking: Vec::new(),
             links: Vec::new(),
             pending: None,
@@ -324,7 +320,6 @@ impl Viewport {
 
     fn finish(&mut self) -> io::Result<Damage> {
         let pending = self.pending.take().ok_or_else(invalid)?;
-        self.expand();
         let old = self.frame;
         let frame = pending.frame;
         let columns = frame.columns as usize;
@@ -436,7 +431,6 @@ impl Viewport {
         rectangular: bool,
         done: bool,
     ) -> io::Result<Damage> {
-        self.expand();
         if self.cells.is_empty() {
             self.cells = vec![blank(); self.frame.columns as usize * self.frame.rows as usize];
         }
@@ -476,7 +470,6 @@ impl Viewport {
         Ok(Damage { full: false, rows })
     }
     pub fn selection_text(&mut self) -> io::Result<Vec<u8>> {
-        self.expand();
         match &mut self.selection {
             Some(selection) => engine(selection.text(&self.cells)),
             None => Ok(Vec::new()),

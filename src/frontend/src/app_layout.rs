@@ -333,15 +333,11 @@ impl App {
                 self.move_page(local[*tab as usize], pane);
             }
         }
-        self.reorder_panes();
+
         self.rebuild();
         let was = self.syncing.replace(true);
         for (pane, _, selected) in &deal {
-            let widget = selected.and_then(|tab| self.page_widget(local[tab as usize]));
-            if let Some(widget) = widget {
-                pane.notebook
-                    .set_current_page(pane.notebook.page_num(&widget));
-            }
+            pane.selected.set(selected.map(|tab| local[tab as usize]));
         }
         self.syncing.set(was);
         let leaves = self.panes.layout.borrow().leaves();
@@ -351,7 +347,7 @@ impl App {
             .and_then(|id| self.pane(*id));
         // A window launched to show a tab (`worminal -e`, a new tab beside running ones) keeps showing it: the
         // restore places the tabs around it but must not select the tab that was focused last time.
-        let tab = (requested != 0 && self.page_widget(requested).is_some())
+        let tab = (requested != 0 && self.pane_of(requested).is_some())
             .then_some(requested)
             .or_else(|| focus.and_then(|pane| self.active_of(&pane)));
         if let Some(tab) = tab {

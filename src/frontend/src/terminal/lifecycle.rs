@@ -71,9 +71,6 @@ impl Inner {
         self.stop_autoscroll();
         let (timer, im, painter) = {
             let mut state = self.state.borrow_mut();
-            if !state.destroyed {
-                state.viewport.compact();
-            }
             state.pointer = None;
             state.selecting = false;
             state.link = None;
@@ -112,7 +109,7 @@ impl Inner {
         }));
         {
             let mut state = self.state.borrow_mut();
-            state.viewport.expand();
+
             state.painter = Some(Painter::new(layout, font));
             state.im = Some(im);
         }

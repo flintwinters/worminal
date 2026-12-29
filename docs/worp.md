@@ -26,7 +26,7 @@ authority for the screen vocabulary: wire cell layout (rune, attributes, foregro
 big-endian u32), `ATTR_*` flags, palette/truecolor encoding with default colors, and catalog `MODE_*` bits.
 The engine pins `engine.h` to these values at compile time, so native cells copy onto the wire unchanged.
 Only visible panes receive FRAME, row deltas and FRAME_FINISH. Hidden tabs keep processing output.
-On reveal, the daemon sends changes since the retained baseline or a full frame if needed.
+On reveal, the daemon sends changes since the retained baseline or a full frame if needed. GTK sends RELEASE when a terminal leaves view, so the next FOCUS or PANE requires a full frame.
 `worminald api help session` prints the same vocabulary for clients without this crate.
 
 ## Semantic input

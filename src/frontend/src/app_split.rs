@@ -24,6 +24,7 @@ type Rect = (f64, f64, f64, f64);
 pub(super) struct Pane {
     pub(super) id: u32,
     widget: gtk::Box,
+    pub(super) selected: Cell<Option<u32>>,
     pub(super) notebook: gtk::Notebook,
     pub(super) strip: Tabs,
 }
@@ -200,14 +201,6 @@ impl App {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
         widget.pack_start(strip.widget(), false, false, 0);
         widget.pack_start(&notebook, true, true, 0);
-        // GTK maps the new child in its default switch handler. Focus it afterwards.
-        notebook.connect_local("switch-page", true, glib::clone!(@weak self as app => @default-return None, move |values| {
-            if app.syncing.get() { return None; }
-            let widget = values[1].get::<gtk::Widget>().ok()?;
-            let id = app.pages.borrow().iter().find(|page| page.widget == widget).map(|page| page.id);
-            if let Some(id) = id { app.activate(id); }
-            None
-        }));
         // The pane follows keyboard focus. Terminal clicks also select their tab, but a browser view consumes
         // its clicks and only takes focus; without this, Ctrl+T after clicking a browser opened in another pane.
         // GTK emits a NULL child when focus leaves, which the typed binding cannot represent.
@@ -240,6 +233,7 @@ impl App {
             id,
             widget,
             notebook,
+            selected: Cell::new(None),
             strip,
         });
         self.panes.list.borrow_mut().push(pane.clone());
@@ -258,33 +252,19 @@ impl App {
             .or_else(|| self.panes.list.borrow().first().cloned())
             .expect("a window always has a pane")
     }
-    pub(super) fn notebook(&self) -> gtk::Notebook {
-        self.focused_pane().notebook.clone()
-    }
-    pub(super) fn page_widget(&self, id: u32) -> Option<gtk::Widget> {
-        self.pages
-            .borrow()
-            .iter()
-            .find(|page| page.id == id)
-            .map(|page| page.widget.clone())
-    }
     pub(super) fn pane_of(&self, tab: u32) -> Option<Rc<Pane>> {
-        let widget = self.page_widget(tab)?;
-        self.panes
-            .list
-            .borrow()
-            .iter()
-            .find(|pane| pane.notebook.page_num(&widget).is_some())
-            .cloned()
+        self.pane(self.pages.borrow().iter().find(|page| page.id == tab)?.pane)
     }
-    /// The pane's selected tab.
     pub(super) fn active_of(&self, pane: &Pane) -> Option<u32> {
-        let widget = pane.notebook.nth_page(pane.notebook.current_page())?;
-        self.pages
-            .borrow()
-            .iter()
-            .find(|page| page.widget == widget)
-            .map(|page| page.id)
+        pane.selected
+            .get()
+            .filter(|id| {
+                self.pages
+                    .borrow()
+                    .iter()
+                    .any(|page| page.id == *id && page.pane == pane.id)
+            })
+            .or_else(|| self.tabs_of(pane).first().copied())
     }
     /// The pane's tabs in display order, with pins first.
     pub(super) fn tabs_of(&self, pane: &Pane) -> Vec<u32> {
@@ -292,7 +272,7 @@ impl App {
             .pages
             .borrow()
             .iter()
-            .filter(|page| pane.notebook.page_num(&page.widget).is_some())
+            .filter(|page| page.pane == pane.id)
             .map(|page| page.id)
             .collect();
         worminal_workspace::tab_view::pins_first(&mut tabs, |id| self.bookmark_state(*id).1);
@@ -367,7 +347,7 @@ impl App {
             .borrow()
             .iter()
             .any(|page| page.id == id && page.browser);
-        browser || (self.terminal(id).is_some() && self.features() & WIRE_FEATURE_PANES != 0)
+        browser || (self.pane_of(id).is_some() && self.features() & WIRE_FEATURE_PANES != 0)
     }
     /// The one place pane focus changes, so only the focused strip highlights its selected tab.
     pub(super) fn focus_pane(&self, pane: &Pane) {
@@ -381,12 +361,9 @@ impl App {
     }
     /// Focus the pane holding a tab and select its page there.
     pub(super) fn show_page(&self, id: u32) {
-        let (Some(pane), Some(widget)) = (self.pane_of(id), self.page_widget(id)) else {
-            return;
-        };
+        let Some(pane) = self.pane_of(id) else { return };
         self.focus_pane(&pane);
-        pane.notebook
-            .set_current_page(pane.notebook.page_num(&widget));
+        pane.selected.set(Some(id));
         self.layout_changed();
     }
     /// Where a drop of `dragged` at this position (in its own pane's strip) would land: another strip or the
@@ -485,18 +462,24 @@ impl App {
     }
     /// Move a tab's page into `dest`, leaving the pane that held it.
     pub(super) fn move_page(&self, id: u32, dest: &Pane) {
-        let (Some(widget), Some(source)) = (self.page_widget(id), self.pane_of(id)) else {
+        let Some(source) = self.pane_of(id) else {
             return;
         };
         if source.id == dest.id {
             return;
         }
+        let widget = {
+            let mut pages = self.pages.borrow_mut();
+            let page = pages.iter_mut().find(|page| page.id == id).unwrap();
+            page.pane = dest.id;
+            page.widget()
+        };
         let was = self.syncing.replace(true);
-        if let Some(index) = source.notebook.page_num(&widget) {
-            source.notebook.remove_page(Some(index));
+        if let Some(widget) = widget {
+            source.notebook.remove(&widget);
+            dest.notebook.append_page(&widget, None::<&gtk::Widget>);
+            widget.show();
         }
-        dest.notebook.append_page(&widget, None::<&gtk::Widget>);
-        widget.show();
         self.syncing.set(was);
     }
     /// A tab dropped on a pane joins it (at the slot, on its strip), or on a pane edge gets a new pane beside
@@ -523,7 +506,7 @@ impl App {
             let layout = self.panes.layout.borrow().clone();
             *self.panes.layout.borrow_mut() = layout.insert(anchor.id, beside.id, target.zone);
         }
-        self.reorder_panes();
+
         self.collapse();
         self.rebuild();
         self.select_id(id);
@@ -627,7 +610,7 @@ impl App {
         let (layout, groups) = Layout::decode(bytes)?;
         self.split_off(&layout, &groups, &self.focused_pane());
         self.panes.layout.borrow_mut().adopt_ratios(&layout);
-        self.reorder_panes();
+
         self.collapse();
         self.rebuild();
         for group in &groups {
@@ -671,28 +654,18 @@ impl App {
         for id in tabs {
             self.move_page(id, &home);
         }
-        self.reorder_panes();
+
         self.collapse();
         self.rebuild();
         self.select_id(self.active.get());
-    }
-    /// Keep notebook positions in display order for keyboard selection.
-    pub(super) fn reorder_panes(&self) {
-        let syncing = self.syncing.replace(true);
-        for pane in self.panes() {
-            for (position, id) in self.tabs_of(&pane).into_iter().enumerate() {
-                if let Some(widget) = self.page_widget(id) {
-                    pane.notebook.reorder_child(&widget, Some(position as u32));
-                }
-            }
-        }
-        self.syncing.set(syncing);
     }
     /// Panes left without tabs give their space to a sibling. Reports whether the layout changed.
     pub(super) fn collapse(&self) -> bool {
         let mut changed = false;
         for pane in self.panes() {
-            if self.panes.list.borrow().len() > 1 && pane.notebook.n_pages() == 0 {
+            if self.panes.list.borrow().len() > 1
+                && !self.pages.borrow().iter().any(|page| page.pane == pane.id)
+            {
                 let layout = self.panes.layout.borrow().clone();
                 if let Some(rest) = layout.without(pane.id) {
                     *self.panes.layout.borrow_mut() = rest;
@@ -802,6 +775,7 @@ impl App {
         }
     }
     pub(super) fn present(self: &Rc<Self>, force: bool) {
+        self.mount_visible();
         let active = self.active.get();
         let mut shown = self.visible();
         shown.retain(|id| *id != active && self.terminal(*id).is_some());
@@ -835,6 +809,78 @@ impl App {
     }
 }
 
+impl super::Page {
+    pub(super) fn widget(&self) -> Option<gtk::Widget> {
+        self.container
+            .clone()
+            .map(|c| c.upcast())
+            .or_else(|| self.terminal.as_ref().map(|t| t.widget().clone().upcast()))
+    }
+}
+impl App {
+    pub(super) fn mount_visible(self: &Rc<Self>) {
+        let visible = self.visible();
+        let was = self.syncing.replace(true);
+        let retired: Vec<_> = self
+            .pages
+            .borrow_mut()
+            .iter_mut()
+            .filter(|p| p.terminal.is_some() && !visible.contains(&p.id))
+            .map(|p| {
+                p.files = None;
+                (p.id, p.pane, p.terminal.take().unwrap())
+            })
+            .collect();
+        for (id, pane, terminal) in retired {
+            self.send(id, CommandKind::Release);
+            if let Some(pane) = self.pane(pane) {
+                pane.notebook.remove(terminal.widget());
+            }
+        }
+        for id in visible {
+            let Some(pane) = self.pane_of(id) else {
+                continue;
+            };
+            pane.selected.set(Some(id));
+            let page = self
+                .pages
+                .borrow()
+                .iter()
+                .find(|p| p.id == id)
+                .unwrap()
+                .clone();
+            let widget = if let Some(widget) = page.widget() {
+                widget
+            } else {
+                let terminal = crate::terminal::Terminal::new(
+                    self.config.columns,
+                    self.config.rows,
+                    self.fonts.clone(),
+                    page.palette,
+                    glib::clone!(@weak self as app => move |action|app.action(id,action)),
+                )
+                .expect("validated terminal geometry");
+                terminal.configure(page.mode, page.cursor, false);
+                let widget = terminal.widget().clone().upcast::<gtk::Widget>();
+                self.pages
+                    .borrow_mut()
+                    .iter_mut()
+                    .find(|p| p.id == id)
+                    .unwrap()
+                    .terminal = Some(terminal);
+                pane.notebook.append_page(&widget, None::<&gtk::Widget>);
+                widget.show();
+                if self.window.is_mapped() {
+                    self.window.check_resize();
+                }
+                widget
+            };
+            pane.notebook
+                .set_current_page(pane.notebook.page_num(&widget));
+        }
+        self.syncing.set(was);
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::successor;

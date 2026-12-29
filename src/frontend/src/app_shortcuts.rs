@@ -193,7 +193,7 @@ impl App {
     }
 
     fn select_position(self: &Rc<Self>, position: Position) {
-        if let Some(index) = position.resolve(self.notebook().n_pages() as usize) {
+        if let Some(index) = position.resolve(self.tabs_of(&self.focused_pane()).len()) {
             self.select_index(index as u32);
         }
     }
@@ -243,22 +243,15 @@ impl App {
 
     /// Select the next (or previous) tab; `tinted_only` skips tabs without a background fill in their strip.
     pub(super) fn cycle_tab(self: &Rc<Self>, previous: bool, tinted_only: bool) {
-        let count = self.notebook().n_pages();
-        let current = self.notebook().current_page().unwrap_or(0);
-        let target = tab_controls::cycle(current as usize, count as usize, previous, |index| {
-            !tinted_only || {
-                let widget = self.notebook().nth_page(Some(index as u32));
-                let id = self
-                    .pages
-                    .borrow()
-                    .iter()
-                    .find(|page| Some(&page.widget) == widget.as_ref())
-                    .map(|page| page.id);
-                id.is_some_and(|id| self.panes().iter().any(|pane| pane.strip.tinted(id)))
-            }
-        });
-        if let Some(index) = target {
-            self.select_index(index as u32);
+        let pane = self.focused_pane();
+        let tabs = self.tabs_of(&pane);
+        let Some(current) = tabs.iter().position(|id| *id == self.active.get()) else {
+            return;
+        };
+        if let Some(index) = tab_controls::cycle(current, tabs.len(), previous, |i| {
+            !tinted_only || pane.strip.tinted(tabs[i])
+        }) {
+            self.select_id(tabs[index]);
         }
     }
 }

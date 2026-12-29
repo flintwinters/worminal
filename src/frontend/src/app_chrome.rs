@@ -120,7 +120,7 @@ impl App {
             return;
         }
         self.trace_selection();
-        self.reorder_panes();
+
         let pages = self.pages.borrow();
         let mut entries: Vec<_> = pages
             .iter()
@@ -182,14 +182,10 @@ impl App {
         }
     }
     pub(super) fn select_index(self: &Rc<Self>, index: u32) {
-        let notebook = self.notebook();
-        let widget = notebook.nth_page(Some(index));
         let id = self
-            .pages
-            .borrow()
-            .iter()
-            .find(|page| Some(&page.widget) == widget.as_ref())
-            .map(|page| page.id);
+            .tabs_of(&self.focused_pane())
+            .get(index as usize)
+            .copied();
         if let Some(id) = id {
             self.select_id(id);
         }
@@ -204,15 +200,8 @@ impl App {
         }
     }
     pub(super) fn select_id(self: &Rc<Self>, id: u32) {
-        let Some(pane) = self.pane_of(id) else { return };
-        let index = self
-            .page_widget(id)
-            .and_then(|widget| pane.notebook.page_num(&widget));
-        self.focus_pane(&pane);
-        if pane.notebook.current_page() == index {
+        if self.pane_of(id).is_some() {
             self.activate(id);
-        } else {
-            pane.notebook.set_current_page(index);
         }
     }
 }

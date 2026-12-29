@@ -68,7 +68,7 @@ impl Page {
 
 impl App {
     pub(super) fn reveal_shortcut(self: &Rc<Self>, id: u32) {
-        if self.page_widget(id).is_some() {
+        if self.pane_of(id).is_some() {
             self.select_id(id);
         } else {
             self.primary.requested.set(id);

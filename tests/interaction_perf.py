@@ -87,11 +87,11 @@ def sample(executable, samples, log, pace_ms, tabs):
             started_cpu = cpu_time(owner.pid)
             log.flush()
             paint_start = log.tell()
-            results["tab_cached"] = []
+            results["tab_repeat"] = []
             for index in range(samples):
                 time.sleep(pace_ms / 1000)
                 tab, color = (2, OTHER) if index % 2 == 0 else (1, LIVE)
-                results["tab_cached"].append(measure(lambda: select(tab), lambda: ready(window, color), window))
+                results["tab_repeat"].append(measure(lambda: select(tab), lambda: ready(window, color), window))
             select(1)
             wait_for(lambda: ready(window, LIVE))
             size = window.get_geometry()
@@ -194,7 +194,7 @@ def main():
                            for label, values in samples.items()},
               "notes": "Private Xvfb, warm filesystem caches, one fresh workspace per trial. "
                        "With two tabs, first claim includes view ownership transfer; extra-tab setup can warm it. "
-                       "Cached switching follows three warm-up pairs. "
+                       "Repeated switching follows three warm-up pairs. "
                        "Wheel/page scrolling waits for expected history/live pixels at the first canvas row. "
                        "Pacing delays precede requests and are excluded from their latency. Paint tracing is enabled. "
                        "CPU uses process ticks plus nanosecond scheduled runtime for the claim's main thread. "

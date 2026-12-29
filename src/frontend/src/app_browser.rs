@@ -192,11 +192,7 @@ impl App {
             self.message(Some("Open SSH proxy tabs from a local Worminal terminal."));
             return None;
         }
-        let container = page
-            .widget
-            .clone()
-            .downcast::<gtk::Box>()
-            .expect("browser container");
+        let container = page.container.clone().expect("browser container");
         if page.view.borrow().is_none() {
             let master = self.config.master.clone();
             let peer = WINDOWS.with(|windows| {
@@ -304,13 +300,7 @@ fn unhost(page: &super::Page) -> Option<Browser> {
     {
         parent.remove(&widget);
     }
-    for child in page
-        .widget
-        .clone()
-        .downcast::<gtk::Box>()
-        .unwrap()
-        .children()
-    {
+    for child in page.container.clone().unwrap().children() {
         child.show();
     }
     Some(view)

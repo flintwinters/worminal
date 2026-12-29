@@ -247,7 +247,10 @@ impl Link {
 #[derive(Clone)]
 struct Page {
     id: u32,
-    widget: gtk::Widget,
+    pane: u32,
+    container: Option<gtk::Box>,
+    mode: u32,
+    cursor: u32,
     terminal: Option<Terminal>,
     palette: Rc<RefCell<Palette>>,
     title: String,
@@ -521,6 +524,7 @@ impl App {
         self.clear_browser_hover();
         self.active.set(id);
         self.show_page(id);
+        self.mount_visible();
         if self.replacing.get() {
             self.refresh_tabs();
             window_state::changed_soon();
@@ -650,6 +654,16 @@ impl App {
             }
             _ => {
                 if let Some(terminal) = self.terminal(event.tab) {
+                    if matches!(
+                        event.kind,
+                        EventKind::FrameFinish
+                            | EventKind::Row { .. }
+                            | EventKind::CopyRows { .. }
+                            | EventKind::Links { .. }
+                    ) && !terminal.receiving_frame()
+                    {
+                        return Ok(());
+                    }
                     terminal.event(&event)?;
                     if matches!(event.kind, EventKind::FrameFinish)
                         && event.tab == self.active.get()
@@ -661,43 +675,20 @@ impl App {
         }
         Ok(())
     }
-    /// A tab's page, appended to `notebook`; the catalog fills in its title, palette and modes.
-    fn new_page(
-        self: &Rc<Self>,
-        id: u32,
-        browser: bool,
-        url: &str,
-        notebook: &gtk::Notebook,
-    ) -> io::Result<()> {
-        let palette = Rc::new(RefCell::new(Palette::default()));
-        let terminal = if browser {
-            None
-        } else {
-            let weak = Rc::downgrade(self);
-            Some(Terminal::new(
-                self.config.columns,
-                self.config.rows,
-                self.fonts.clone(),
-                palette.clone(),
-                move |action| {
-                    if let Some(app) = weak.upgrade() {
-                        app.action(id, action);
-                    }
-                },
-            )?)
-        };
-        let widget: gtk::Widget = if let Some(terminal) = &terminal {
-            terminal.widget().clone().upcast()
-        } else {
+    fn new_page(self: &Rc<Self>, id: u32, browser: bool, url: &str, pane: &split::Pane) {
+        let container = browser.then(|| {
             browser_views::placeholder(
                 glib::clone!(@weak self as app => move || app.claim_browser(id)),
             )
-            .upcast()
-        };
+        });
+        let palette = Rc::new(RefCell::new(Palette::default()));
         let page = Page {
             id,
-            widget,
-            terminal,
+            pane: pane.id,
+            container: container.clone(),
+            mode: 0,
+            cursor: 2,
+            terminal: None,
             palette,
             title: String::new(),
             directory: PathBuf::new(),
@@ -710,10 +701,11 @@ impl App {
             view: Rc::new(RefCell::new(None)),
             files: None,
         };
-        self.pages.borrow_mut().push(page.clone());
-        notebook.append_page(&page.widget, None::<&gtk::Widget>);
-        page.widget.show_all();
-        Ok(())
+        self.pages.borrow_mut().push(page);
+        if let Some(widget) = container {
+            pane.notebook.append_page(&widget, None::<&gtk::Widget>);
+            widget.show_all();
+        }
     }
     #[expect(
         clippy::too_many_lines,
@@ -758,9 +750,9 @@ impl App {
         let previous_tabs = homes.of(self.active.get()).map(|pane| self.tabs_of(&pane));
         for page in obsolete {
             replaced_active |= page.id == self.active.get();
-            if let Some(pane) = self.pane_of(page.id) {
-                if let Some(index) = pane.notebook.page_num(&page.widget) {
-                    pane.notebook.remove_page(Some(index));
+            if let Some(widget) = page.widget() {
+                if let Some(pane) = self.pane(page.pane) {
+                    pane.notebook.remove(&widget);
                 }
             }
             self.pages
@@ -779,10 +771,8 @@ impl App {
                 &mut pages[position]
             } else {
                 drop(pages);
-                let notebook = homes
-                    .of(record.id)
-                    .map_or_else(|| self.notebook(), |pane| pane.notebook.clone());
-                self.new_page(record.id, record.browser, &record.url, &notebook)?;
+                let pane = homes.of(record.id).unwrap_or_else(|| self.focused_pane());
+                self.new_page(record.id, record.browser, &record.url, &pane);
                 pages = self.pages.borrow_mut();
                 let Some(page) = pages.iter_mut().find(|page| page.id == record.id) else {
                     continue;
@@ -794,6 +784,8 @@ impl App {
             refresh |= page.update_metadata(record, changed);
             let url_changed = record.browser && (position.is_none() || page.url != record.url);
             refresh |= changed || palette_changed || url_changed;
+            page.mode = record.mode;
+            page.cursor = record.cursor;
             let terminal = page.terminal.clone();
             let browser = (page.browser && (url_changed || palette_changed)).then(|| page.clone());
             drop(pages);
@@ -820,7 +812,7 @@ impl App {
                     }
                 }
                 self.browser_metadata(record);
-                page.widget.set_tooltip_text(Some(
+                page.container.as_ref().unwrap().set_tooltip_text(Some(
                     worminal_workspace::browser_target::display_url(&record.url),
                 ));
             }
@@ -835,11 +827,8 @@ impl App {
                 .collect();
             pages.sort_by_key(|page| order.get(&page.id).copied());
         }
-        if order_changed {
-            self.reorder_panes();
-            if self.collapse() {
-                self.rebuild();
-            }
+        if order_changed && self.collapse() {
+            self.rebuild();
         }
         self.syncing.set(false);
         let requested = link.requested.replace(0);

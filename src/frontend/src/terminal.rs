@@ -144,6 +144,9 @@ impl Terminal {
         let state = self.0.state.borrow();
         (state.columns, state.rows)
     }
+    pub fn receiving_frame(&self) -> bool {
+        self.0.state.borrow().viewport.frame_pending()
+    }
     pub fn live(&self) -> bool {
         self.0.state.borrow().viewport.live()
     }
@@ -200,18 +203,13 @@ impl Terminal {
             if !clear_all && state.all_text.is_some() && damage.as_ref().is_some_and(|d| d.full) {
                 state.viewport.select_all()?;
             }
-            if damage.is_some() && !self.widget().is_mapped() {
-                state.viewport.compact();
-            }
             let selection = state.selection_pending
                 && frame.columns == state.columns as i32
                 && frame.rows == state.rows as i32;
-            // Ownership/geometry frames can change notebook allocation. Let GTK lay those out first.
             let immediate = damage
                 .as_ref()
-                .is_some_and(|damage| damage.changed() && !damage.full)
-                && (state.input_pending || selection)
-                && self.0.widget.is_mapped();
+                .is_some_and(|d| d.changed() && (selection || (!d.full && state.input_pending)))
+                && self.widget().is_mapped();
             if immediate {
                 state.input_pending = false;
                 if selection {
@@ -239,49 +237,7 @@ impl Terminal {
         Ok(())
     }
     pub fn select(&self) {
-        let now = glib::monotonic_time();
-        let interval = self
-            .0
-            .widget
-            .frame_clock()
-            .map(|clock| clock.refresh_info(now).0)
-            .unwrap_or(16667)
-            .max(1);
-        let allowed = self.0.fonts.borrow_mut().selection_allowance(now, interval);
-        let mut state = self.0.state.borrow_mut();
-        let frame = state.viewport.frame();
-        if state.viewport.live()
-            && frame.columns == state.columns as i32
-            && frame.rows == state.rows as i32
-        {
-            state.selection_pending = false;
-            let weak = Rc::downgrade(&self.0);
-            let generation = self.0.fonts.borrow().selection_generation();
-            // Notebook mapping queues damage after its switch handler. A short delay lets
-            // mapping settle and coalesces rapid switches before processing existing damage.
-            glib::timeout_add_local_once(Duration::from_millis(2), move || {
-                let Some(inner) = weak.upgrade() else { return };
-                if inner.fonts.borrow().selection_generation() != generation {
-                    return;
-                }
-                let ready = {
-                    let state = inner.state.borrow();
-                    let frame = state.viewport.frame();
-                    !state.destroyed
-                        && state.viewport.live()
-                        && !state.viewport.frame_pending()
-                        && frame.columns == state.columns as i32
-                        && frame.rows == state.rows as i32
-                };
-                if ready && inner.widget.is_mapped() {
-                    if let Some(window) = inner.widget.window() {
-                        crate::graphics_ffi::process_updates(&window);
-                    }
-                }
-            });
-        } else if allowed {
-            state.selection_pending = true;
-        }
+        self.0.state.borrow_mut().selection_pending = true;
     }
     pub fn select_all(&self) {
         self.0.clear_all_selection();
@@ -354,6 +310,9 @@ impl Inner {
         self.emit(Action::Send(kind));
     }
     fn resize(&self, width: i32, height: i32) {
+        if width <= 1 || height <= 1 {
+            return;
+        }
         let size = {
             let mut state = self.state.borrow_mut();
             let Some(painter) = &state.painter else {
