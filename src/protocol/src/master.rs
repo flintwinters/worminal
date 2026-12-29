@@ -1,3 +1,5 @@
+pub mod delta;
+pub mod tabs;
 use super::*;
 
 #[derive(Debug, PartialEq, Eq)]

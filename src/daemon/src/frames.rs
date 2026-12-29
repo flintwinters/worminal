@@ -11,11 +11,12 @@ use worminal_protocol::worp::{
 };
 use worminal_protocol::{
     encode_link_runs, link_runs, Buffer, HEADER_BYTES, WIRE_CELL_BYTES, WIRE_FEATURE_COPY_ROWS,
-    WIRE_FEATURE_ROW_LINKS, WIRE_FEATURE_ROW_SPAN,
+    WIRE_FEATURE_ROW_LINKS,
 };
 #[cfg(test)]
 use worminal_protocol::{
-    WIRE_COPY_ROWS, WIRE_FRAME, WIRE_FRAME_FINISH, WIRE_ROW, WIRE_ROW_LINKS, WIRE_ROW_SPAN,
+    WIRE_COPY_ROWS, WIRE_FEATURE_ROW_SPAN, WIRE_FRAME, WIRE_FRAME_FINISH, WIRE_ROW, WIRE_ROW_LINKS,
+    WIRE_ROW_SPAN,
 };
 
 fn same_frame(a: Frame, b: Frame) -> bool {
@@ -40,12 +41,7 @@ fn same_frame(a: Frame, b: Frame) -> bool {
 #[path = "frame_tests.rs"]
 mod tests;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Move {
-    source: usize,
-    destination: usize,
-    count: usize,
-}
+use worminal_protocol::master::delta::{best_move, compare, Change, Move};
 
 fn row_hash(bytes: &[u8]) -> u64 {
     use std::hash::{DefaultHasher, Hasher};
@@ -92,42 +88,8 @@ fn find_move(before: &[u8], current: &[Option<Cow<'_, [u8]>>], width: usize) -> 
         .enumerate()
         .map(|(row, bytes)| bytes.as_deref().map_or(old[row], row_hash))
         .collect();
-    let mut best = None;
-    let mut best_score = 1;
-    let rows = current.len() as isize;
-    for shift in 1 - rows..rows {
-        if shift == 0 {
-            continue;
-        }
-        let (mut run, mut score) = (0, 0);
-        for row in 0..rows {
-            let from = row + shift;
-            if from < 0 || from >= rows || now[row as usize] != old[from as usize] {
-                run = 0;
-                score = 0;
-                continue;
-            }
-            run += 1;
-            score += usize::from(changed[row as usize]);
-            if score > best_score
-                || (score == best_score && best.is_some_and(|m: Move| run > m.count))
-            {
-                best_score = score;
-                let destination = row as usize + 1 - run;
-                best = Some(Move {
-                    source: (destination as isize + shift) as usize,
-                    destination,
-                    count: run,
-                });
-            }
-        }
-    }
-    // Hashes choose candidates; only exact bytes authorize a move in the client's replica.
-    best.filter(|m| {
-        (0..m.count).all(|offset| {
-            let source = (m.source + offset) * width;
-            before[source..source + width] == *row_bytes(m.destination + offset)
-        })
+    best_move(&old, &now, &changed, |source, destination| {
+        before[source * width..(source + 1) * width] == *row_bytes(destination)
     })
 }
 
@@ -266,29 +228,15 @@ impl Screen {
             let row_bytes = bytes
                 .as_deref()
                 .unwrap_or_else(|| &self.bytes[row * width..(row + 1) * width]);
-            if !full && row_bytes == &self.bytes[baseline_row * width..(baseline_row + 1) * width] {
-                continue;
-            }
-            // Compare against the row after any negotiated move. The span includes every changed
-            // field of every changed cell, including wide/dummy pairs and wrap/style attributes.
-            let span = if !full && features & WIRE_FEATURE_ROW_SPAN != 0 {
-                let baseline = &self.bytes[baseline_row * width..(baseline_row + 1) * width];
-                let cell = WIRE_CELL_BYTES as usize;
-                let first = row_bytes
-                    .chunks_exact(cell)
-                    .zip(baseline.chunks_exact(cell))
-                    .position(|(a, b)| a != b)
-                    .unwrap();
-                let last = row_bytes
-                    .chunks_exact(cell)
-                    .zip(baseline.chunks_exact(cell))
-                    .rposition(|(a, b)| a != b)
-                    .unwrap()
-                    + 1;
-                let range = first * cell..last * cell;
-                (range.len() + 4 < width).then_some(range)
-            } else {
+            let span = if full {
                 None
+            } else {
+                let baseline = &self.bytes[baseline_row * width..(baseline_row + 1) * width];
+                match compare(baseline, row_bytes, features) {
+                    Change::Unchanged => continue,
+                    Change::Full => None,
+                    Change::Span(span) => Some(span),
+                }
             };
             updates.push(Update {
                 row,

@@ -16,6 +16,7 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+use worminal_protocol::master::tabs;
 use worminal_protocol::worp::events::{Catalog, Event, EventKind};
 use worminal_protocol::*;
 use worminal_workspace::{
@@ -81,11 +82,8 @@ impl Service {
         self.tabs.iter().position(|tab| tab.id == id)
     }
     pub fn new_id(&mut self) -> io::Result<u32> {
-        let id = self.next_id;
-        self.next_id = id
-            .checked_add(1)
-            .ok_or_else(|| io::Error::other("workspace tab IDs exhausted"))?;
-        Ok(id)
+        tabs::next_id(&mut self.next_id)
+            .ok_or_else(|| io::Error::other("workspace tab IDs exhausted"))
     }
 
     pub fn emit(&mut self, client: ClientId, mut event: worp::events::Event) {
@@ -284,75 +282,24 @@ impl Service {
     /// A position between two members of a title group the tab is not in is refused: drags never cross hosts,
     /// and never split a group unless `worminal.break_up_tab_groups` allows it.
     pub fn reorder(&mut self, index: usize, position: usize) -> usize {
-        let tab = self.tabs.remove(index);
-        let position = position.min(self.tabs.len());
-        let group = |i: usize| self.tabs.get(i).and_then(Tab::group);
-        let host = tab.remote.as_ref().map(|remote| remote.host.as_slice());
-        let own = tab.group();
-        let breaking = worminal_config::get().break_up_tab_groups;
-        let refused = position
-            .checked_sub(1)
-            .and_then(group)
-            .is_some_and(|before| {
-                group(position).as_ref() == Some(&before)
-                    && (before.0 != host || (!breaking && own.as_ref() != Some(&before)))
-            });
-        let position = if refused { index } else { position };
-        self.tabs.insert(position, tab);
-        position
+        tabs::reorder(
+            &mut self.tabs,
+            index,
+            position,
+            worminal_config::get().break_up_tab_groups,
+            |tab| tab.remote.as_ref().map(|remote| remote.host.as_slice()),
+            Tab::group,
+        )
     }
 
     fn regroup_tab(&mut self, index: usize) -> usize {
         if !worminal_config::get().group_tabs_by_title {
             return index;
         }
-        match self.group_position(index) {
+        match tabs::group_position(&self.tabs, index, Tab::group) {
             Some(position) => self.reorder(index, position),
             None => index,
         }
-    }
-
-    fn group_position(&self, index: usize) -> Option<usize> {
-        let group = self.tabs[index].group();
-        let same = |i: &usize| *i != index && self.tabs[*i].group() == group;
-        if group.is_some()
-            && [index.wrapping_sub(1), index + 1]
-                .iter()
-                .any(|i| *i < self.tabs.len() && same(i))
-        {
-            return None;
-        }
-        let nearest = group
-            .is_some()
-            .then(|| {
-                (0..self.tabs.len())
-                    .filter(same)
-                    .min_by_key(|i| i.abs_diff(index))
-            })
-            .flatten();
-        let Some(nearest) = nearest else {
-            let before = index.checked_sub(1).and_then(|i| self.tabs.get(i))?;
-            let after = self.tabs.get(index + 1)?;
-            let previous = before.group();
-            if previous.is_none() || previous != after.group() {
-                return None;
-            }
-            let mut end = index + 1;
-            while self
-                .tabs
-                .get(end + 1)
-                .is_some_and(|tab| tab.group() == previous)
-            {
-                end += 1;
-            }
-            return Some(end);
-        };
-        // After removal, tabs past `index` shift down one.
-        Some(if nearest < index {
-            nearest + 1
-        } else {
-            nearest
-        })
     }
 
     /// Labels follow the working directory (or SSH user); tabs showing the same one stay together.
