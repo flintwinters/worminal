@@ -11,6 +11,7 @@ extern int te_history_size, te_scroll_multiplier;
 /* SGR combines several attributes with 5-parameter direct colors; 16 truncated real sequences. */
 #define ESC_ARG_SIZ 32
 #define STR_BUF_SIZ ESC_BUF_SIZ
+#define STR_MAX_BYTES (1024u * 1024u)
 #define STR_ARG_SIZ ESC_ARG_SIZ
 
 enum term_mode {

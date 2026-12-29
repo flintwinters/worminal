@@ -54,7 +54,7 @@ te_export_compat(TermEngine *s, const WorminalTransportState *transport, EngineS
 {
 	Term *t = &s->term;
 	if (s->events || transport->pending_bytes < 0 || transport->pending_bytes > WORMINAL_PENDING_BYTES ||
-	    transport->output_kind < -1 || transport->output_kind > 1 || s->strescseq.len > 1024 * 1024 ||
+	    transport->output_kind < -1 || transport->output_kind > 1 || s->strescseq.len > STR_MAX_BYTES ||
 	    (size_t)t->col * (t->row * 2 + (size_t)t->histlen) > 16000000) return 0;
 	EngineCompatSnapshot h = {
 		.magic = 0x57545331, .version = 1, .bytes = sizeof(EngineCompatSnapshot),
@@ -108,7 +108,7 @@ te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
 	    h.scr < 0 || h.scr > h.histlen || h.top < 0 || h.bot >= h.row || h.bot < h.top ||
 	    h.c.x < 0 || h.c.x >= h.col || h.c.y < 0 || h.c.y >= h.row ||
 	    h.charset < 0 || h.charset > 3 || h.icharset < 0 || h.icharset > 3 ||
-	    h.ttybuflen < 0 || h.ttybuflen > WORMINAL_PENDING_BYTES || h.str_len > 1024 * 1024 ||
+	    h.ttybuflen < 0 || h.ttybuflen > WORMINAL_PENDING_BYTES || h.str_len > STR_MAX_BYTES ||
 	    (h.output_kind < -1 || h.output_kind > 1) || h.csi.len > ESC_BUF_SIZ)
 		return NULL;
 	/* A pending CSI writes one more byte before testing its limit. Complete CSI buffers may be

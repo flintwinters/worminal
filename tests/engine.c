@@ -130,6 +130,38 @@ malformed_input(void)
 }
 
 static void
+bounded_strings(void)
+{
+	WorminalEngine *engine, *copy;
+	assert(worminal_engine_create(8, 2, &engine) == WORMINAL_OK);
+	char block[4097];
+	memset(block, 'x', sizeof(block) - 1);
+	block[sizeof(block) - 1] = 0;
+	feed(engine, "\033]2;", 1);
+	for (size_t i = 0; i < STR_MAX_BYTES / 4096; i++)
+		feed(engine, block, 1);
+	assert(!engine->strescseq.len && engine->strescseq.siz == STR_BUF_SIZ);
+	WorminalTransportState transport = {0};
+	size_t bytes;
+	assert(worminal_engine_export(engine, &transport, NULL, 0, &bytes) == WORMINAL_CAPACITY);
+	uint8_t *data = malloc(bytes);
+	assert(worminal_engine_export(engine, &transport, data, bytes, &bytes) == WORMINAL_OK);
+	assert(worminal_engine_import(data, bytes, &copy, &transport) == WORMINAL_OK);
+	free(data);
+	feed(copy, "2;ignored\033\\X", 2);
+	assert(!copy->events && copy->term.line[0][0].u == 'X');
+	feed(engine, "suffix\aY", 2);
+	assert(!engine->events && engine->term.line[0][0].u == 'Y');
+	feed(engine, "\033P", 3);
+	feed(engine, block, 3);
+	assert(engine->strescseq.siz > STR_BUF_SIZ);
+	feed(engine, "\033\\", 3);
+	assert(!engine->strescseq.len && engine->strescseq.siz == STR_BUF_SIZ);
+	worminal_engine_destroy(engine);
+	worminal_engine_destroy(copy);
+}
+
+static void
 snapshot_validation(void)
 {
 	WorminalEngine *engine, *copy;
@@ -569,6 +601,7 @@ main(void)
 	sync_and_utf8();
 	input_modes();
 	malformed_input();
+	bounded_strings();
 	snapshot_validation();
 	compact_scrollback();
 	resize_scrollback();
