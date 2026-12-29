@@ -1,50 +1,60 @@
 //! GTK terminal painting: matching background runs first, then Pango glyphs and cursor ink.
 use crate::{graphics_ffi, viewport::Viewport};
 use gtk::gdk::RGBA;
+use std::rc::Rc;
 use worminal_config as theme;
 use worminal_engine::Cell;
 use worminal_protocol::cell::*;
 use worminal_workspace::screen_view;
 
+thread_local! {
+    static DEFAULT_COLORS: Rc<[RGBA]> = (0..theme::COLOR_COUNT)
+        .map(|index| theme::palette_rgb(theme::get(), index).map_or_else(
+            || RGBA::new(0.0, 0.0, 0.0, 0.0), rgba))
+        .collect();
+}
+
 pub struct Palette {
-    colors: Vec<RGBA>,
+    colors: Rc<[RGBA]>,
     overrides: usize,
 }
 impl Default for Palette {
     fn default() -> Self {
-        let mut palette = Self {
+        Self {
+            colors: DEFAULT_COLORS.with(Rc::clone),
             overrides: 0,
-            colors: vec![RGBA::new(0.0, 0.0, 0.0, 0.0); theme::COLOR_COUNT],
-        };
-        for index in 0..palette.colors.len() {
-            palette.set(index, None);
         }
-        palette
     }
 }
 impl Palette {
     pub fn apply(&mut self, colors: &[String]) -> bool {
-        let previous = self.overrides;
-        self.overrides = colors.len().min(self.colors.len());
-        let mut changed = false;
-        for index in 0..previous.max(self.overrides) {
-            let value = colors.get(index).filter(|value| !value.is_empty());
-            changed |= self.set(index, value.map(String::as_str));
-        }
-        changed
-    }
-
-    fn set(&mut self, index: usize, value: Option<&str>) -> bool {
-        let Some(current) = self.colors.get(index) else {
+        let count = colors.len().min(self.colors.len());
+        if count == 0 && self.overrides == 0 {
             return false;
-        };
-        let color = value
-            .and_then(|value| RGBA::parse(value).ok())
-            .or_else(|| theme::palette_rgb(theme::get(), index).map(rgba))
-            .unwrap_or(*current);
-        let changed = *current != color;
-        self.colors[index] = color;
-        changed
+        }
+        DEFAULT_COLORS.with(|defaults| {
+            let mut changed = false;
+            let mut overrides = 0;
+            for index in 0..count.max(self.overrides) {
+                let color = colors
+                    .get(index)
+                    .filter(|value| !value.is_empty())
+                    .and_then(|value| RGBA::parse(value).ok())
+                    .unwrap_or(defaults[index]);
+                if color != defaults[index] {
+                    overrides = index + 1;
+                }
+                if color != self.colors[index] {
+                    Rc::make_mut(&mut self.colors)[index] = color;
+                    changed = true;
+                }
+            }
+            self.overrides = overrides;
+            if overrides == 0 {
+                self.colors = defaults.clone();
+            }
+            changed
+        })
     }
     pub fn color(&self, value: u32) -> RGBA {
         if value & COLOR_TRUECOLOR != 0 {
@@ -500,13 +510,17 @@ mod tests {
     #[test]
     fn shorter_catalogs_restore_dropped_palette_overrides() {
         let mut palette = Palette::default();
+        let other = Palette::default();
+        assert!(Rc::ptr_eq(&palette.colors, &other.colors));
         let default = palette.color(2);
         let overrides = [String::new(), String::new(), "#123456".to_owned()];
         assert!(palette.apply(&overrides));
         assert_ne!(palette.color(2), default);
+        assert_eq!(other.color(2), default);
         assert!(!palette.apply(&overrides));
         assert!(palette.apply(&overrides[..1]));
         assert_eq!(palette.color(2), default);
         assert!(!palette.apply(&[]));
+        assert!(Rc::ptr_eq(&palette.colors, &other.colors));
     }
 }

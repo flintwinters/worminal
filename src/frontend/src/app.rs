@@ -248,7 +248,6 @@ impl Link {
 struct Page {
     id: u32,
     widget: gtk::Widget,
-    label: gtk::Label,
     terminal: Option<Terminal>,
     palette: Rc<RefCell<Palette>>,
     title: String,
@@ -688,10 +687,7 @@ impl App {
             )?)
         };
         let widget: gtk::Widget = if let Some(terminal) = &terminal {
-            // A split moves the terminal out of its page and back, so the page owns a wrapper.
-            let wrapper = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            wrapper.pack_start(terminal.widget(), true, true, 0);
-            wrapper.upcast()
+            terminal.widget().clone().upcast()
         } else {
             browser_views::placeholder(
                 glib::clone!(@weak self as app => move || app.claim_browser(id)),
@@ -701,7 +697,6 @@ impl App {
         let page = Page {
             id,
             widget,
-            label: gtk::Label::new(None),
             terminal,
             palette,
             title: String::new(),
@@ -716,9 +711,8 @@ impl App {
             files: None,
         };
         self.pages.borrow_mut().push(page.clone());
-        notebook.append_page(&page.widget, Some(&page.label));
+        notebook.append_page(&page.widget, None::<&gtk::Widget>);
         page.widget.show_all();
-        page.label.show();
         Ok(())
     }
     #[expect(

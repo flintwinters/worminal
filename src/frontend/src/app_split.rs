@@ -491,17 +491,11 @@ impl App {
         if source.id == dest.id {
             return;
         }
-        let label = self
-            .pages
-            .borrow()
-            .iter()
-            .find(|page| page.id == id)
-            .map(|page| page.label.clone());
         let was = self.syncing.replace(true);
         if let Some(index) = source.notebook.page_num(&widget) {
             source.notebook.remove_page(Some(index));
         }
-        dest.notebook.append_page(&widget, label.as_ref());
+        dest.notebook.append_page(&widget, None::<&gtk::Widget>);
         widget.show();
         self.syncing.set(was);
     }

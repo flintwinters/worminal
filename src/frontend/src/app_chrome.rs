@@ -145,7 +145,6 @@ impl App {
                         page.ssh_user.as_deref().map(str::as_bytes),
                     )
                 };
-                page.label.set_text(&label);
                 let (starrable, starred) = self.bookmark_state(page.id);
                 Tab {
                     id: page.id,
