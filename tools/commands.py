@@ -215,6 +215,28 @@ def check_rust_workspace():
     raise typer.Exit(run_rust_workspace_checks())
 
 
+@measure.command("scrollback")
+def scrollback_memory():
+    """Measure engine memory with 10,000 short history rows before and after widening."""
+    sys.path.insert(0, str(ROOT / "tests"))
+    from perf_metrics import memory
+
+    builder = native_build.Builder()
+    archive = "build/libworminal_engine.a"
+    builder.target(archive)
+    program = "build/engine_memory"
+    builder.program(program, ["tests/engine_memory.c"], libs=[archive, "-lm"], link_dependencies=[archive])
+    samples = {}
+    with subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as probe:
+        for phase in probe.stdout:
+            samples[phase.strip()] = memory({probe.pid})["rss_kib"]
+            probe.stdin.write("\n")
+            probe.stdin.flush()
+        if probe.wait():
+            raise RuntimeError("Scrollback measurement failed")
+    print(json.dumps({"rss_kib": samples}))
+
+
 @measure.command("daemon")
 def daemon_perf(label: str = typer.Option(..., help="Filename label for retained measurements."),
                 trials: int = typer.Option(5, min=1),
