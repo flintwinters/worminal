@@ -31,6 +31,7 @@ class RustModuleTest(unittest.TestCase):
                   isolated_display() as env):
                 env.pop('WAYLAND_DISPLAY', None)
                 env.pop('GDK_BACKEND', None)
+                env.pop('GDK_GL', None)
                 if backend:
                     env['GDK_BACKEND'] = backend
                 executable = copy_runtime(directory)
@@ -40,6 +41,9 @@ class RustModuleTest(unittest.TestCase):
                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                 try:
                     window(env, app)
+                    maps = Path(f'/proc/{app.pid}/maps').read_text()
+                    for driver in ('libgallium', 'libLLVM', 'swrast_dri'):
+                        self.assertNotIn(driver, maps)
                     caller = dict(env)
                     if backend:
                         caller.pop('GDK_BACKEND')
@@ -104,7 +108,7 @@ class RustModuleTest(unittest.TestCase):
         from tools.paths import socket_directory
         with socket_directory() as directory:
             for index, (argc, arguments, flags, expected) in enumerate(((0, None, 1, 1), (1, [None], 1, 1),
-                    (2, [b'worminal-rust', b'--unsupported-module-option'], 1, 2),
+                    (3, [b'worminal-rust', b'--attach', b'--unsupported-module-option'], 1, 2),
                     (1, [b'worminal-rust'], 0x80000000, 1))):
                 listener = socket.socket(socket.AF_UNIX)
                 listener.bind(str(Path(directory) / f'listener-{index}')); listener.listen()
@@ -122,6 +126,7 @@ class RustModuleTest(unittest.TestCase):
         with (tempfile.TemporaryDirectory(prefix='rust-module-launch-', dir=CHECKS) as directory,
               isolated_display() as env):
             env.update(GDK_BACKEND='x11', SHELL='/bin/sh'); env.pop('WAYLAND_DISPLAY', None)
+            env.pop('GDK_GL', None)
             executable = copy_runtime(directory)
             app = subprocess.Popen([str(executable), '--attach', '-T', 'Module owner'], env=env,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -149,6 +154,8 @@ class RustModuleTest(unittest.TestCase):
                     observer.settimeout(3)
                     observer.connect(f"\0worminal-workspace-v2-{os.getuid()}-{env['WORMINAL_SHARED_SOCKET_SCOPE']}")
                     previous_pid = service_pid(observer)
+                environment = Path(f'/proc/{previous_pid}/environ').read_bytes().split(b'\0')
+                self.assertFalse(any(entry.startswith(b'GDK_GL=') for entry in environment))
                 identity = linux.pidfd_open(previous_pid)
                 try:
                     subprocess.run([str(executable.with_name('worminald')), '--stop'], env=env,

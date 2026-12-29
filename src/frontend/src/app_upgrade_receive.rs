@@ -39,7 +39,7 @@ pub(crate) fn receive(token: &OsStr, candidate: bool) -> io::Result<()> {
     peer.set_read_timeout(Some(LIMIT))?;
     let (listener, lease, states) = gui_handoff::receive(&mut peer)?;
     crate::browser::configure_profile(candidate)?;
-    gtk::init().map_err(io::Error::other)?;
+    crate::graphics_ffi::init().map_err(io::Error::other)?;
     let _state = super::super::window_state::start();
     let mut prepared = candidate_windows::Candidate::new();
     prepared.reconcile(states, candidate)?;

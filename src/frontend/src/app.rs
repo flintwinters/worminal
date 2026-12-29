@@ -963,7 +963,8 @@ pub(crate) fn run_with_listener(
         },
     };
     glib::set_prgname(Some("worminal"));
-    gtk::init().map_err(|error| io::Error::other(format!("cannot open display: {error}")))?;
+    crate::graphics_ffi::init()
+        .map_err(|error| io::Error::other(format!("cannot open display: {error}")))?;
     let _window_state = window_state::start();
     App::launch(config)?;
     let broker = broker::serve(listener, candidate)?;

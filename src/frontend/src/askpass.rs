@@ -6,7 +6,7 @@ use std::{
 };
 
 pub(crate) fn run(prompt: &OsStr) -> io::Result<()> {
-    gtk::init().map_err(io::Error::other)?;
+    crate::graphics_ffi::init().map_err(io::Error::other)?;
     let confirm = std::env::var_os("SSH_ASKPASS_PROMPT").as_deref() == Some(OsStr::new("confirm"));
     let dialog = gtk::Dialog::with_buttons(
         Some("Worminal SSH authentication"),

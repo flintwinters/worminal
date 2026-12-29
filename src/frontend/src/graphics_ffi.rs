@@ -2,6 +2,32 @@
 use glib::translate::ToGlibPtr;
 use std::ffi::{c_char, c_double, c_int, c_void, CStr, CString};
 
+pub(crate) fn init() -> Result<(), glib::BoolError> {
+    use std::env::var_os;
+    let x11 = match var_os("GDK_BACKEND") {
+        Some(backend) => backend == "x11",
+        None => {
+            var_os("DISPLAY").is_some()
+                && var_os("WAYLAND_DISPLAY").is_none()
+                && var_os("WAYLAND_SOCKET").is_none()
+        }
+    };
+    if x11 && var_os("GDK_GL").is_none() {
+        // GDK reads GL policy during option parsing, before opening the display or starting workers.
+        // https://gitlab.gnome.org/GNOME/gtk/-/blob/gtk-3-24/gdk/gdk.c#L297
+        std::env::set_var("GDK_GL", "disable");
+        unsafe { gtk::ffi::gtk_parse_args(std::ptr::null_mut(), std::ptr::null_mut()) };
+        std::env::remove_var("GDK_GL");
+    }
+    gtk::init()?;
+    #[cfg(target_env = "gnu")]
+    glib::idle_add_local_once(|| {
+        // Return free pages after loading GTK settings. https://man7.org/linux/man-pages/man3/malloc_trim.3.html
+        unsafe { libc::malloc_trim(0) };
+    });
+    Ok(())
+}
+
 #[cfg(worminal_gdk_x11)]
 #[link(name = "gdk-3")]
 extern "C" {
