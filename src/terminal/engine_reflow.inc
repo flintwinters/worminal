@@ -97,12 +97,28 @@ te_tresizeplain(TermEngine *session, int col, int row)
 		te_tfulldirt(session);
 }
 
+static int
+te_reusable_history(LineView view, int col)
+{
+	if (view.len > col || (view.len && te_cell(view, view.len - 1).u == ' '))
+		return 0;
+	for (int x = 0; x < view.len; x++)
+		if (te_cell(view, x).mode & (ATTR_WRAP | ATTR_WIDE | ATTR_WDUMMY))
+			return 0;
+	return 1;
+}
+
+static HistoryLine **
+te_next_line(Reflow *out)
+{
+	return &out->lines[out->count++ % out->cap];
+}
+
 static void
 te_finish_line(Reflow *out)
 {
-	size_t slot = out->count % out->cap;
-	out->lines[slot] = te_store_line(out->lines[slot], out->current, out->x);
-	out->count++;
+	HistoryLine **slot = te_next_line(out);
+	*slot = te_store_line(*slot, out->current, out->x);
 	out->x = 0;
 }
 
@@ -145,6 +161,13 @@ te_treflow(TermEngine *session, int col, int row)
 			screenrow = out.count;
 		if (n == oldhistlen - oldscr)
 			anchorrow = out.count;
+		if (n < oldhistlen && !out.x && te_reusable_history(view, col)) {
+			HistoryLine **slot = te_next_line(&out);
+			free(*slot);
+			*slot = te_history_at(&term, n - oldhistlen);
+			previouswrap = 0;
+			continue;
+		}
 		Glyph edge = te_cell(view, oldcol - 1);
 		wrapped = edge.mode & ATTR_WRAP;
 		if (oldcol > 1 && edge.mode & ATTR_WDUMMY)

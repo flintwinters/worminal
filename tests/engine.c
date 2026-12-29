@@ -266,6 +266,25 @@ resize_allocations(int history)
 }
 
 static void
+reflow_full_ring(void)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(8, 2, &engine) == WORMINAL_OK);
+	feed(engine, "old\r\nkeep\r\nabcdefgh\r\n", 1);
+	for (int i = 2; i < te_history_size; i++)
+		feed(engine, "row\r\n", 1);
+	feed(engine, "end\r\n", 1);
+	assert(engine->term.histlen == te_history_size && engine->term.histi == 1);
+	assert(worminal_engine_resize(engine, 4, 2) == WORMINAL_OK);
+	assert(engine->term.histlen == te_history_size);
+	assert(!memcmp(engine->term.hist[0]->data, "abc", 3));
+	assert(te_cell(te_history_view(engine->term.hist[0]), 3).mode & ATTR_WRAP);
+	assert(!memcmp(engine->term.hist[1]->data, "efgh", 4));
+	assert(!memcmp(engine->term.hist[2]->data, "row", 3));
+	worminal_engine_destroy(engine);
+}
+
+static void
 resize_scrollback(void)
 {
 	WorminalEngine *engine;
@@ -551,8 +570,9 @@ main(void)
 	snapshot_validation();
 	compact_scrollback();
 	resize_scrollback();
-	resize_allocations(10);
-	resize_allocations(10000);
+	reflow_full_ring();
+	size_t short_history = resize_allocations(10);
+	assert(resize_allocations(te_history_size) == short_history);
 	clear_scrollback();
 	borrowed_selection();
 	hyperlinks();
