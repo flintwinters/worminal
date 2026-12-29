@@ -335,13 +335,22 @@ snapshot_size(WorminalEngine *engine)
 {
 	WorminalTransportState transport = {0};
 	size_t bytes;
+	const int probes = 10000;
 	allocation_calls = requested_bytes = 0;
 	clock_t start = clock();
-	for (int i = 0; i < 10; i++)
+	for (int i = 0; i < probes; i++)
 		assert(worminal_engine_export(engine, &transport, NULL, 0, &bytes) == WORMINAL_CAPACITY);
 	printf("snapshot size history=%d bytes=%zu requested_bytes=%zu cpu_us=%.2f\n",
-	       engine->term.histlen, bytes, requested_bytes / 10,
-	       (clock() - start) * 1e5 / CLOCKS_PER_SEC);
+	       engine->term.histlen, bytes, requested_bytes / probes,
+	       (clock() - start) * 1e6 / CLOCKS_PER_SEC / probes);
+	assert(!allocation_calls);
+	uint8_t *data = calloc(bytes, 1);
+	size_t required;
+	assert(data && worminal_engine_export(engine, &transport, data, bytes - 1, &required) == WORMINAL_CAPACITY);
+	assert(required == bytes && !data[0]);
+	assert(worminal_engine_export(engine, &transport, data, bytes, &required) == WORMINAL_OK);
+	assert(required == bytes);
+	free(data);
 }
 
 static size_t

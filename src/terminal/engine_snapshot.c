@@ -7,17 +7,14 @@
 typedef struct {
 	uint8_t *data;
 	size_t size, used;
-	int writing, counting;
+	int writing;
 } Stream;
 
 static int
-memory_transfer(void *context, void *data, size_t bytes, int writing)
+transfer(Stream *stream, void *data, size_t bytes)
 {
-	Stream *stream = context;
-	(void)writing;
-	if (bytes > SIZE_MAX - stream->used ||
-		(!stream->counting && bytes > stream->size - stream->used)) return 0;
-	if (bytes && !stream->counting) {
+	if (bytes > stream->size - stream->used) return 0;
+	if (bytes) {
 		if (stream->writing) memcpy(stream->data + stream->used, data, bytes);
 		else memcpy(data, stream->data + stream->used, bytes);
 	}
@@ -25,10 +22,10 @@ memory_transfer(void *context, void *data, size_t bytes, int writing)
 	return 1;
 }
 
-static int
-transfer(EngineSnapshotIO *io, void *data, size_t bytes, int writing)
+static size_t
+snapshot_cells(int columns, int rows, int history)
 {
-	return io->transfer(io->context, data, bytes, writing);
+	return (size_t)columns * (2 * (size_t)rows + history);
 }
 
 static int
@@ -49,13 +46,10 @@ valid_selection(const EngineCompatSnapshot *header)
 	return 1;
 }
 
-int
-te_export_compat(TermEngine *s, const WorminalTransportState *transport, EngineSnapshotIO *fd)
+static int
+te_export_compat(TermEngine *s, const WorminalTransportState *transport, Stream *stream)
 {
 	Term *t = &s->term;
-	if (s->events || transport->pending_bytes < 0 || transport->pending_bytes > WORMINAL_PENDING_BYTES ||
-	    transport->output_kind < -1 || transport->output_kind > 1 || s->strescseq.len > STR_MAX_BYTES ||
-	    (size_t)t->col * (t->row * 2 + (size_t)t->histlen) > 16000000) return 0;
 	EngineCompatSnapshot h = {
 		.magic = 0x57545331, .version = 1, .bytes = sizeof(EngineCompatSnapshot),
 		.glyph_bytes = sizeof(Glyph), .history = te_history_size,
@@ -73,19 +67,19 @@ te_export_compat(TermEngine *s, const WorminalTransportState *transport, EngineS
 	memcpy(h.saved, s->saved, sizeof(h.saved));
 	memcpy(h.trantbl, t->trantbl, sizeof(h.trantbl));
 	memcpy(h.ttybuf, transport->pending, sizeof(h.ttybuf));
-	if (!transfer(fd, &h, sizeof(h), 1) ||
-	    !transfer(fd, t->tabs, t->col * sizeof(int), 1) ||
-	    !transfer(fd, s->strescseq.buf, h.str_len, 1)) return 0;
+	if (!transfer(stream, &h, sizeof(h)) ||
+	    !transfer(stream, t->tabs, t->col * sizeof(int)) ||
+	    !transfer(stream, s->strescseq.buf, h.str_len)) return 0;
 	size_t width = t->col * sizeof(Glyph);
 	for (int y = 0; y < t->row; y++)
-		if (!transfer(fd, t->line[y], width, 1)) return 0;
+		if (!transfer(stream, t->line[y], width)) return 0;
 	Line scratch = t->alt ? NULL : te_blank_row(t->col);
 	for (int y = 0; y < t->row; y++)
-		if (!transfer(fd, t->alt ? t->alt[y] : scratch, width, 1)) goto fail;
+		if (!transfer(stream, t->alt ? t->alt[y] : scratch, width)) goto fail;
 	if (!scratch && t->histlen) scratch = te_alloc(width);
 	for (int y = -t->histlen; y < 0; y++) {
 		te_expand_line(te_history_at(t, y), scratch, t->col);
-		if (!transfer(fd, scratch, width, 1)) goto fail;
+		if (!transfer(stream, scratch, width)) goto fail;
 	}
 	free(scratch);
 	return 1;
@@ -94,17 +88,17 @@ fail:
 	return 0;
 }
 
-TermEngine *
-te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
+static TermEngine *
+te_import_compat(Stream *stream, WorminalTransportState *transport)
 {
 	EngineCompatSnapshot h;
 	TermEngine *s;
 	Line scratch = NULL;
-	if (!transfer(fd, &h, sizeof(h), 0) || h.magic != 0x57545331 || h.version != 1 ||
+	if (!transfer(stream, &h, sizeof(h)) || h.magic != 0x57545331 || h.version != 1 ||
 	    h.bytes != sizeof(h) || h.glyph_bytes != sizeof(Glyph) ||
 	    h.row < 1 || h.row > 4096 || h.col < 1 || h.col > 4096 ||
-	    (size_t)h.col * (h.row * 2 + (size_t)MAX(h.histlen, 0)) > 16000000 ||
 	    h.histlen < 0 || h.histlen > te_history_size || h.histlen > (int)h.history ||
+	    snapshot_cells(h.col, h.row, h.histlen) > 16000000 ||
 	    h.scr < 0 || h.scr > h.histlen || h.top < 0 || h.bot >= h.row || h.bot < h.top ||
 	    h.c.x < 0 || h.c.x >= h.col || h.c.y < 0 || h.c.y >= h.row ||
 	    h.charset < 0 || h.charset > 3 || h.icharset < 0 || h.icharset > 3 ||
@@ -132,8 +126,8 @@ te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
 	s->strescseq.len = h.str_len;
 	s->strescseq.siz = MAX(h.str_len + 1, STR_BUF_SIZ);
 	s->strescseq.buf = te_realloc(s->strescseq.buf, s->strescseq.siz);
-	if (!transfer(fd, t->tabs, t->col * sizeof(int), 0) ||
-	    !transfer(fd, s->strescseq.buf, h.str_len, 0)) goto fail;
+	if (!transfer(stream, t->tabs, t->col * sizeof(int)) ||
+	    !transfer(stream, s->strescseq.buf, h.str_len)) goto fail;
 	s->strescseq.buf[h.str_len] = '\0';
 	if (h.histlen) te_reserve_history(t, h.histlen);
 	if ((t->mode & MODE_ALTSCREEN) || h.saved[1].attr.fg != defaultfg ||
@@ -145,7 +139,7 @@ te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
 		if (i < t->row) row = t->line[i];
 		else if (i < t->row * 2 && t->alt) row = t->alt[i - t->row];
 		else row = scratch;
-		if (!transfer(fd, row, t->col * sizeof(Glyph), 0)) goto fail;
+		if (!transfer(stream, row, t->col * sizeof(Glyph))) goto fail;
 		/* The URI table is not part of the snapshot: ids (and padding from older owners) are meaningless here. */
 		for (int x = 0; x < t->col; x++) row[x].link = 0;
 		if (i >= t->row && i < 2 * t->row && !t->alt && te_content_length(row, t->col)) {
@@ -175,14 +169,15 @@ worminal_engine_export(WorminalEngine *engine, const WorminalTransportState *tra
 		transport->output_kind < -1 || transport->output_kind > 1) return WORMINAL_INVALID;
 	/* Effects must be applied before ownership can move: snapshots contain terminal state, not callbacks. */
 	if (engine->events) return WORMINAL_PENDING;
-	Stream counter = {.counting = 1};
-	EngineSnapshotIO counter_io = {memory_transfer, &counter};
-	if (!te_export_compat(engine, transport, &counter_io)) return WORMINAL_INVALID;
-	*required = counter.used;
-	if (capacity < counter.used) return WORMINAL_CAPACITY;
-	Stream stream = {.data = data, .size = capacity, .writing = 1};
-	EngineSnapshotIO io = {memory_transfer, &stream};
-	return te_export_compat(engine, transport, &io) ? WORMINAL_OK : WORMINAL_INVALID;
+	Term *t = &engine->term;
+	size_t cells = snapshot_cells(t->col, t->row, t->histlen);
+	if (cells > 16000000 || engine->strescseq.len > STR_MAX_BYTES) return WORMINAL_INVALID;
+	*required = sizeof(EngineCompatSnapshot) + t->col * sizeof(*t->tabs)
+	          + engine->strescseq.len + cells * sizeof(Glyph);
+	if (capacity < *required) return WORMINAL_CAPACITY;
+	Stream stream = {.data = data, .size = *required, .writing = 1};
+	return te_export_compat(engine, transport, &stream) && stream.used == *required
+	       ? WORMINAL_OK : WORMINAL_INVALID;
 }
 
 int
@@ -195,8 +190,7 @@ worminal_engine_import_prefix(const uint8_t *data, size_t bytes, WorminalEngine 
 	*consumed = 0;
 	Stream stream = {.data = (uint8_t *)data, .size = bytes};
 	WorminalTransportState staged = {0};
-	EngineSnapshotIO io = {memory_transfer, &stream};
-	TermEngine *engine = te_import_compat(&io, &staged);
+	TermEngine *engine = te_import_compat(&stream, &staged);
 	if (!engine) return WORMINAL_INVALID;
 	*transport = staged;
 	*result = engine;
