@@ -902,7 +902,7 @@ impl App {
         } else {
             self.message(Some("No tabs. Ctrl+Shift+T opens a terminal."));
         }
-        self.restore_layout(reconnected, requested);
+        self.restore_layout(reconnected && order_changed, requested);
         self.present(false);
         self.show_visible_browsers();
         let early: Vec<_> = self.early_keys.borrow_mut().drain(..).collect();

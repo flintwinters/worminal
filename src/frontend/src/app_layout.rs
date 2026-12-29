@@ -268,7 +268,7 @@ impl App {
 
     /// Rebuild the saved layout over the tabs that exist, once this window's first catalog has arrived (or a
     /// lost daemon is back).
-    pub(super) fn restore_layout(self: &Rc<Self>, reconnected: bool, requested: u32) {
+    pub(super) fn restore_layout(self: &Rc<Self>, remap_tabs: bool, requested: u32) {
         let copied = std::mem::take(&mut *self.panes.persist.copied.borrow_mut());
         if !copied.is_empty() {
             if let Err(error) = self.arrange(&copied) {
@@ -284,7 +284,7 @@ impl App {
         }
         let pending = self.panes.persist.pending.borrow_mut().take();
         let Some(saved) = pending.or_else(|| {
-            reconnected
+            remap_tabs
                 .then(|| self.panes.persist.last_good.borrow().clone())
                 .flatten()
         }) else {

@@ -4,6 +4,7 @@ from runtime import (CHECKS, runtime_binary, window, stop_application, copy_runt
 from preview import profile, service
 from workspace_protocol import send, wait_kind, service_pid
 from x11 import isolated_display
+from tools.test_runner import retire_worker
 
 from contextlib import ExitStack
 import json
@@ -321,27 +322,34 @@ class LayoutRestoreTest(unittest.TestCase):
             time.sleep(1)
             self.assertIsNone(self.saved(state), 'a layout was saved although restore_layout is false')
 
+    def update_owner(self, stack, directory, env):
+        self.exit = stack
+        base = Path(directory)
+        executable = copy_runtime(base, browser=True)
+        script = base / 'blue-shell.sh'
+        script.write_text(f'#!/bin/sh\n{fill(BLUE)}\n')
+        script.chmod(0o755)
+        env = {**env, 'WORMINAL_TEST_CHECKS_DIR': directory,
+               'GDK_BACKEND': 'x11', 'GIO_USE_VFS': 'local', 'SHELL': str(script)}
+        env.pop('DBUS_SESSION_BUS_ADDRESS', None)
+        env.pop('WAYLAND_DISPLAY', None)
+        state = Path(env['XDG_STATE_HOME']) / 'worminal'
+        xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
+        log = stack.enter_context((base / 'owner.log').open('wb'))
+        owner = subprocess.Popen([str(executable), '-c', 'LayoutFixture', '-T', 'Layout update', '-e',
+                                  '/bin/sh', '-c', fill(RED)],
+                                 env=env, stdout=log, stderr=log)
+        stack.callback(retire_worker, owner, base)
+        stack.callback(stop_application, owner)
+        return base, env, state, xdo
+
     def test_a_window_update_keeps_the_split_and_the_new_windows_keep_saving(self):
         """The update swaps each window for one in a new process; the split must survive the swap."""
         from Xlib import X, display
         with (isolated_display() as shown, profile(shown) as env, service(env),
               tempfile.TemporaryDirectory(prefix='layout-update-', dir=CHECKS) as directory,
               ExitStack() as stack):
-            self.exit = stack
-            base = Path(directory)
-            executable = copy_runtime(base, browser=True)
-            script = base / 'blue-shell.sh'
-            script.write_text(f'#!/bin/sh\n{fill(BLUE)}\n')
-            script.chmod(0o755)
-            env = {**env, 'GDK_BACKEND': 'x11', 'GIO_USE_VFS': 'local', 'SHELL': str(script)}
-            env.pop('DBUS_SESSION_BUS_ADDRESS', None)
-            env.pop('WAYLAND_DISPLAY', None)
-            state = Path(env['XDG_STATE_HOME']) / 'worminal'
-            xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
-            log = stack.enter_context((base / 'owner.log').open('wb'))
-            owner = subprocess.Popen([str(executable), '-c', 'LayoutFixture', '-T', 'Layout update', '-e', '/bin/sh', '-c', fill(RED)],
-                                     env=env, stdout=log, stderr=log)
-            stack.callback(lambda: owner.poll() is None and owner.terminate())
+            base, env, state, xdo = self.update_owner(stack, directory, env)
             server = display.Display(env['DISPLAY'])
             stack.callback(server.close)
 
@@ -400,21 +408,7 @@ class LayoutRestoreTest(unittest.TestCase):
         with (isolated_display() as shown, profile(shown) as env, service(env),
               tempfile.TemporaryDirectory(prefix='layout-update-', dir=CHECKS) as directory,
               ExitStack() as stack):
-            self.exit = stack
-            base = Path(directory)
-            executable = copy_runtime(base, browser=True)
-            script = base / 'blue-shell.sh'
-            script.write_text(f'#!/bin/sh\n{fill(BLUE)}\n')
-            script.chmod(0o755)
-            env = {**env, 'GDK_BACKEND': 'x11', 'GIO_USE_VFS': 'local', 'SHELL': str(script)}
-            env.pop('DBUS_SESSION_BUS_ADDRESS', None)
-            env.pop('WAYLAND_DISPLAY', None)
-            state = Path(env['XDG_STATE_HOME']) / 'worminal'
-            xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
-            log = stack.enter_context((base / 'owner.log').open('wb'))
-            owner = subprocess.Popen([str(executable), '-c', 'LayoutFixture', '-T', 'Layout update', '-e', '/bin/sh', '-c', fill(RED)],
-                                     env=env, stdout=log, stderr=log)
-            stack.callback(lambda: owner.poll() is None and owner.terminate())
+            base, env, state, xdo = self.update_owner(stack, directory, env)
 
             def windows():
                 found = subprocess.run(['xdotool', 'search', '--onlyvisible', '--class', 'LayoutFixture'],
