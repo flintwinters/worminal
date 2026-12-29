@@ -12,6 +12,42 @@ use worminal_protocol::WORKSPACE_DAEMON;
 
 pub use crate::spawn::Child;
 
+pub fn parse_destination(value: &OsStr) -> io::Result<(&str, Option<u16>)> {
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Expected [user@]host[:port] or [user@][IPv6][:port].",
+        )
+    };
+    let text = value.to_str().ok_or_else(invalid)?;
+    worminal_protocol::worp::devices::validate_endpoint(text)?;
+    let (endpoint, port) = match text.rsplit_once(':') {
+        Some((address, port)) if address.ends_with(']') || !address.contains(':') => {
+            let port = port
+                .parse::<u16>()
+                .ok()
+                .filter(|number| *number != 0 && !port.starts_with('+'))
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "SSH port must be 1 to 65535.")
+                })?;
+            (address, Some(port))
+        }
+        _ => (text, None),
+    };
+    let address = endpoint.split_once('@').map_or(endpoint, |(_, host)| host);
+    if address.is_empty() {
+        return Err(invalid());
+    }
+    if address.contains([':', '[', ']']) {
+        let ip = address
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .unwrap_or(address);
+        ip.parse::<std::net::Ipv6Addr>().map_err(|_| invalid())?;
+    }
+    Ok((endpoint, port))
+}
+
 pub fn connect(master: &OsStr) -> io::Result<(UnixStream, Child)> {
     connect_command(master, &[b"--bridge"])
 }
@@ -195,27 +231,25 @@ fn connect_program_with_guard(
     command: &[&[u8]],
     guard: Option<&OsStr>,
 ) -> io::Result<(UnixStream, Child)> {
-    let bytes = master.as_bytes();
-    if bytes.is_empty() || bytes[0] == b'-' || bytes.contains(&b'\n') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "invalid master host",
-        ));
-    }
+    let (endpoint, port) = parse_destination(master)?;
+    let destination = match endpoint.strip_suffix(']').and_then(|s| s.rsplit_once('[')) {
+        Some((prefix, ip)) => format!("{prefix}{ip}"),
+        None => endpoint.to_owned(),
+    };
+    let port = port.map(|number| number.to_string());
     let (parent, remote) = UnixStream::pair()?;
     let owner_pid = std::process::id().to_string();
     let prefix = guard.map(|guard| [guard.as_bytes(), b"--ssh-child", owner_pid.as_bytes()]);
     let arguments = prefix
         .into_iter()
         .flatten()
-        .chain([
-            b"ssh".as_slice(),
-            b"-T",
-            b"-C",
-            b"-oConnectTimeout=10",
-            bytes,
-            program,
-        ])
+        .chain([b"ssh".as_slice(), b"-T", b"-C", b"-oConnectTimeout=10"])
+        .chain(
+            port.as_ref()
+                .into_iter()
+                .flat_map(|p| [b"-p".as_slice(), p.as_bytes()]),
+        )
+        .chain([destination.as_bytes(), program])
         .chain(command.iter().copied())
         .map(CString::new)
         .collect::<Result<Vec<_>, _>>()?;

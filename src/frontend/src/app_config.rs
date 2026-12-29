@@ -114,6 +114,7 @@ impl Config {
                                 Some(String::from_utf8(url).map_err(io::Error::other)?);
                         }
                         Flag::Master => {
+                            worminal_workspace::ssh::parse_destination(&value)?;
                             config.master = Some(value);
                             config.cwd = PathBuf::new();
                         }
