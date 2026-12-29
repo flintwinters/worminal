@@ -21,6 +21,13 @@ pub(crate) fn core<T>(value: Result<T, terminal::Error>) -> io::Result<T> {
     value.map_err(|error| io::Error::other(format!("terminal engine status {}", error.0)))
 }
 
+pub(crate) struct SelectionTransfer {
+    pub tab: u32,
+    pub generation: u32,
+    pub text: std::rc::Rc<Vec<u8>>,
+    pub offset: usize,
+}
+
 pub(crate) struct Client {
     pub id: ClientId,
     pub socket: std::os::unix::net::UnixStream,
@@ -31,7 +38,7 @@ pub(crate) struct Client {
     pub output: Queue,
     pub needs_resync: bool,
     pub focused_tab: Option<u32>,
-    pub selection: Option<(u32, u32, Vec<u8>, usize)>,
+    pub selection: Option<SelectionTransfer>,
 }
 
 impl Client {

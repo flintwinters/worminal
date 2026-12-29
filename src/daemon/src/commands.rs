@@ -1,9 +1,9 @@
 use crate::{
     process,
     service::Service,
-    state::{core, ClientId},
+    state::{core, ClientId, SelectionTransfer},
 };
-use std::io;
+use std::{io, rc::Rc};
 use worminal_engine::{input::Encoded, MODE_FOCUS, WORMINAL_PRINT_SCREEN, WORMINAL_TOGGLE_PRINTER};
 use worminal_protocol::{
     worp::{
@@ -377,6 +377,7 @@ impl Service {
                 operation,
             } => {
                 if operation == SelectionOperation::Start {
+                    self.clients.get_mut(&client).unwrap().selection = None;
                     let text = core(
                         self.tabs[index]
                             .terminal
@@ -385,27 +386,34 @@ impl Service {
                             .engine
                             .all_text(),
                     )?;
-                    self.clients.get_mut(&client).unwrap().selection =
-                        Some((command.tab, generation, text, 0));
+                    let shared = self
+                        .clients
+                        .values()
+                        .filter_map(|peer| peer.selection.as_ref())
+                        .find(|other| other.tab == command.tab && *other.text == text)
+                        .map(|other| Rc::clone(&other.text));
+                    self.clients.get_mut(&client).unwrap().selection = Some(SelectionTransfer {
+                        tab: command.tab,
+                        generation,
+                        text: shared.unwrap_or_else(|| Rc::new(text)),
+                        offset: 0,
+                    });
                 }
                 let peer = self.clients.get_mut(&client).unwrap();
-                let Some((tab, current, text, offset)) = peer.selection.as_mut() else {
+                let Some(transfer) = peer.selection.as_mut() else {
                     return Ok(());
                 };
-                if *tab != command.tab || *current != generation {
+                if transfer.tab != command.tab || transfer.generation != generation {
                     return Ok(());
                 }
                 if operation == SelectionOperation::Cancel {
                     peer.selection = None;
                     return Ok(());
                 }
-                if operation != SelectionOperation::Start && operation != SelectionOperation::Next {
-                    return Ok(());
-                }
-                let end = (*offset + 65536).min(text.len());
-                let done = end == text.len();
-                let text = text[*offset..end].to_vec();
-                *offset = end;
+                let end = (transfer.offset + 65536).min(transfer.text.len());
+                let done = end == transfer.text.len();
+                let text = transfer.text[transfer.offset..end].to_vec();
+                transfer.offset = end;
                 if done {
                     peer.selection = None;
                 }

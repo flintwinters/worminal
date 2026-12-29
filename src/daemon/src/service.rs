@@ -260,6 +260,15 @@ impl Service {
 
     pub fn close(&mut self, index: usize) {
         self.closed = self.tabs[index].id;
+        for peer in self.clients.values_mut() {
+            if peer
+                .selection
+                .as_ref()
+                .is_some_and(|s| s.tab == self.closed)
+            {
+                peer.selection = None;
+            }
+        }
         self.pending_replace.retain(|_, (id, _)| *id != self.closed);
         // Selection moves left, as in other tabbed UIs; only the first tab falls back to its right neighbour.
         self.fallback = index
