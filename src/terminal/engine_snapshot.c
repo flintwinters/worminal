@@ -136,8 +136,7 @@ te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
 	    !transfer(fd, s->strescseq.buf, h.str_len, 0)) goto fail;
 	s->strescseq.buf[h.str_len] = '\0';
 	if (h.histlen) {
-		t->hist = calloc(te_history_size, sizeof(*t->hist));
-		if (!t->hist) goto fail;
+		te_reserve_history(t, h.histlen);
 		scratch = te_alloc(t->col * sizeof(Glyph));
 	}
 	for (int i = 0; i < t->row * 2 + h.histlen; i++) {
@@ -149,10 +148,10 @@ te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
 		/* The URI table is not part of the snapshot: ids (and padding from older owners) are meaningless here. */
 		for (int x = 0; x < t->col; x++) row[x].link = 0;
 		if (i >= 2 * t->row)
-			t->hist[i - 2 * t->row] = te_store_line(NULL, row, t->col);
+			t->hist[t->histlen++] = te_store_line(NULL, row, t->col);
 	}
 	free(scratch);
-	t->histlen = h.histlen; t->histi = te_history_size ? h.histlen % te_history_size : 0;
+	t->histi = te_history_size ? h.histlen % te_history_size : 0;
 	t->scr = h.scr;
 	for (int i = 0; i < t->row; i++) t->dirty[i] = 1;
 	return s;

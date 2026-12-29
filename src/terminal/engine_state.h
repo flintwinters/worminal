@@ -86,7 +86,7 @@ typedef struct {
 	int row, col;
 	Line *line, *alt;
 	HistoryLine **hist;
-	int histlen, histi, scr;
+	int histlen, histcap, histi, scr;
 	int *dirty;
 	TCursor c;
 	int ocx, ocy, top, bot, mode, esc;

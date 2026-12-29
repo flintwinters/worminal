@@ -14,6 +14,8 @@ void te_tcursor(TermEngine *session, int mode);
 void te_treset(TermEngine *session);
 void te_tnew(TermEngine *session, int col, int row);
 LineView te_tline(TermEngine *session, int y);
+void te_clear_history(Term *grid);
+void te_reserve_history(Term *grid, int lines);
 HistoryLine *te_history_at(Term *grid, int y);
 LineView te_line_at(Term *grid, int y);
 HistoryLine *te_store_line(HistoryLine *previous, Line cells, int len);

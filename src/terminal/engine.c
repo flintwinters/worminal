@@ -50,9 +50,8 @@ te_freegrid(TermEngine *engine)
 		if (grid->alt) free(grid->alt[y]);
 	}
 	free(grid->line); free(grid->alt);
-	if (grid->hist)
-		for (int y = 0; y < te_history_size; y++) free(grid->hist[y]);
-	free(grid->hist); free(grid->dirty); free(grid->tabs);
+	te_clear_history(grid);
+	free(grid->dirty); free(grid->tabs);
 	memset(grid, 0, sizeof(*grid));
 }
 

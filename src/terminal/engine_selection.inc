@@ -336,6 +336,25 @@ te_tnew(TermEngine *session, int col, int row)
 	te_treset(session);
 }
 
+void
+te_clear_history(Term *grid)
+{
+	for (int i = 0; i < grid->histlen; i++)
+		free(grid->hist[i]);
+	free(grid->hist);
+	grid->hist = NULL;
+	grid->histcap = grid->histlen = grid->histi = grid->scr = 0;
+}
+
+void
+te_reserve_history(Term *grid, int lines)
+{
+	if (lines <= grid->histcap)
+		return;
+	grid->histcap = MIN(te_history_size, MAX(lines, MAX(16, grid->histcap * 2)));
+	grid->hist = te_realloc(grid->hist, grid->histcap * sizeof(*grid->hist));
+}
+
 HistoryLine *
 te_history_at(Term *grid, int y)
 {
@@ -399,11 +418,9 @@ te_thistorypush(TermEngine *session, Line line)
 {
 	if (te_history_size <= 0)
 		te_fail("history is disabled\n");
-	if (!term.hist) {
-		term.hist = te_alloc(te_history_size * sizeof(*term.hist));
-		memset(term.hist, 0, te_history_size * sizeof(*term.hist));
-	}
-	term.hist[term.histi] = te_store_line(term.hist[term.histi], line, term.col);
+	te_reserve_history(&term, term.histi + 1);
+	HistoryLine *previous = term.histlen == te_history_size ? term.hist[term.histi] : NULL;
+	term.hist[term.histi] = te_store_line(previous, line, term.col);
 	term.histi = (term.histi + 1) % te_history_size;
 	session->output_base++;
 	if (term.histlen < te_history_size)

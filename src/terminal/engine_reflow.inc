@@ -43,7 +43,7 @@ te_tresizeplain(TermEngine *session, int col, int row)
 
 	/* resize each row to new width, zero-pad if needed */
 	if (col < term.col && term.hist) {
-		for (i = 0; i < te_history_size; i++) {
+		for (i = 0; i < term.histlen; i++) {
 			HistoryLine *line = term.hist[i];
 			if (line && line->len > col) {
 				line->len = col;
@@ -239,8 +239,6 @@ te_treflow(TermEngine *session, int col, int row)
 	}
 	te_finish_line(&out);
 	free(out.current);
-	free(term.hist);
-	term.hist = NULL;
 	term.histlen = term.histi = term.scr = 0;
 	if (!cursorfound) {
 		cursorrow = out.count - 1;
@@ -260,9 +258,7 @@ te_treflow(TermEngine *session, int col, int row)
 	/* Reuse the ordinary resize for the alternate screen, tabs and margins. */
 	te_tresizeplain(session, col, row);
 	term.histlen = MIN((size_t)te_history_size, start - first);
-	term.hist = term.histlen ? te_alloc(te_history_size * sizeof(*term.hist)) : NULL;
-	if (term.hist)
-		memset(term.hist, 0, te_history_size * sizeof(*term.hist));
+	te_reserve_history(&term, term.histlen);
 	term.histi = te_history_size ? term.histlen % te_history_size : 0;
 	for (i = 0; i < term.histlen; i++) {
 		size_t position = start - term.histlen + i;

@@ -144,6 +144,7 @@ snapshot_validation(void)
 	WorminalTransportState imported;
 	assert(worminal_engine_import(data, bytes, &copy, &imported) == WORMINAL_OK);
 	assert(!memcmp(&transport, &imported, sizeof(transport)));
+	assert(copy->term.histcap < te_history_size);
 	assert(copy->term.histlen == 1 && copy->term.hist[0]->len == 3 && copy->term.hist[0]->plain);
 	feed(engine, "mX", 2); feed(copy, "mX", 2);
 	WorminalCell before[8], after[8];
@@ -184,6 +185,7 @@ compact_scrollback(void)
 	assert(worminal_engine_create(8, 2, &engine) == WORMINAL_OK);
 	feed(engine, "abcdefg ijklmnopq", 1);
 	assert(engine->term.histlen == 1);
+	assert(engine->term.histcap < te_history_size);
 	HistoryLine *wrapped = engine->term.hist[0];
 	assert(wrapped->len == 8 && wrapped->plain);
 	assert(te_cell(te_history_view(wrapped), 7).mode == ATTR_WRAP);
