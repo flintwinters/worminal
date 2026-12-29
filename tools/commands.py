@@ -214,6 +214,14 @@ def run_rust_workspace_checks():
                 "-p", "worminal-config", "-p", "worminal-launcher"])
 
 
+@checks.command("embedded")
+def check_embedded(target: str = "riscv32imc-unknown-none-elf"):
+    """Exercise the allocator-free master primitives and build them for bare metal."""
+    package = ["--locked", "-p", "worminal-protocol", "--no-default-features"]
+    raise typer.Exit(run(["cargo", "test", *package, "--lib"])
+                     or run(["cargo", "build", *package, "--release", "--target", target]))
+
+
 @checks.command("workspace")
 def check_rust_workspace():
     """Check Rust framing, launch requests, recovery recipes, config sync and local transport."""

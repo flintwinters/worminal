@@ -1,5 +1,5 @@
 //! Wire constants. Message IDs and feature bits are fixed by installed peers: append, never renumber.
-use std::ffi::CStr;
+use core::ffi::CStr;
 
 pub const WIRE_VERSION: u32 = 2;
 pub const WORKSPACE_ENDPOINT: &CStr = c"worminal-workspace-v2";

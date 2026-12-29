@@ -1,6 +1,6 @@
 //! Worp state changes and viewport deltas, independent of framing and communication medium.
 use super::Reply;
-use crate::{LinkRun, WIRE_CELL_BYTES, WORKSPACE_MAX_COLS, WORKSPACE_MAX_ROWS};
+use crate::{LinkRun, WIRE_CELL_BYTES, WORKSPACE_MAX_COLS};
 use std::{fmt, io};
 
 pub const MAX_CATALOG_TABS: usize = 4096;
@@ -213,34 +213,7 @@ pub struct TabRecord {
     pub host: Vec<u8>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FrameState {
-    pub columns: u32,
-    pub rows: u32,
-    pub cursor_x: u32,
-    pub cursor_y: u32,
-    pub scroll: u32,
-    pub alternate: bool,
-}
-impl FrameState {
-    pub fn validate(&self) -> io::Result<()> {
-        if self.columns == 0
-            || self.columns > WORKSPACE_MAX_COLS
-            || self.rows == 0
-            || self.rows > WORKSPACE_MAX_ROWS
-            || self.cursor_x >= self.columns
-            || self.cursor_y >= self.rows
-            || self.scroll > i32::MAX as u32
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Invalid Worp viewport geometry.",
-            ));
-        }
-        Ok(())
-    }
-}
-
+pub use crate::master::{FrameRef, FrameState};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
     pub rune: u32,
@@ -312,24 +285,4 @@ impl fmt::Debug for CellBuffer {
             .field("cells", &self.len())
             .finish()
     }
-}
-
-/// Borrowed producer operations avoid constructing an owned Event for every painted row.
-pub enum FrameRef<'a> {
-    Start(FrameState),
-    Row {
-        row: u32,
-        column: Option<u32>,
-        cells: &'a [u8],
-    },
-    CopyRows {
-        source: u32,
-        destination: u32,
-        count: u32,
-    },
-    Links {
-        row: u32,
-        runs: &'a [u8],
-    },
-    Finish,
 }

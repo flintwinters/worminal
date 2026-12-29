@@ -367,17 +367,7 @@ pub fn decode(packet: Packet) -> io::Result<Option<Event>> {
     Ok(Some(Event { tab, kind }))
 }
 
-fn validate_copy(source: u32, destination: u32, count: u32) -> io::Result<()> {
-    if count == 0
-        || count > WORKSPACE_MAX_ROWS
-        || source > WORKSPACE_MAX_ROWS - count
-        || destination > WORKSPACE_MAX_ROWS - count
-    {
-        return Err(invalid());
-    }
-    Ok(())
-}
-
+use crate::master::validate_copy;
 fn encode_links(row: u32, runs: &[LinkRun], body: &mut Buffer) -> io::Result<u32> {
     if row >= WORKSPACE_MAX_ROWS {
         return Err(invalid());
@@ -493,64 +483,7 @@ pub fn encode(event: &Event) -> io::Result<Packet> {
 }
 
 /// Append directly from borrowed engine output; no per-row owned event or intermediate payload allocation.
-pub fn append_frame(output: &mut Buffer, tab: u32, frame: FrameRef<'_>) -> io::Result<()> {
-    match frame {
-        FrameRef::Start(frame) => {
-            frame.validate()?;
-            let values = [
-                frame.columns,
-                frame.rows,
-                frame.cursor_x,
-                frame.cursor_y,
-                frame.scroll,
-                u32::from(frame.alternate),
-            ]
-            .map(u32::to_be_bytes);
-            output.append_packet_bytes(WIRE_FRAME, tab, values.as_flattened())
-        }
-        FrameRef::Row { row, column, cells } => {
-            if row >= WORKSPACE_MAX_ROWS
-                || cells.is_empty()
-                || cells.len() % WIRE_CELL_BYTES as usize != 0
-                || cells.len() / WIRE_CELL_BYTES as usize > WORKSPACE_MAX_COLS as usize
-                || column.is_some_and(|column| column >= WORKSPACE_MAX_COLS)
-            {
-                return Err(invalid());
-            }
-            if column.unwrap_or(0) as usize + cells.len() / WIRE_CELL_BYTES as usize
-                > WORKSPACE_MAX_COLS as usize
-            {
-                return Err(invalid());
-            }
-            let row = row.to_be_bytes();
-            if let Some(column) = column {
-                output.append_packet_parts(
-                    WIRE_ROW_SPAN,
-                    tab,
-                    &[&row, &column.to_be_bytes(), cells],
-                )
-            } else {
-                output.append_packet_parts(WIRE_ROW, tab, &[&row, cells])
-            }
-        }
-        FrameRef::CopyRows {
-            source,
-            destination,
-            count,
-        } => {
-            validate_copy(source, destination, count)?;
-            let values = [source, destination, count].map(u32::to_be_bytes);
-            output.append_packet_bytes(WIRE_COPY_ROWS, tab, values.as_flattened())
-        }
-        FrameRef::Links { row, runs } => {
-            if row >= WORKSPACE_MAX_ROWS {
-                return Err(invalid());
-            }
-            output.append_packet_parts(WIRE_ROW_LINKS, tab, &[&row.to_be_bytes(), runs])
-        }
-        FrameRef::Finish => output.append_packet_bytes(WIRE_FRAME_FINISH, tab, &[]),
-    }
-}
+pub use crate::master::append_frame;
 
 #[cfg(test)]
 #[path = "event_tests.rs"]

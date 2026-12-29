@@ -1,7 +1,7 @@
 //! Worp delivery over an ordered, reliable byte stream using the existing v2 envelope.
 //! Unix sockets, TCP, SSH pipes and stdio can provide the same Read/Write halves.
 use super::{v2, Handler, Reply, Request, Transport};
-use crate::{Packet, Payload, HEADER_BYTES, MAX_PAYLOAD, WIRE_VERSION};
+use crate::{master::Header, Packet, HEADER_BYTES, MAX_PAYLOAD};
 use std::io::{self, Read, Write};
 
 pub struct Stream<R, W> {
@@ -23,17 +23,11 @@ pub(super) fn read_packet(reader: &mut impl Read) -> io::Result<Packet> {
             "No Worp message; this daemon may need upgrading. No automatic retry was attempted.",
         )
     })?;
-    let mut header = Payload::new(&header);
-    let version = header.u32()?;
-    let kind = header.u32()?;
-    let tab = header.u32()?;
-    let size = header.u32()? as usize;
-    if version != WIRE_VERSION || size > MAX_PAYLOAD {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Invalid Worp stream envelope.",
-        ));
-    }
+    let Header {
+        kind,
+        tab,
+        length: size,
+    } = Header::decode(&header, MAX_PAYLOAD)?;
     let mut body = vec![0; size];
     reader.read_exact(&mut body)?;
     Ok(Packet { kind, tab, body })
