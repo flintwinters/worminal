@@ -9,7 +9,7 @@
   ],
   "suites": {
     "daemon": {
-      "workload_sha256": "742d44178a770d5a59a9532967365600a8a6702e4768bfb3c2ee9b65da2f7447",
+      "workload_sha256": "9afca6365d9e8ff5bb305375c96e944915d211c8ed99c3abac286e7225dcb00b",
       "unit": "thread CPU nanoseconds per iteration",
       "trials": 7,
       "metrics": {
@@ -29,7 +29,7 @@
       "informational_metrics": []
     },
     "network": {
-      "workload_sha256": "e76eb0ead3cd1da7b9955f76413b5dd71512e310840b3b5f95e7957d4a722a7b",
+      "workload_sha256": "54be49899dd991092a55db282a2b71c0e1aa12850e1f54818c89ee41206559c8",
       "unit": "metric suffix (bytes, ms, frames)",
       "trials": 3,
       "metrics": {
