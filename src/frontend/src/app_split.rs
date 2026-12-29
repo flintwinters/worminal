@@ -223,7 +223,7 @@ impl App {
         strip.connect(Actions {
             select: Box::new(glib::clone!(@weak self as app => move |id| app.select_id(id))),
             close: Box::new(
-                glib::clone!(@weak self as app => move |id| app.send(id, CommandKind::Close { receipt: false })),
+                glib::clone!(@weak self as app => move |id| app.close_tab(id)),
             ),
             moved: Box::new(glib::clone!(@weak self as app => move |id, target| app.move_tab(id, target))),
             locate: Box::new(
@@ -315,14 +315,13 @@ impl App {
                 let running = list
                     .as_ref()
                     .map(|list| {
-                        use std::os::unix::ffi::OsStrExt;
                         self.shortcuts
                             .borrow()
                             .iter()
-                            .filter(|(directory, _, owner, _, _)| {
-                                directory.as_os_str().as_bytes() == list.directory && *owner == host
+                            .filter(|(_, shortcut)| {
+                                shortcut.directory == list.directory && shortcut.host == host
                             })
-                            .map(|(_, name, _, tab, status)| (name.clone(), *tab, *status))
+                            .map(|(&tab, shortcut)| (shortcut.name.clone(), tab, shortcut.status))
                             .collect()
                     })
                     .unwrap_or_default();

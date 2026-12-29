@@ -424,6 +424,9 @@ impl Service {
             CommandKind::Control(action) => {
                 if action == ControlAction::StopShortcut {
                     let tab = &mut self.tabs[index];
+                    if tab.shortcut_process.is_none() && tab.shortcut.is_some() {
+                        tab.refresh_directory(now);
+                    }
                     if let Some(process) = &tab.shortcut_process {
                         let group = process.live_pid();
                         if group > 0

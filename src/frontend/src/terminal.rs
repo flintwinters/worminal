@@ -740,6 +740,36 @@ impl Inner {
             frame.rows,
         )
     }
+    fn selection_button(self: &Rc<Self>, event: &gdk::EventButton, x: i32, y: i32, release: bool) {
+        if !release {
+            self.clear_all_selection();
+        }
+        let result = {
+            let mut state = self.state.borrow_mut();
+            state.selecting = !release;
+            let snap = match event.event_type() {
+                gdk::EventType::DoubleButtonPress => 1,
+                gdk::EventType::TripleButtonPress => 2,
+                _ => 0,
+            };
+            state.viewport.select(
+                x,
+                y,
+                !release,
+                snap,
+                event.state().contains(gdk::ModifierType::MOD1_MASK),
+                release,
+            )
+        };
+        match result {
+            Ok(damage) => self.damage(&damage),
+            Err(error) => self.error(error),
+        }
+        if release {
+            self.copy(gdk::SELECTION_PRIMARY);
+        }
+    }
+
     fn button(self: &Rc<Self>, event: &gdk::EventButton) {
         self.prepare();
         let release = event.event_type() == gdk::EventType::ButtonRelease;
@@ -830,33 +860,7 @@ impl Inner {
             return;
         }
         if event.button() == 1 {
-            if !release {
-                self.clear_all_selection();
-            }
-            let result = {
-                let mut state = self.state.borrow_mut();
-                state.selecting = !release;
-                let snap = match event.event_type() {
-                    gdk::EventType::DoubleButtonPress => 1,
-                    gdk::EventType::TripleButtonPress => 2,
-                    _ => 0,
-                };
-                state.viewport.select(
-                    x,
-                    y,
-                    !release,
-                    snap,
-                    event.state().contains(gdk::ModifierType::MOD1_MASK),
-                    release,
-                )
-            };
-            match result {
-                Ok(damage) => self.damage(&damage),
-                Err(error) => self.error(error),
-            }
-            if release {
-                self.copy(gdk::SELECTION_PRIMARY);
-            }
+            self.selection_button(event, x, y, release);
         } else if event.button() == 2 && release {
             self.paste(gdk::SELECTION_PRIMARY);
         }
@@ -947,51 +951,6 @@ impl Inner {
                 Ok(damage) => self.damage(&damage),
                 Err(error) => self.error(error),
             }
-        }
-    }
-    fn start_autoscroll(self: &Rc<Self>, y: f64) {
-        const FRAME: Duration = Duration::from_millis(16);
-        let weak = Rc::downgrade(self);
-        let timer = glib::timeout_add_local(FRAME, move || match weak.upgrade() {
-            Some(inner) => {
-                inner.autoscroll_frame(FRAME.as_secs_f64());
-                glib::ControlFlow::Continue
-            }
-            None => glib::ControlFlow::Break,
-        });
-        self.state.borrow_mut().autoscroll = Some((Autoscroll::new(y), timer));
-        self.set_cursor(Some("all-scroll"));
-    }
-    /// Ends autoscroll, reporting whether it was running.
-    fn stop_autoscroll(&self) -> bool {
-        let Some((_, timer)) = self.state.borrow_mut().autoscroll.take() else {
-            return false;
-        };
-        timer.remove();
-        self.set_cursor(None);
-        true
-    }
-    fn set_cursor(&self, name: Option<&str>) {
-        if let Some(window) = self.widget.window() {
-            let cursor = name.and_then(|name| gdk::Cursor::from_name(&window.display(), name));
-            window.set_cursor(cursor.as_ref());
-        }
-    }
-    fn autoscroll_frame(self: &Rc<Self>, seconds: f64) {
-        let step = {
-            let mut state = self.state.borrow_mut();
-            let height = state
-                .painter
-                .as_ref()
-                .map_or(1.0, |painter| f64::from(painter.font().metrics.height));
-            state
-                .autoscroll
-                .as_mut()
-                .and_then(|(scroll, _)| scroll.step(seconds, height))
-        };
-        if let Some((up, lines)) = step {
-            let cell = self.state.borrow().pointer.unwrap_or_default();
-            self.scroll(up, lines, lines, cell, gdk::ModifierType::empty());
         }
     }
 }

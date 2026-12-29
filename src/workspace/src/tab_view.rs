@@ -20,6 +20,7 @@ pub struct Tab {
     pub label: String,
     pub browser: bool,
     pub proxy: bool,
+    pub shortcut: bool,
     /// Shown by a daemon on another host.
     pub remote: bool,
     /// An SSH client is in the terminal's foreground.
@@ -65,6 +66,17 @@ impl Tab {
 
     pub fn style(&self, selected: bool, severity: u32) -> Style {
         let proxy = self.proxy.then_some(COLOR_TRUECOLOR | 0xfe8019);
+        if self.shortcut {
+            let alert = (severity > 0).then(|| severity_color(severity));
+            return Style {
+                foreground: 3,
+                background: if selected || alert == Some(3) {
+                    Some(BUSY)
+                } else {
+                    alert.or_else(|| (self.busy || self.background_job).then_some(BUSY))
+                },
+            };
+        }
         if selected {
             return Style {
                 background: Some(FG),
