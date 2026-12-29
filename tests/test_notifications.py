@@ -49,7 +49,7 @@ class NotificationTests(unittest.TestCase):
                 return json.loads(mock.stdout.readline())
 
             self.assertEqual(response(), {"ready": True})
-            notify = "printf '\\033]99;;Build finished\\033\\\\'"
+            notify = "printf '\\033]99;u=2;Build finished\\033\\\\'"
             shell = f"trap {shlex.quote(notify)} USR1; printf 'READY:%s\\n' $$; while :; do sleep .1; done"
             app = subprocess.Popen([str(runtime_binary("worminal-rust")), "-T", "Notification origin", "-o", "-",
                                     "-e", "/bin/sh", "-c", shell], env=env, stdout=subprocess.PIPE, stderr=log)
@@ -60,11 +60,23 @@ class NotificationTests(unittest.TestCase):
             wait_for(lambda: output("xdotool", "getwindowname", origin) == "Worminal", "second tab selection")
             subprocess.run([str(runtime_binary("worminal-rust")), "-T", "Other window", "-e", "/bin/cat"],
                            env=env, stdout=log, stderr=log, check=True, timeout=10)
-            wait_for(lambda: output("xdotool", "getwindowfocus") != origin, "other window focus")
-            other = output("xdotool", "getwindowfocus")
+            def other_window():
+                windows = output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)).splitlines()
+                return next((wid for wid in windows if wid != origin), None)
+
+            wait_for(other_window, "second window mapped")
+            other = other_window()
+            output("xdotool", "windowactivate", "--sync", other)
+            wait_for(lambda: output("xdotool", "getwindowfocus") == other, "other window focus")
             os.kill(origin_shell, signal.SIGUSR1)
             notification = response()
             self.assertEqual(notification["actions"], ["default", "Open Worminal"])
+            self.assertEqual(notification["hints"], {"urgency": 2, "desktop-entry": "worminal"})
+            self.assertEqual(notification["icon"], "worminal")
+            self.assertEqual(notification["replaces"], 0)
+            os.kill(origin_shell, signal.SIGUSR1)
+            replacement = response()
+            self.assertEqual(replacement["replaces"], notification["id"])
             self.assertEqual(output("xdotool", "getwindowfocus"), other, "delivery must not steal focus")
 
             def click(identity):
@@ -72,7 +84,7 @@ class NotificationTests(unittest.TestCase):
                 mock.stdin.flush()
                 self.assertEqual(response(), {"clicked": identity})
 
-            click(notification["id"])
+            click(replacement["id"])
             wait_for(lambda: output("xdotool", "getwindowfocus") == origin, "notification window activation")
             self.assertEqual(output("xdotool", "getwindowname", origin), "Notification origin")
             # Keep a second notification alive, then close its origin. A late click must not

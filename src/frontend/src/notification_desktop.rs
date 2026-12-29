@@ -14,8 +14,9 @@ const MAX_TRACKED: usize = 128;
 type Activate = Box<dyn FnOnce(Option<String>)>;
 struct Tracked {
     id: u32,
+    tab: Option<u32>,
     token: Option<String>,
-    activate: Activate,
+    activate: Option<Activate>,
 }
 struct Connection {
     bus: gio::DBusConnection,
@@ -120,13 +121,19 @@ impl Desktop {
         };
         // Release state before invoking application code, which can re-enter GTK and delivery.
         if signal == "ActionInvoked" {
-            if let Some(entry) = entry {
-                (entry.activate)(entry.token);
+            if let Some(Tracked {
+                activate: Some(activate),
+                token,
+                ..
+            }) = entry
+            {
+                activate(token);
             }
         }
     }
     pub(in crate::app) fn show(
         self: &Rc<Self>,
+        tab: Option<u32>,
         message: Message,
         activate: impl FnOnce(Option<String>) + 'static,
     ) {
@@ -139,7 +146,7 @@ impl Desktop {
             gio::Cancellable::NONE,
             move |result| {
                 if let Ok(bus) = result {
-                    desktop.send(&bus, message, Box::new(activate), delivery);
+                    desktop.send(&bus, tab, message, Box::new(activate), delivery);
                 }
             },
         );
@@ -154,6 +161,7 @@ impl Desktop {
     fn send(
         self: &Rc<Self>,
         bus: &gio::DBusConnection,
+        tab: Option<u32>,
         message: Message,
         activate: Activate,
         delivery: Delivery,
@@ -165,14 +173,27 @@ impl Desktop {
         } else {
             vec![]
         };
+        let replaces = tab
+            .and_then(|tab| {
+                self.tracked
+                    .borrow()
+                    .iter()
+                    .rev()
+                    .find(|entry| entry.tab == Some(tab))
+                    .map(|entry| entry.id)
+            })
+            .unwrap_or(0);
         let parameters = (
             "Worminal",
-            0u32,
-            "utilities-terminal",
+            replaces,
+            "worminal",
             message.title,
             glib::markup_escape_text(&message.body).to_string(),
             actions,
-            HashMap::<String, glib::Variant>::new(),
+            HashMap::from([
+                ("urgency", message.urgency.to_variant()),
+                ("desktop-entry", "worminal".to_variant()),
+            ]),
             message.expiry_ms,
         )
             .to_variant();
@@ -188,18 +209,19 @@ impl Desktop {
             5000,
             gio::Cancellable::NONE,
             move |result| {
-                if message.focus && desktop.generation.get() == generation {
+                if desktop.generation.get() == generation {
                     if let Some((id,)) = result.ok().and_then(|reply| reply.get::<(u32,)>()) {
                         let mut tracked = desktop.tracked.borrow_mut();
-                        if id != 0 {
-                            tracked.retain(|entry| entry.id != id);
+                        tracked.retain(|entry| entry.id != id && entry.id != replaces);
+                        if id != 0 && (message.focus || tab.is_some()) {
                             if tracked.len() >= MAX_TRACKED {
                                 tracked.pop_front();
                             }
                             tracked.push_back(Tracked {
                                 id,
+                                tab,
                                 token: None,
-                                activate,
+                                activate: message.focus.then_some(activate),
                             });
                         }
                     }

@@ -129,7 +129,7 @@ fn notice(text: &str) {
 pub(super) fn alert(text: &str) {
     if let Some(app) = windows().first() {
         app.notification_desktop
-            .show(super::notifications::Message::update(text), |_| {});
+            .show(None, super::notifications::Message::update(text), |_| {});
     }
 }
 /// Every link has nothing more to wait for. The only link condition an update may wait on.

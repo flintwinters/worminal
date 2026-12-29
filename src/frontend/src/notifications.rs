@@ -14,12 +14,21 @@ pub(super) const UPDATE_DURATION: Duration = Duration::from_secs(5);
 pub(super) struct Notifications {
     pending: HashMap<(u32, String), Message>,
 }
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Occasion {
+    Always,
+    Unfocused,
+    Invisible,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Message {
     title: String,
     body: String,
     focus: bool,
     expiry_ms: i32,
+    urgency: u8,
+    occasion: Occasion,
 }
 impl Default for Message {
     fn default() -> Self {
@@ -28,10 +37,20 @@ impl Default for Message {
             body: String::new(),
             focus: true,
             expiry_ms: -1,
+            urgency: 1,
+            occasion: Occasion::Always,
         }
     }
 }
 impl Message {
+    pub(super) fn should_show(&self, focused: bool, visible: bool) -> bool {
+        match self.occasion {
+            Occasion::Always => true,
+            Occasion::Unfocused => !focused,
+            Occasion::Invisible => !visible,
+        }
+    }
+
     /// Application-originated notice; it has no tab to focus, so it offers no activation action.
     pub(super) fn update(body: &str) -> Self {
         Self {
@@ -39,6 +58,7 @@ impl Message {
             body: body.into(),
             focus: false,
             expiry_ms: UPDATE_DURATION.as_millis() as i32,
+            ..Self::default()
         }
     }
 }
@@ -53,6 +73,8 @@ impl Notifications {
         let (metadata, payload) = text.split_once(';')?;
         let (mut id, mut kind, mut done, mut encoded) = ("", "title", true, false);
         let mut actions = None;
+        let mut urgency = None;
+        let mut occasion = None;
         for field in metadata.split(':') {
             let Some((key, value)) = field.split_once('=') else {
                 continue;
@@ -63,6 +85,18 @@ impl Notifications {
                 "d" => done = value != "0",
                 "e" => encoded = value == "1",
                 "a" => actions = Some(value),
+                "u" => match value.as_bytes() {
+                    [level @ b'0'..=b'2'] => urgency = Some(level - b'0'),
+                    _ => continue,
+                },
+                "o" => {
+                    occasion = Some(match value {
+                        "always" => Occasion::Always,
+                        "unfocused" => Occasion::Unfocused,
+                        "invisible" => Occasion::Invisible,
+                        _ => continue,
+                    })
+                }
                 _ => {}
             }
         }
@@ -76,7 +110,7 @@ impl Notifications {
         }
         if kind == "?" {
             return Some(Outcome::Reply(
-                format!("\x1b]99;i={id}:p=?;p=title,body:o=always:a=focus\x1b\\").into_bytes(),
+                format!("\x1b]99;i={id}:p=?;p=title,body:o=always,unfocused,invisible:u=0,1,2:a=focus\x1b\\").into_bytes(),
             ));
         }
         if !matches!(kind, "title" | "body") {
@@ -100,6 +134,12 @@ impl Notifications {
             return None;
         }
         let message = self.pending.entry(key.clone()).or_default();
+        if let Some(urgency) = urgency {
+            message.urgency = urgency;
+        }
+        if let Some(occasion) = occasion {
+            message.occasion = occasion;
+        }
         if let Some(actions) = actions {
             for action in actions.split(',') {
                 match action {
@@ -161,7 +201,8 @@ mod tests {
         assert_eq!(
             n.receive(1, b"i=q:p=?;"),
             Some(Outcome::Reply(
-                b"\x1b]99;i=q:p=?;p=title,body:o=always:a=focus\x1b\\".to_vec()
+                b"\x1b]99;i=q:p=?;p=title,body:o=always,unfocused,invisible:u=0,1,2:a=focus\x1b\\"
+                    .to_vec()
             ))
         );
         for bytes in [
@@ -202,6 +243,23 @@ mod tests {
                 ..Message::default()
             }))
         );
+    }
+    #[test]
+    fn delivery_preferences_follow_the_message_across_chunks() {
+        let mut n = Notifications::default();
+        assert_eq!(n.receive(1, b"o=unfocused:u=2:d=0;Build"), None);
+        let Some(Outcome::Show(message)) = n.receive(1, b"p=body;Finished") else {
+            panic!()
+        };
+        assert_eq!(message.urgency, 2);
+        assert!(!message.should_show(true, true));
+        assert!(message.should_show(false, true));
+        let Some(Outcome::Show(message)) = n.receive(1, b"o=invisible;Hidden") else {
+            panic!()
+        };
+        assert_eq!(message.urgency, 1);
+        assert!(!message.should_show(false, true));
+        assert!(message.should_show(false, false));
     }
     #[test]
     fn pending_storage_is_bounded() {

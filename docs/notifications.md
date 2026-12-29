@@ -19,10 +19,12 @@ Supported metadata: `i` (identifier for assembling chunks), `p=title` (default),
 Text chunks append within the same tab and identifier. Payload semicolons are preserved.
 A body without a title becomes the title. Both BEL and ST terminate commands.
 `a=focus` is the default click action; `a=-focus` disables it, including when set on an earlier chunk.
-`p=?` queries report title/body payloads, `o=always` delivery and `a=focus`.
+Use `o=unfocused` to suppress desktop delivery while typing in the tab, or `o=invisible` to suppress it
+while the tab is visible in any pane of its window. The default is `o=always`. Urgency `u=0`, `1` or `2`
+requests low, normal (default) or critical priority. A new notification asks the desktop to replace the
+previous live notification from that tab. The `p=?` query reports the supported delivery options.
 
-Activation reports, application-visible close tracking, replacement of delivered notifications, icons,
-buttons, urgency, sounds and expiry overrides are not implemented. Unknown metadata is
+Activation reports, application-visible close tracking, icons, buttons, sounds and expiry overrides are not implemented. Unknown metadata is
 ignored and unknown payload types are ignored. Desktop policy determines appearance and lifetime.
 Bodies are escaped as plain text for desktop services that interpret markup.
 

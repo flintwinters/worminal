@@ -25,9 +25,10 @@ def main():
         result = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
                                "org.freedesktop.DBus", "GetConnectionUnixProcessID",
                                GLib.Variant("(s)", (sender,)), None, Gio.DBusCallFlags.NONE, 5000, None)
-        _, _, _, title, body, actions, _, expiry = parameters.unpack()
+        _, replaces, icon, title, body, actions, hints, expiry = parameters.unpack()
         invocation.return_value(GLib.Variant("(u)", (identity,)))
-        print(json.dumps({"id": identity, "actions": actions, "title": title, "body": body,
+        print(json.dumps({"id": identity, "replaces": replaces, "icon": icon, "hints": hints,
+                          "actions": actions, "title": title, "body": body,
                           "expiry": expiry, "sender_pid": result.unpack()[0]}), flush=True)
 
     registration = bus.register_object(PATH, Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], notify, None, None)

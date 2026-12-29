@@ -114,7 +114,7 @@ fn desktop_clicks_route_once_with_tokens_and_release_closed_or_stale_targets() {
             let clicked = clicked.clone();
             let title = title.to_owned();
             let target = title.clone();
-            desktop.send(&client, Message { title, focus, ..Message::default() },
+            desktop.send(&client, None, Message { title, focus, ..Message::default() },
                 Box::new(move |token| clicked.borrow_mut().push((target, token))), desktop.reserve().unwrap());
             wait(&context, || desktop.in_flight.get() == 0);
         };

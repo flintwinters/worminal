@@ -25,22 +25,33 @@ impl App {
         match outcome {
             Some(notifications::Outcome::Show(message)) => {
                 self.alert(tab, ATTENTION_DONE);
+                let focused =
+                    self.active.get() == tab && self.window.is_active() && !self.sidebar_focused();
+                let visible = self.is_visible(tab)
+                    && self.window.is_mapped()
+                    && self.window.window().is_some_and(|window| {
+                        !window.state().contains(gtk::gdk::WindowState::ICONIFIED)
+                    });
+                if !message.should_show(focused, visible) {
+                    return;
+                }
                 let weak = Rc::downgrade(self);
-                self.notification_desktop.show(message, move |token| {
-                    if let Some(app) = weak.upgrade() {
-                        if app.closing.get()
-                            || app.replacing.get()
-                            || !app.pages.borrow().iter().any(|page| page.id == tab)
-                        {
-                            return;
+                self.notification_desktop
+                    .show(Some(tab), message, move |token| {
+                        if let Some(app) = weak.upgrade() {
+                            if app.closing.get()
+                                || app.replacing.get()
+                                || !app.pages.borrow().iter().any(|page| page.id == tab)
+                            {
+                                return;
+                            }
+                            app.select_id(tab);
+                            if let Some(token) = token {
+                                app.window.set_startup_id(&token);
+                            }
+                            crate::graphics_ffi::show_window(&app.window);
                         }
-                        app.select_id(tab);
-                        if let Some(token) = token {
-                            app.window.set_startup_id(&token);
-                        }
-                        crate::graphics_ffi::show_window(&app.window);
-                    }
-                });
+                    });
             }
             Some(notifications::Outcome::Reply(bytes)) => self.send(
                 tab,
