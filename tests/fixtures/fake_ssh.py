@@ -1,4 +1,4 @@
-"""Fake SSH for known test masters; runs the authenticated bootstrap against a private daemon."""
+"""Fake SSH for known test masters; runs the Worp peer exchange against a private daemon."""
 import os
 import re
 import sys
@@ -21,7 +21,7 @@ def run(daemon, hosts):
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", remote) or not re.fullmatch(r"[A-Za-z0-9_-]+", scope):
             sys.exit(64)
         os.execv("/usr/bin/ssh", ["/usr/bin/ssh", "-T", "-C", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-                                  master, f"env WORMINAL_SHARED_SOCKET_SCOPE={scope} " + " ".join(arguments[4:])])
+                                  master, f"env WORMINAL_SHARED_SOCKET_SCOPE={scope} " + " ".join([remote, *arguments[5:]])])
     delay = os.environ.get("WORMINAL_TEST_BRIDGE_DELAY")
     if delay:
         time.sleep(float(delay))

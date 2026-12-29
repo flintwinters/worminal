@@ -68,7 +68,7 @@ Closes use fixture daemons and never target real SSH hosts or desktop windows.
 
 ## Master connection history
 
-`./manage.py check master-history` runs kernel lease/storage checks and private native bootstrap/bridge
+`./manage.py check master-history` runs kernel lease/storage checks and private native peer/bridge
 regressions for `worminald --list-masters`. It covers catalog confirmation, multiple simultaneous views, crash
 cleanup, history persistence, scope isolation and passive empty/error/help replies. It uses project-local
 verification storage and mock SSH, without a desktop or live remote device.

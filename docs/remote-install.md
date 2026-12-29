@@ -61,14 +61,17 @@ Nodes that already have Worminal stay in step with `worminald upgrade-remote` (b
 worminald upgrade-remote felix@device
 ```
 
-Every view connection to a `--master`, including reconnects and replacement owners, checks versions immediately
-after SSH authentication. Version and configuration sync run before the bridge opens. On success these phases
-share one authenticated SSH connection. If the bootstrap responds but synchronization fails, the view tries the installed daemon on a
-fresh SSH connection, using the original bridge mode. The GUI remains responsive and background retries never prompt.
-It is symmetric:
-the node with the older Cargo version is updated from the newer one. A newer local daemon is pushed over the same
-bootstrap as `install-on-remote`; a newer remote daemon is pulled through that bootstrap run locally. A daemon that
-predates `--version` counts as older. Equal versions change nothing.
+Every master connection and explicit upgrade runs `worminald --peer` directly over SSH. The installed
+executable must be on the SSH user's PATH. Its Worp greeting supplies the version before any workspace
+access. A missing command ends the attempt with provisioning instructions. Installation is always explicit.
+
+Matching versions need neither Python nor sudo. When versions differ, the installed peers run their own
+embedded Python helpers to update the older installation by push or pull. Configuration follows on the
+same connection. Views then open the requested bridge, including on reconnect and replacement.
+
+If the installed CLI rejects `--peer` or synchronization fails after negotiation, views try the original
+bridge mode over a fresh connection. To enable sync with a peer older than 1.2.11, update that installation
+locally first. Background retries never prompt.
 
 A portable daemon is a static musl executable, so it runs on any Linux of the same CPU regardless of either side's
 glibc. Default native builds (see development.md) and older daemons are dynamically linked and only run on

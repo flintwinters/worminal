@@ -76,12 +76,11 @@ existing v2 stream protocol. Device enrollment is explicit per authority user, s
 independently of tabs; `docs/devices.md` defines membership and caller-side availability. Never add heartbeats or
 block the daemon on probes. `worminald install-on-remote` bootstraps new compatible nodes over SSH, adding the
 `worminal` command when the target has the graphics stack; see `docs/remote-install.md`. It must refuse existing
-installations/workspaces and preserve state. Version sync is also exposed as `worminald upgrade-remote`. Every GUI
-master connection first runs the shared
-update bootstrap immediately after SSH authentication, before config sync or any bridge/workspace operation.
-On success the same authenticated stream becomes the bridge. If the bootstrap responds but synchronization fails, the view tries the
-installed daemon on a fresh SSH stream. The bridge still requires compatible Worp commands and events.
-It updates whichever side has the older Cargo version, pushing or pulling the
+installations/workspaces and preserve state. Version sync is also exposed as `worminald upgrade-remote`. Master connections run
+`worminald --peer` directly. Its [Worp greeting](worp.md#peer-negotiation) precedes configuration and workspace
+access. Equal versions skip the installer. Missing executables require explicit provisioning. If an older CLI
+rejects negotiation or synchronization fails, the view tries the installed bridge on a fresh SSH stream.
+Version sync updates whichever side has the older Cargo version, pushing or pulling the
 daemon with atomic replacement so the running daemon's watch hands live shells to the new file. It currently needs the
 same CPU, sudo and /usr/local on both sides. It compares only the Cargo version, so
 bump it with any change remote daemons must receive; equal versions never upgrade.

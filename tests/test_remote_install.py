@@ -131,6 +131,8 @@ class RemoteCommandTest(unittest.TestCase):
         self.prefix.mkdir(mode=0o700)
         self.env = {**os.environ, 'PATH': str(self.root)+os.pathsep+os.environ['PATH'],
                     'WORMINAL_TEST_PREVIEW_DAEMON': str(DAEMON),
+                    'WORMINAL_CONFIG': str(self.root/'config/worminal.yaml'),
+                    'XDG_STATE_HOME': str(self.root/'state'), 'XDG_CONFIG_HOME': str(self.root/'config'),
                     'WORMINAL_TEST_INSTALL_PREFIX': str(self.prefix), 'XDG_CACHE_HOME': str(self.root/'cache')}
         # Execute the actual embedded bootstrap against an isolated target prefix. sudo
         # is a local fixture: it runs the publisher as this test user, never escalates.
@@ -323,7 +325,6 @@ class RemoteCommandTest(unittest.TestCase):
     def connect_environment(self):
         from workspace_protocol import stop_workspace
         env = {**self.env, 'WORMINAL_SHARED_SOCKET_SCOPE': self.root.name,
-                'XDG_STATE_HOME': str(self.root/'state'), 'XDG_CONFIG_HOME': str(self.root/'config'),
                 'WORMINAL_TEST_SSH_TRACE': str(self.root/'ssh-trace')}
         self.addCleanup(stop_workspace, env)
         return env
@@ -347,7 +348,11 @@ class RemoteCommandTest(unittest.TestCase):
         (self.prefix/'bin').mkdir()
         shutil.copy2(DAEMON, self.prefix/'bin/worminald')
         (self.root/'python3').write_text('#!/bin/sh\nexit 127\n')
-        self.assertTrue(self.upgrade()['current'])
+        self.env = self.connect_environment()
+        result = self.upgrade()
+        self.assertTrue(result['current'])
+        self.assertTrue(result['config']['ok'], result)
+        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated'])
 
     def test_authenticated_connect_finishes_update_before_forwarding_queued_view_input(self):
         from workspace_protocol import send, wait_kind, stop_workspace

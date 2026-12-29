@@ -48,7 +48,7 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::other(message.into())
 }
 
-pub(super) fn receive(reader: &mut impl Read) -> io::Result<Value> {
+fn receive(reader: &mut impl Read) -> io::Result<Value> {
     let mut bytes = Vec::new();
     for _ in 0..HEADER_LIMIT {
         let mut byte = [0];
@@ -301,8 +301,13 @@ fn start(stream: &mut UnixStream, program: &str) -> io::Result<()> {
 
 /// Bring whichever of this node and `endpoint` runs the older daemon up to the newer one.
 fn upgrade(endpoint: &str) -> io::Result<Value> {
-    let (mut stream, _child, result) = crate::remote_connect::synchronize(endpoint, None)?;
-    worminal_protocol::worp::peer::Message::Finish.send(&mut stream)?;
+    let (mut stream, _child, mut result) = crate::remote_connect::synchronize(endpoint, None)?;
+    result["config"] = crate::remote_connect::exchange_config(endpoint, &mut stream)
+        .and_then(|config| {
+            worminal_protocol::worp::peer::Message::Finish.send(&mut stream)?;
+            Ok(config)
+        })
+        .unwrap_or_else(failure);
     Ok(result)
 }
 
@@ -471,20 +476,7 @@ pub fn run(arguments: &[OsString], upgrading: bool) -> io::Result<i32> {
             }),
         _ => Err(invalid("Run worminald install-on-remote --help for usage.")),
     };
-    let mut result = result.unwrap_or_else(failure);
-    if upgrading && result.get("ok").and_then(Value::as_bool) != Some(false) {
-        // Settings follow versions: once both sides run compatible code, merge their worminal.yaml.
-        // A failed sync is reported beside the upgrade result but never fails the upgrade.
-        if let [endpoint] = arguments {
-            result["config"] = endpoint
-                .to_str()
-                .ok_or_else(|| invalid("SSH endpoint must be UTF-8."))
-                .and_then(|endpoint| {
-                    crate::config_sync::run(endpoint, worminal_config::sync::Prefer::Neither)
-                })
-                .unwrap_or_else(|error| json!({"ok": false, "error": error.to_string()}));
-        }
-    }
+    let result = result.unwrap_or_else(failure);
     if upgrading
         && (result.get("current").is_none()
             || result["config"]["conflicts"]

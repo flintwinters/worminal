@@ -104,7 +104,7 @@ commands! {
         HandoffReceiver ["--handoff-receiver"] "" => "Internal daemon ownership transfer receiver.";
         SshChild ["--ssh-child"] "OWNER_PID PROGRAM ARG..." => "Internal lifetime-guarded SSH child.";
         ConnectMaster ["--connect-master"] "HOST BRIDGE_MODE" =>
-            "Internal authenticated master connection bootstrap.";
+            "Internal authenticated master connection.";
     }
     Api("worminald api help", "worminald api") {
         Help ["help", "--help", "-h"] "[TOPIC]|search QUERY..." => "Show references or fuzzy-search all CLI commands and options.";

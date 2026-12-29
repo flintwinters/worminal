@@ -415,7 +415,7 @@ def check_master_history():
 
 @checks.command("remote-install")
 def check_remote_install():
-    """Check native remote bootstrap and authenticated view ordering on private mock-SSH targets."""
+    """Check remote provisioning, Worp peer negotiation and view ordering over private mock SSH."""
     raise typer.Exit(run_remote_checks("test_remote_install.py"))
 
 

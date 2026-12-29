@@ -28,11 +28,11 @@ pub fn peer(scope: &[u8]) -> io::Result<i32> {
         request = Message::receive(&mut input)?;
     }
     match request {
-        Message::Finish => return Ok(0),
         Message::Config => config_sync::exchange()?,
         _ => return Err(io::Error::other("Expected configuration exchange.")),
     }
     let existing = match Message::receive(input)? {
+        Message::Finish => return Ok(0),
         Message::Bridge => false,
         Message::BridgeExisting => true,
         _ => return Err(io::Error::other("Expected a workspace bridge.")),
@@ -61,8 +61,14 @@ pub(super) fn synchronize(
         Ok(_) => return Err(io::Error::other("Expected the Worp peer version.")),
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
             let detail = match child.exit_code(Duration::from_secs(1)) {
-                Some(127) => format!("worminald is unavailable on {endpoint}. Run worminald install-on-remote {endpoint} to provision it."),
-                Some(2) => return Err(io::Error::new(io::ErrorKind::Unsupported, "Installed worminald predates Worp peer negotiation. Update it on the remote host.")),
+                Some(127) => return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("worminald is unavailable on {endpoint}. Check PATH or run worminald install-on-remote {endpoint}."),
+                )),
+                Some(2) => return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "Installed worminald predates Worp peer negotiation. Update it on the remote host.",
+                )),
                 _ => format!("SSH did not start worminald on {endpoint}."),
             };
             return Err(io::Error::new(io::ErrorKind::NotConnected, detail));
@@ -129,6 +135,12 @@ pub(crate) fn link(
     match synchronized_bridge(endpoint, existing, executable.as_os_str()) {
         Ok(connection) => Ok(connection),
         Err(error) => {
+            if error.kind() == io::ErrorKind::NotFound {
+                if let Some(report) = report {
+                    let _ = writeln!(report, "{error}");
+                }
+                return Err(error);
+            }
             if error.kind() == io::ErrorKind::NotConnected {
                 if let Some(report) = report {
                     let _ = writeln!(report, "{} {endpoint}: {error}", ssh::UNREACHABLE_REPORT);
@@ -147,6 +159,12 @@ pub(crate) fn link(
     }
 }
 
+pub(super) fn exchange_config(endpoint: &str, stream: &mut UnixStream) -> io::Result<Value> {
+    Message::Config.send(&mut *stream)?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    config_sync::exchange_with(endpoint, Prefer::Neither, &mut reader, stream)
+}
+
 fn synchronized_bridge(
     endpoint: &str,
     existing: bool,
@@ -156,9 +174,7 @@ fn synchronized_bridge(
     if result.get("current").is_none() {
         crate::process::diagnostic(&format!("Remote upgrade: {result}"));
     }
-    Message::Config.send(&mut stream)?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let config = config_sync::exchange_with(endpoint, Prefer::Neither, &mut reader, &mut stream)?;
+    let config = exchange_config(endpoint, &mut stream)?;
     if config["conflicts"]
         .as_array()
         .is_some_and(|c| !c.is_empty())
