@@ -9,6 +9,9 @@ pub fn background(shell: libc::pid_t, foreground: libc::pid_t) -> bool {
         return false;
     };
     children.split_whitespace().any(|pid| {
+        if pid.parse::<libc::pid_t>() == Ok(foreground) {
+            return false;
+        }
         fs::read_to_string(format!("/proc/{pid}/stat"))
             .ok()
             .is_some_and(|stat| background_stat(&stat, shell, foreground))

@@ -245,6 +245,18 @@ fn user() -> io::Result<User> {
     }
 }
 
+pub fn local_user() -> Option<Vec<u8>> {
+    static NAME: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    if let Some(name) = NAME.get() {
+        return Some(name.clone());
+    }
+    let name = user().ok()?.name.into_vec();
+    if name.is_empty() {
+        return None;
+    }
+    Some(NAME.get_or_init(|| name).clone())
+}
+
 pub struct PinnedProcess {
     pid: libc::pid_t,
     handle: Option<OwnedFd>,

@@ -184,8 +184,9 @@ fn a_foreground_ssh_client_labels_the_tab_with_its_user() {
         thread::sleep(Duration::from_millis(10));
         tab.refresh_directory(1);
     }
-    assert_eq!(tab.ssh_user.as_deref(), Some(&crate::ssh::local_user()[..]));
-    assert_eq!(tab.label(), crate::ssh::local_user());
+    let login = crate::process::local_user().unwrap();
+    assert_eq!(tab.ssh_user.as_ref(), Some(&login));
+    assert_eq!(tab.label(), login);
     assert!(tab.regroup && tab.catalog_dirty);
     let field =
         worminal_protocol::worp::events::directory_field(&tab.directory, tab.ssh_user.as_deref());
