@@ -216,6 +216,55 @@ compact_scrollback(void)
 	worminal_engine_destroy(engine);
 }
 
+static size_t allocation_calls, requested_bytes;
+
+void *__real_malloc(size_t);
+void *__real_calloc(size_t, size_t);
+void *__real_realloc(void *, size_t);
+
+void *
+__wrap_malloc(size_t bytes)
+{
+	allocation_calls++;
+	requested_bytes += bytes;
+	return __real_malloc(bytes);
+}
+
+void *
+__wrap_calloc(size_t count, size_t bytes)
+{
+	allocation_calls++;
+	requested_bytes += count * bytes;
+	return __real_calloc(count, bytes);
+}
+
+void *
+__wrap_realloc(void *ptr, size_t bytes)
+{
+	allocation_calls++;
+	requested_bytes += bytes;
+	return __real_realloc(ptr, bytes);
+}
+
+static size_t
+resize_allocations(int history)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(100, 40, &engine) == WORMINAL_OK);
+	for (int i = 0; i < history + 39; i++)
+		feed(engine, i % 2 ? "0123456789abcdefghijklmnopqrstuvwxyz0123456789\r\n"
+		                   : "\033[32mcolored output\033[0m\r\n", 1);
+	assert(engine->term.histlen == history);
+	allocation_calls = requested_bytes = 0;
+	assert(worminal_engine_resize(engine, 120, 40) == WORMINAL_OK);
+	size_t calls = allocation_calls;
+	printf("resize history=%d allocation_calls=%zu requested_bytes=%zu\n",
+	       history, calls, requested_bytes);
+	assert(engine->term.histlen == history);
+	worminal_engine_destroy(engine);
+	return calls;
+}
+
 static void
 resize_scrollback(void)
 {
@@ -502,6 +551,8 @@ main(void)
 	snapshot_validation();
 	compact_scrollback();
 	resize_scrollback();
+	resize_allocations(10);
+	resize_allocations(10000);
 	clear_scrollback();
 	borrowed_selection();
 	hyperlinks();

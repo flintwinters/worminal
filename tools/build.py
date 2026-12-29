@@ -255,7 +255,7 @@ class Builder:
         elif target == "build/engine_test":
             self.program(target, ["tests/engine.c", *(f"src/{s}" for s in ENGINE)],
                          variant="engine-test", flags=["-O1", "-g", "-fsanitize=address,undefined"],
-                         libs=["-fsanitize=address,undefined", "-lm"])
+                         libs=["-fsanitize=address,undefined", "-lm", "-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc"])
         elif target == "build/browser_cpu.so":
             self.program(target, ["tests/browser_cpu.c"], variant="browser-cpu", flags=["-fPIC"],
                          libs=["-shared", "-lrt"])
