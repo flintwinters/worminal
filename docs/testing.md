@@ -30,7 +30,8 @@ exceed tightened limits. Use `check perf --limits PATH` for a machine-specific p
 ## Memory attribution
 
 `./manage.py measure memory` compares one and 13 quiet tabs on private Xvfb under Worminal's X11 default
-and GTK's GL policy (`GDK_GL=`). It records anonymous memory as GTK loads settings, creates a window,
+and GTK's GL policy (`GDK_GL=`). It samples again after visiting every tab and returning to the first,
+checking each screen by its color. It records anonymous memory as GTK loads settings, creates a window,
 shows a label and releases unused heap pages on glibc. A separate X11 program draws text with Cairo and
 Pango. These reference windows isolate toolkit costs and omit terminal behavior and browser integration.
 `build/checks/memory-breakdown.json` includes resident and anonymous KiB by mapping. RSS includes anonymous

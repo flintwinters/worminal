@@ -82,7 +82,14 @@ def pixels(window):
         return None
 
 
-def ready(window, color=0x112233):
+INITIAL_COLOR = 0x112233
+
+
+def saved_color(index):
+    return 0x100000 + index
+
+
+def ready(window, color=INITIAL_COLOR):
     size = window.get_geometry()
     data = image_bytes(window.get_image(size.width // 2, size.height // 2, 1, 1, X.ZPixmap, 0xffffffff))
     # A mapped window can still lack a readable pixel.
@@ -102,7 +109,7 @@ def capture_failure(window):
         pass  # Preserve the original failure even if its window has disappeared.
 
 
-def launch(env, connection, title, log, color=0x112233, history=False, master=None, cwd=None, prefix=()):
+def launch(env, connection, title, log, color=INITIAL_COLOR, history=False, master=None, cwd=None, prefix=()):
     started = time.monotonic_ns()
     command = [env.get("WORMINAL_TEST_REMOTE_ECHO", str(ROOT / "build/latency_echo")), "--color", f"{color:06x}",
                *(["--history"] if history else [])]
@@ -287,7 +294,7 @@ def seed_tabs(env, connection, count, log, master=None, labels=None, *, existing
             if labels:
                 cwd = labels / f"project-{index:05d}"
                 cwd.mkdir(exist_ok=True)
-            process, _, _ = launch(env, connection, title, log, color=0x100000 + index, master=master, cwd=cwd)
+            process, _, _ = launch(env, connection, title, log, color=saved_color(index), master=master, cwd=cwd)
             if owner is None and not existing_tabs:
                 owner = process
             else:

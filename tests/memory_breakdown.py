@@ -7,11 +7,11 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from Xlib import display
+from Xlib import X, XK, display
 from perf_metrics import memory, workspace_pid
 from runtime import CHECKS, ROOT
-from visible_latency import launch, seed_tabs, stop
-from x11 import isolated_display, private_session
+from visible_latency import INITIAL_COLOR, launch, ready, saved_color, seed_tabs, stop, wait_for
+from x11 import isolated_display, keypress, private_session
 
 
 def breakdown(pid):
@@ -67,12 +67,21 @@ def measure(tabs, allow_gl):
         connection = display.Display(env["DISPLAY"])
         owner = None
         try:
-            owner, _, _ = launch(env, connection, "Memory", log)
+            owner, window, _ = launch(env, connection, "Memory", log)
             daemon = workspace_pid(env)
             for count in dict.fromkeys((1, tabs)):
                 seed_tabs(env, connection, count - 1, log, existing_tabs=1)
                 time.sleep(1)
                 result["tabs"][str(count)] = dict(gui=breakdown(owner.pid), daemon=breakdown(daemon))
+            if tabs > 1:
+                window.set_input_focus(X.RevertToParent, X.CurrentTime)
+                connection.sync()
+                for index in range(tabs):
+                    color = saved_color(index) if index < tabs - 1 else INITIAL_COLOR
+                    keypress(connection, XK.XK_Control_L, XK.XK_Tab)
+                    wait_for(lambda color=color: ready(window, color))
+                time.sleep(1)
+                result["tabs"]["after_cycle"] = dict(gui=breakdown(owner.pid), daemon=breakdown(daemon))
         finally:
             if owner:
                 stop(owner)
