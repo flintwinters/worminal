@@ -7,7 +7,7 @@ use std::{
     io::{self, BufReader, Read, Write},
     net::Shutdown,
     os::{
-        fd::{AsFd, OwnedFd},
+        fd::{AsFd, BorrowedFd, OwnedFd},
         unix::net::UnixStream,
     },
     process::{Command, Stdio},
@@ -28,7 +28,7 @@ const HEADER_LIMIT: usize = 16384;
 pub(crate) const UPGRADE_HELP: &str = "Usage: worminald upgrade-remote SSH_ENDPOINT\n\
 Make this node and an installed peer run the same worminald, whichever is older.\n\
 Compares Cargo versions; a newer local daemon is pushed to the peer, a newer peer daemon is pulled here.\n\
-Both sides must be Linux on the same CPU, with Python 3 and non-interactive sudo, installed in /usr/local.\n\
+Requires worminald --peer on both nodes. Changing versions needs matching Linux CPUs, Python 3, non-interactive sudo and /usr/local.\n\
 Files are replaced atomically; a running daemon hands its shells to the new file without restarting them.\n\
 Views update immediately after SSH authentication, before opening the bridge.\n";
 pub(crate) const HELP: &str = "Usage: worminald install-on-remote SSH_ENDPOINT\n\
@@ -127,7 +127,7 @@ fn layout() -> Value {
     layout
 }
 
-pub(super) fn code(mode: &str) -> String {
+fn code(mode: &str) -> String {
     format!(
         "import json\nLAYOUT=json.loads({})\nMODE={}\nSOURCE={}\nexec(SOURCE)\n",
         serde_json::to_string(&layout().to_string()).unwrap(),
@@ -155,7 +155,7 @@ fn compare(theirs: Option<&str>, ours: &str) -> io::Result<Ordering> {
 
 fn install(endpoint: &str) -> io::Result<Value> {
     validate_endpoint(endpoint)?;
-    let (mut stream, _child) = ssh::connect_python(endpoint.as_ref(), None)?;
+    let (mut stream, _child) = ssh::connect_python(endpoint.as_ref())?;
     start(&mut stream, &code("install"))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let ready = receive(&mut reader)?;
@@ -288,24 +288,24 @@ fn push(
     Ok(result)
 }
 
-pub(super) fn start(stream: &mut UnixStream, program: &str) -> io::Result<()> {
+pub(super) fn timeouts(stream: &UnixStream) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(120)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(120)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(120)))
+}
+
+fn start(stream: &mut UnixStream, program: &str) -> io::Result<()> {
+    timeouts(stream)?;
     let frame = serde_json::to_string(program)?;
     writeln!(stream, "{frame}").map_err(|error| io::Error::new(io::ErrorKind::NotConnected, error))
 }
 
 /// Bring whichever of this node and `endpoint` runs the older daemon up to the newer one.
 fn upgrade(endpoint: &str) -> io::Result<Value> {
-    validate_endpoint(endpoint)?;
-    let (mut stream, _child) = ssh::connect_python(endpoint.as_ref(), None)?;
-    start(&mut stream, &code("upgrade"))?;
-    let mut result = upgrade_stream(&mut stream)?;
-    result["endpoint"] = json!(endpoint);
+    let (mut stream, _child, result) = crate::remote_connect::synchronize(endpoint, None)?;
+    worminal_protocol::worp::peer::Message::Finish.send(&mut stream)?;
     Ok(result)
 }
 
-/// Version negotiation is shared by the explicit command and the authenticated view gate.
 pub(super) fn upgrade_stream(stream: &mut UnixStream) -> io::Result<Value> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let ready = receive(&mut reader)?;
@@ -398,18 +398,30 @@ fn pull(
     result
 }
 
+fn run_installer(mode: &str, output: BorrowedFd<'_>) -> io::Result<libc::pid_t> {
+    let mut script = crate::handoff_io::memory_file(c"worminal-update")?;
+    script.write_all(code(mode).as_bytes())?;
+    crate::handoff_io::seal(&mut script)?;
+    spawn::start(
+        &[CString::new("python3")?, CString::new("/proc/self/fd/3")?],
+        &[(script.as_fd(), 3), (output, 1)],
+        false,
+    )
+}
+
+pub(super) fn upgrade_peer() -> io::Result<()> {
+    let status = spawn::wait(run_installer("upgrade", io::stdout().as_fd())?)?;
+    if status != 0 {
+        return Err(invalid("Peer upgrade failed."));
+    }
+    Ok(())
+}
+
 /// The bootstrap downloads and publishes on this node; it reports one result line.
 /// Stdin stays the caller's so sudo can ask on a terminal.
 fn download_latest() -> io::Result<Value> {
-    let mut script = crate::handoff_io::memory_file(c"worminal-update")?;
-    script.write_all(code("update").as_bytes())?;
-    crate::handoff_io::seal(&mut script)?;
     let (output, writer) = io::pipe()?;
-    let pid = spawn::start(
-        &[CString::new("python3")?, CString::new("/proc/self/fd/3")?],
-        &[(script.as_fd(), 3), (writer.as_fd(), 1)],
-        false,
-    )?;
+    let pid = run_installer("update", writer.as_fd())?;
     drop(writer);
     let result = receive(&mut BufReader::new(output));
     spawn::wait(pid)?;

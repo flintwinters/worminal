@@ -179,6 +179,10 @@ impl Child {
             );
         }
     }
+    pub fn exit_code(&self, timeout: std::time::Duration) -> Option<i32> {
+        let status = self.exit.recv_timeout(timeout).ok()?.ok()?;
+        libc::WIFEXITED(status).then(|| libc::WEXITSTATUS(status))
+    }
     pub fn exited(&self) -> bool {
         let mut poll = libc::pollfd {
             fd: self.identity.as_raw_fd(),

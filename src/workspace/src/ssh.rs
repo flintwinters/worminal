@@ -82,14 +82,23 @@ pub fn connect_bridge_guarded(
     } else {
         b"--bridge"
     };
-    connect_program_with_guard(master, b"/usr/local/bin/worminald", &[bridge], Some(guard))
+    connect_program_with_guard(master, WORKSPACE_DAEMON.to_bytes(), &[bridge], Some(guard))
+}
+
+pub fn connect_peer(master: &OsStr, guard: Option<&OsStr>) -> io::Result<(UnixStream, Child)> {
+    connect_program_with_guard(
+        master,
+        WORKSPACE_DAEMON.to_bytes(),
+        &[crate::cli_schema::Daemon::Peer.name().as_bytes()],
+        guard,
+    )
 }
 
 pub const PYTHON_LOADER: &str = "import json,sys;exec(json.loads(sys.stdin.buffer.readline()))";
 
-pub fn connect_python(master: &OsStr, guard: Option<&OsStr>) -> io::Result<(UnixStream, Child)> {
+pub fn connect_python(master: &OsStr) -> io::Result<(UnixStream, Child)> {
     let loader = format!("'{PYTHON_LOADER}'");
-    connect_program_with_guard(master, b"python3", &[b"-c", loader.as_bytes()], guard)
+    connect_program(master, b"python3", &[b"-c", loader.as_bytes()])
 }
 
 /// `worminald --connect-master` writes a connection diagnostic to this descriptor, when present,

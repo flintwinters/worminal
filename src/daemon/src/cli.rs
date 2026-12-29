@@ -411,6 +411,7 @@ fn service_command(scope: &[u8], command: Option<Daemon>) -> io::Result<Option<i
             process::prepare_service()?;
             crate::service::receive_upgrade(scope, command == Some(Daemon::HandoffReceiver))?;
         }
+        Some(Daemon::Peer) => return crate::remote_connect::peer(scope).map(Some),
         Some(Daemon::Bridge | Daemon::BridgeExisting) => {
             bridge(scope, command == Some(Daemon::BridgeExisting))?;
         }

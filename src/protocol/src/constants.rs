@@ -179,3 +179,4 @@ pub const WIRE_BROWSE_DIRECTORY: u32 = 47;
 /// Negotiated catalog title update. Body is one title string; packet tab identifies its record.
 pub const WIRE_TITLE: u32 = 48;
 pub const WIRE_FEATURE_TITLE: u32 = 1 << 13;
+pub const WIRE_PEER: u32 = 49;

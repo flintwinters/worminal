@@ -8,6 +8,7 @@ pub mod commands;
 pub mod devices;
 pub mod events;
 pub mod launch;
+pub mod peer;
 pub mod session;
 pub mod stream;
 pub mod tabs;

@@ -110,7 +110,7 @@ class MasterHistoryTest(unittest.TestCase):
 
     def test_failed_authentication_and_invalid_catalogs_are_not_history(self):
         result = subprocess.run([str(DAEMON), '--connect-master', 'never-connected', '--bridge'],
-                                env={**self.env, 'WORMINAL_TEST_INSTALL_SCENARIO': 'missing-python'},
+                                env={**self.env, 'WORMINAL_TEST_INSTALL_SCENARIO': 'authentication'},
                                 input=b'', capture_output=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.listing(), [])

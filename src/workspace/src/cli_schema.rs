@@ -92,6 +92,7 @@ commands! {
         CloseMaster ["--close-master"] "HOST" => "Close this master connection's tabs; terminates their programs.";
         Recover ["recover"] "list | restore ID" => "List saved tab checkpoints or reopen one alongside live tabs.";
         Serve ["--serve"] "" => "Run the persistent workspace service.";
+        Peer ["--peer"] "" => "Negotiate Worp version sync, configuration and workspace access on stdio.";
         Bridge ["--bridge"] "" => "Bridge stdin/stdout to a workspace, starting it if absent.";
         BridgeExisting ["--bridge-existing"] "" => "Bridge to an existing workspace without starting it.";
         Stop ["--stop"] "" => "Stop the workspace service and its programs.";
