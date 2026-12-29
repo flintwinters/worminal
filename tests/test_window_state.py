@@ -107,7 +107,7 @@ class WindowStateTest(unittest.TestCase):
 
                     self.wait_for(lambda: current(first), "first tab")
                     window = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--name",
-                                                      "^Alt tab fixture$"], env=env, text=True).splitlines()[0]
+                                                      "^worminal$"], env=env, text=True).splitlines()[0]
                     key("windowfocus", "--sync", window)
                     key("key", "ctrl+t")
                     self.wait_for(lambda: current(first), "second tab")
@@ -181,7 +181,7 @@ class WindowStateTest(unittest.TestCase):
 
                     self.wait_for(lambda: directory(first), "initial full directory")
                     window = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--name",
-                                                      "^Window state fixture$"], env=env, text=True).splitlines()[0]
+                                                      "^worminal$"], env=env, text=True).splitlines()[0]
 
                     def key(*args):
                         subprocess.run(["xdotool", *args], env=env, check=True, timeout=3)
@@ -236,11 +236,9 @@ class WindowStateTest(unittest.TestCase):
                             row[1] and (row[0] == original_id) == original for row in rows)
 
                     self.wait_for(lambda: focused_window(False), "second window focus")
-                    second_title = subprocess.check_output(["xdotool", "getwindowname", second_window],
-                                                           env=env, text=True).strip()
                     key("windowfocus", "--sync", window)
                     self.wait_for(lambda: focused_window(True), "focus returning to first window")
-                    close_window(env, second_title)
+                    close_window(env, window=second_window)
                     self.wait_for(lambda: directory(second), "closed window removed from snapshot")
                     subprocess.run([str(runtime_binary("worminald")), "--stop"], env=env, check=True, timeout=3)
                     self.wait_for(lambda: directory("", False), "disconnected unavailability")

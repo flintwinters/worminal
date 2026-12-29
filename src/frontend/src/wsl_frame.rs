@@ -77,11 +77,6 @@ pub(crate) fn style(window: gtk::Window) -> gtk::Window {
     let bar = gtk::HeaderBar::new();
     bar.set_show_close_button(true);
     bar.set_title(window.title().as_deref());
-    // A custom titlebar does not follow later window titles (tab and shell changes) by itself.
-    window.connect_title_notify({
-        let bar = bar.clone();
-        move |window| bar.set_title(window.title().as_deref())
-    });
     // WSLg's own frame offers maximize; the replacement keeps it (Weston draws no frame to fall back on).
     bar.set_decoration_layout(Some(":minimize,maximize,close"));
     let fullscreen =

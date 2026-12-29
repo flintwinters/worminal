@@ -19,7 +19,7 @@ import tempfile
 import time
 
 from http_fixture import serving
-from x11 import isolated_display
+from x11 import isolated_display, tab_title, windows_for_tab
 from tools.paths import socket_directory
 from workspace_protocol import send as wire_send, wait_kind as wire_wait, service_pid
 
@@ -210,15 +210,13 @@ def broker_check(env, url, log, daemon):
     def window(name):
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            result = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^" + name + "$"],
-                                    env=env, capture_output=True, text=True)
-            if result.returncode == 0: return result.stdout.splitlines()[0]
+            if found := windows_for_tab(env, name):
+                return found[0]
             time.sleep(.01)
         windows = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(first.pid)],
                                  env=env, capture_output=True, text=True).stdout.splitlines()
-        names = [subprocess.run(["xdotool", "getwindowname", window], env=env, capture_output=True,
-                                text=True).stdout.strip() for window in windows]
-        focused = subprocess.run(["xdotool", "getwindowfocus", "getwindowname"], env=env, capture_output=True,
+        names = [tab_title(env, window) for window in windows]
+        focused = subprocess.run(["xdotool", "getwindowfocus"], env=env, capture_output=True,
                                  text=True).stdout.strip()
         raise RuntimeError(f"Missing broker window: {name}; visible owner titles: {names!r}; "
                            f"focused: {focused!r}")
@@ -260,7 +258,7 @@ def broker_check(env, url, log, daemon):
         key("key", "--clearmodifiers", "ctrl+9")
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            name = subprocess.check_output(["xdotool", "getwindowname", terminal_window], env=env, text=True).strip()
+            name = tab_title(env, terminal_window)
             if name == "Edited:shared-state": break
             time.sleep(.01)
         else: raise RuntimeError("Browser state was not shared with the independently launched window")

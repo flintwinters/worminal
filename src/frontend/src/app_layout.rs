@@ -360,7 +360,6 @@ impl App {
                 // DOM from the window using it, and that window's keyboard input would then go nowhere.
                 self.active.set(tab);
                 self.show_page(tab);
-                self.show_title(tab);
             } else {
                 self.select_id(tab);
             }

@@ -378,7 +378,7 @@ impl App {
         if let Some(name) = &config.name {
             window.set_widget_name(name);
         }
-        window.set_title(&config.title);
+        window.set_title("worminal");
         window.set_default_size(1000, 600);
         window.set_resizable(!config.fixed);
         crate::wsl_frame::style(window)
@@ -518,22 +518,10 @@ impl App {
             .find(|page| page.id == id)
             .and_then(|page| page.terminal.clone())
     }
-    fn show_title(&self, id: u32) {
-        let title = self
-            .pages
-            .borrow()
-            .iter()
-            .find(|page| page.id == id)
-            .map(|page| page.title.clone());
-        if let Some(title) = title {
-            self.window.set_title(&title);
-        }
-    }
     fn activate(self: &Rc<Self>, id: u32) {
         self.clear_browser_hover();
         self.active.set(id);
         self.show_page(id);
-        self.show_title(id);
         if self.replacing.get() {
             self.refresh_tabs();
             window_state::changed_soon();
@@ -893,13 +881,8 @@ impl App {
             .borrow()
             .iter()
             .find(|page| page.id == chosen)
-            .map(|page| {
-                (
-                    page.title.clone(),
-                    initial_claim && (!page.browser || page.view.borrow().is_some()),
-                )
-            });
-        if let Some((title, reclaim)) = selected {
+            .map(|page| initial_claim && (!page.browser || page.view.borrow().is_some()));
+        if let Some(reclaim) = selected {
             self.clear_message();
             // Reclaim terminal controllers after reconnect, but preserve the existing local browser owner.
             // A mirror must not pull its live DOM into another window just because its socket was replaced.
@@ -912,8 +895,6 @@ impl App {
             }
             if changed {
                 self.activate(chosen);
-            } else if self.window.title().as_deref() != Some(title.as_str()) {
-                self.window.set_title(&title);
             }
         } else if closed != 0 && self.awaited.borrow().is_none() && link.pending_tabs.get() == 0 {
             // A window still waiting for a master's tabs keeps open while the other hosts' tabs close.
@@ -937,6 +918,8 @@ impl App {
         }
         if refresh || initial_claim || reconnected {
             self.refresh_tabs();
+        } else {
+            self.trace_selection();
         }
         if refresh || initial_claim || reconnected || active != self.active.get() {
             window_state::changed();

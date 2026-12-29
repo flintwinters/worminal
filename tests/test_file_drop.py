@@ -8,7 +8,7 @@ import time
 import unittest
 
 from runtime import ROOT, CHECKS, runtime_binary, window, stop_application
-from test_keys import read_bytes, wait_title
+from test_keys import READY_CURSOR, READY_SEQUENCE, read_bytes, wait_selected_tab
 from test_window_activation import wait_for
 from test_window_state import private_bus
 from tools import muffin
@@ -31,7 +31,7 @@ class FileDropTest(unittest.TestCase):
                     ['xprop', '-root', '_NET_SUPPORTING_WM_CHECK'], env=env), 'window manager startup')
                 title = 'External file drop terminal'
                 mode = b'\033[?2004h' if bracketed else b'\033[?2004l'
-                mode += f'\033]2;{title} ready\a'.encode()
+                mode += READY_SEQUENCE.encode()
                 escaped = ''.join(f'\\{byte:03o}' for byte in mode)
                 app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', title, '-o', '-',
                                         '-e', '/bin/sh', '-c',
@@ -39,7 +39,7 @@ class FileDropTest(unittest.TestCase):
                                        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 cleanup.callback(stop_application, app)
                 target = window(env, app)
-                wait_title(env, target, title + ' ready')
+                wait_selected_tab(env, target, title, cursor=READY_CURSOR)
                 self.assertEqual(read_bytes(app.stdout, len(mode) + 1), mode + b'R')
                 paths = [Path(directory) / 'file with spaces', Path(directory) / "quote'$file"]
                 for path in paths:

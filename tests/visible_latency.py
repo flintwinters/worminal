@@ -27,7 +27,7 @@ from Xlib.ext import xtest
 from rich.console import Console
 from rich.table import Table
 
-from x11 import close_window, input_method, isolated_display
+from x11 import close_window, input_method, isolated_display, selection
 from perf_metrics import descendants, memory, startup_usage
 from workspace_protocol import send, wait_kind
 
@@ -48,7 +48,7 @@ def wait_for(probe):
 def find_window(connection, title):
     for window in connection.screen().root.query_tree().children:
         try:
-            if window.get_wm_name() == title and window.get_attributes().map_state == X.IsViewable:
+            if selection(window)[1] == title and window.get_attributes().map_state == X.IsViewable:
                 return window
         except error.BadWindow:
             continue  # A previous launch can finish closing after query_tree.

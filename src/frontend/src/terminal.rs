@@ -203,6 +203,9 @@ impl Terminal {
         self.0.state.borrow_mut().viewport.release();
         self.0.widget.queue_draw();
     }
+    pub fn cursor_style(&self) -> u32 {
+        self.0.state.borrow().cursor
+    }
     pub fn configure(&self, mode: u32, cursor: u32, palette_changed: bool) {
         let damage = {
             let mut state = self.0.state.borrow_mut();

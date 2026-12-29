@@ -15,7 +15,7 @@ from preview import profile, service
 from test_keys import read_through
 from test_window_activation import wait_for
 from test_window_state import private_bus
-from x11 import isolated_display
+from x11 import isolated_display, tab_title
 
 ROOT = Path(__file__).resolve().parent.parent
 import sys
@@ -57,7 +57,7 @@ class NotificationTests(unittest.TestCase):
             origin_shell = int(read_through(app.stdout, b"\n").strip().split(b":")[-1])
             origin = window(env, app)
             output("xdotool", "windowactivate", "--sync", origin, "key", "ctrl+shift+t")
-            wait_for(lambda: output("xdotool", "getwindowname", origin) == "Worminal", "second tab selection")
+            wait_for(lambda: tab_title(env, origin) == "Worminal", "second tab selection")
             subprocess.run([str(runtime_binary("worminal-rust")), "-T", "Other window", "-e", "/bin/cat"],
                            env=env, stdout=log, stderr=log, check=True, timeout=10)
             def other_window():
@@ -86,13 +86,13 @@ class NotificationTests(unittest.TestCase):
 
             click(replacement["id"])
             wait_for(lambda: output("xdotool", "getwindowfocus") == origin, "notification window activation")
-            self.assertEqual(output("xdotool", "getwindowname", origin), "Notification origin")
+            self.assertEqual(tab_title(env, origin), "Notification origin")
             # Keep a second notification alive, then close its origin. A late click must not
             # select a replacement tab or raise the old window.
             os.kill(origin_shell, signal.SIGUSR1)
             late = response()
             output("xdotool", "key", "ctrl+shift+w")
-            wait_for(lambda: output("xdotool", "getwindowname", origin) == "Worminal", "origin tab closed")
+            wait_for(lambda: tab_title(env, origin) == "Worminal", "origin tab closed")
             output("xdotool", "windowactivate", "--sync", other)
             click(late["id"])
             deadline = time.monotonic() + .3

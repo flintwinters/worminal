@@ -87,10 +87,39 @@ impl App {
             );
         }
     }
+    pub(super) fn trace_selection(&self) {
+        use gtk::gdk;
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !ENABLED.get_or_init(|| std::env::var_os("WORMINAL_TEST_SELECTION").is_some()) {
+            return;
+        }
+        let Some(window) = self.window.window() else {
+            return;
+        };
+        let pages = self.pages.borrow();
+        let Some(page) = pages.iter().find(|page| page.id == self.active.get()) else {
+            return;
+        };
+        let cursor = page
+            .terminal
+            .as_ref()
+            .map_or(0, crate::terminal::Terminal::cursor_style);
+        let selection = format!("{cursor} {}", page.title);
+        gdk::property_change(
+            &window,
+            &gdk::Atom::intern("_WORMINAL_TEST_SELECTION"),
+            &gdk::Atom::intern("UTF8_STRING"),
+            8,
+            gdk::PropMode::Replace,
+            gdk::ChangeData::UChars(selection.as_bytes()),
+        );
+    }
+
     pub(super) fn refresh_tabs(&self) {
         if self.syncing.get() {
             return;
         }
+        self.trace_selection();
         self.reorder_panes();
         let pages = self.pages.borrow();
         let mut entries: Vec<_> = pages

@@ -20,7 +20,7 @@ import unittest
 from unittest.mock import patch
 
 os.environ['WORMINAL_FRONTEND'] = 'worminal-rust'
-from test_keys import NavigationKeysTest, read_bytes, read_through, wait_title
+from test_keys import NavigationKeysTest, read_bytes, read_through, wait_selected_tab
 from visible_latency import image_bytes
 from workspace_protocol import send, wait_kind, catalog_records, service_pid
 from x11 import isolated_display, close_window
@@ -481,24 +481,16 @@ class RustApplicationTest(unittest.TestCase):
                     self.assertLess(time.monotonic(), deadline)
                 # The observer's catalog can arrive before GTK handles its own CREATED/catalog.
                 # Select the first tab only after the GUI has actually selected the newly created one.
-                deadline = time.monotonic() + 5
-                while subprocess.check_output(['xdotool', 'getwindowname', wid], env=env,
-                                              text=True).strip() != 'Worminal':
-                    self.assertLess(time.monotonic(), deadline, 'GUI did not select its new tab')
-                    time.sleep(.01)
+                wait_selected_tab(env, wid, 'Worminal')
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+1'], env=env, check=True)
-                deadline = time.monotonic() + 5
-                while subprocess.check_output(['xdotool', 'getwindowname', wid], env=env,
-                                              text=True).strip() != 'Rust vertical':
-                    self.assertLess(time.monotonic(), deadline, 'tab shortcut did not return to the original shell')
-                    time.sleep(.01)
+                wait_selected_tab(env, wid, 'Rust vertical')
                 # Both directions wrap, using the same tab order as Ctrl+Tab.
-                subprocess.run(['xdotool', 'mousemove', '--window', wid, '20', '80'], env=env, check=True)
+                subprocess.run(['xdotool', 'mousemove', '--window', wid, '420', '250'], env=env, check=True)
                 for button, expected in (('5', 'Worminal'), ('5', 'Rust vertical'),
                                          ('4', 'Worminal'), ('4', 'Rust vertical')):
                     subprocess.run(['xdotool', 'keydown', 'ctrl', 'click', button, 'keyup', 'ctrl'],
                                    env=env, check=True)
-                    wait_title(env, wid, expected)
+                    wait_selected_tab(env, wid, expected)
                 subprocess.run([executable, '--attach'], env=env, check=True, timeout=10)
                 deadline = time.monotonic() + 5
                 while True:
@@ -509,7 +501,7 @@ class RustApplicationTest(unittest.TestCase):
                     self.assertLess(time.monotonic(), deadline, 'new Rust window did not open')
                     time.sleep(.01)
                 new_window = next(item for item in found if item != wid)
-                wait_title(env, new_window, 'Rust vertical')
+                wait_selected_tab(env, new_window, 'Rust vertical')
                 tabs = json.loads(subprocess.check_output([str(runtime_binary('worminald')), 'api', 'list'],
                                                           env=env, text=True))['tabs']
                 self.assertEqual(len(tabs), 2, 'opening a window created another tab')
@@ -526,7 +518,7 @@ class RustApplicationTest(unittest.TestCase):
                 reopened = subprocess.Popen([executable], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.addCleanup(lambda: self.stop(reopened))
                 reopened_window = window(env, reopened)
-                wait_title(env, reopened_window, 'Rust vertical')
+                wait_selected_tab(env, reopened_window, 'Rust vertical')
                 tabs = json.loads(subprocess.check_output([str(runtime_binary('worminald')), 'api', 'list'],
                                                           env=env, text=True))['tabs']
                 self.assertEqual(len(tabs), 2, 'reopening a workspace created another tab')

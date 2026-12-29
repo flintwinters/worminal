@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 
 from preview import fixture, profile
 from workspace_protocol import service_pid
-from x11 import close_window, isolated_display
+from x11 import close_window, isolated_display, tab_title
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -102,8 +102,7 @@ def main(installed=False):
                         # Mapping the lazy module precedes profile/view creation. Wait for the real
                         # WebKit document, otherwise a loaded-library check can accept an unusable browser.
                         windows = [value.decode() for value in visible.stdout.splitlines()]
-                        ready = [window for window in windows if subprocess.check_output(
-                            ['xdotool', 'getwindowname', window], env=env, text=True).strip() == 'Fixture']
+                        ready = [window for window in windows if tab_title(env, window) == 'Fixture']
                         if ready:
                             browser_window = ready[0]
                             break
@@ -126,8 +125,7 @@ def main(installed=False):
                 subprocess.run(['xdotool', 'windowfocus', '--sync', browser_window,
                                 'type', '--clearmodifiers', 'staged'], env=env, check=True, timeout=5)
                 deadline = time.monotonic() + 5
-                while subprocess.check_output(['xdotool', 'getwindowname', browser_window],
-                                              env=env, text=True).strip() != 'Edited:staged':
+                while tab_title(env, browser_window) != 'Edited:staged':
                     if time.monotonic() >= deadline:
                         raise AssertionError('Staged browser did not accept keyboard input')
                     time.sleep(.02)

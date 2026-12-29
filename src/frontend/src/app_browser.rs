@@ -343,10 +343,6 @@ fn event(master: &Option<OsString>, id: u32, kind: u32, value: &str) {
                 .find(|page| page.id == id && page.browser)
             {
                 page.title = value.to_string();
-
-                if app.active.get() == id {
-                    app.window.set_title(value);
-                }
             }
             app.refresh_tabs();
         }

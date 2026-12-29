@@ -141,7 +141,9 @@ pane. GTK and the SSH view draw the same character-cell tab model from `src/work
 the daemon's order, stably partitioned with pins first in each view. The model owns wrapping, text runs, colors, and hit regions. Dragging changes the daemon order within that constraint.
 `src/workspace/src/screen_view.rs` interprets terminal glyphs and shared color and cursor-visibility rules.
 The palette comes from `src/config`. Browser file labels
-decode the filename; web tabs retain document titles. D-Bus directory arrays retain original filesystem bytes.
+decode the filename; web tabs retain document titles. The window title is always `worminal`.
+Terminal title and icon requests are discarded by the parser. Explicit launch names remain catalog metadata.
+D-Bus directory arrays retain original filesystem bytes.
 `docs/window-state.md` defines that read-only public contract. X11 activation uses fresh server timestamps; Wayland
 activation remains compositor policy.
 

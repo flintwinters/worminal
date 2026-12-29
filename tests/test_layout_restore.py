@@ -21,10 +21,10 @@ import uuid
 RED, BLUE = (200, 30, 30), (20, 40, 210)
 
 
-def fill(color, title):
+def fill(color):
     # Each terminal repaints its whole screen continuously, so a resize never leaves erased background.
-    return ("while :; do printf '\\033]2;%s\\007\\033[48;2;%d;%d;%dm\\033[2J'; sleep .2; done"
-            % ((title,) + color))
+    return ("while :; do printf '\\033[48;2;%d;%d;%dm\\033[2J'; sleep .2; done"
+            % color)
 
 
 class LayoutRestoreTest(unittest.TestCase):
@@ -40,7 +40,7 @@ class LayoutRestoreTest(unittest.TestCase):
         root.mkdir(parents=True)
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         script = root / 'blue-shell.sh'
-        script.write_text(f'#!/bin/sh\n{fill(BLUE, "blue")}\n')
+        script.write_text(f'#!/bin/sh\n{fill(BLUE)}\n')
         script.chmod(0o755)
         (root / 'config/worminal').mkdir(parents=True)
         if config:
@@ -115,7 +115,7 @@ class LayoutRestoreTest(unittest.TestCase):
                 return [x for x in range(int(width * .1), int(width * .9))
                         if tuple(data[x * 4:x * 4 + 3][::-1]) != BLUE]
 
-            app = self.launch(env, '-T', 'Layout one', '-o', '-', '-e', '/bin/sh', '-c', fill(RED, 'red'))
+            app = self.launch(env, '-T', 'Layout one', '-o', '-', '-e', '/bin/sh', '-c', fill(RED))
             wid, root = view(app)
             xdo('windowfocus', '--sync', wid)
             # Settle on the grid-fitted size first, then take the size and place the layout is to keep.
@@ -193,7 +193,7 @@ class LayoutRestoreTest(unittest.TestCase):
             xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
             server = display.Display(env['DISPLAY'])
             self.exit.callback(server.close)
-            app = self.launch(env, '-T', 'Split source', '-e', '/bin/sh', '-c', fill(RED, 'red'))
+            app = self.launch(env, '-T', 'Split source', '-e', '/bin/sh', '-c', fill(RED))
             wid = window(env, app)
             xdo('windowfocus', '--sync', wid)
             time.sleep(1)
@@ -266,7 +266,7 @@ class LayoutRestoreTest(unittest.TestCase):
                 return wid, get
 
             # Ctrl+Shift+Q closes the window and forgets its layout.
-            app = self.launch(env, '-T', 'Layout one', '-o', '-', '-e', '/bin/sh', '-c', fill(RED, 'red'))
+            app = self.launch(env, '-T', 'Layout one', '-o', '-', '-e', '/bin/sh', '-c', fill(RED))
             wid, get = split(app)
             self.wait_saved(state, lambda saved: saved['windows'][0]['tree'].get('split'), 'no layout was saved')
             xdo('key', '--clearmodifiers', 'ctrl+shift+q')
@@ -286,7 +286,7 @@ class LayoutRestoreTest(unittest.TestCase):
                 time.sleep(.1)
             self.wait_saved(state, lambda saved: saved['windows'][0]['tree'].get('split'), 'the split was not saved')
             from x11 import close_window
-            close_window(env, subprocess.check_output(['xdotool', 'getwindowname', wid], env=env, text=True).strip())
+            close_window(env, window=wid)
             self.assertEqual(app.wait(timeout=8), 0)
             app = self.launch(env, '--attach', '-T', 'Layout three')
             wid, get = pixels(app)
@@ -305,7 +305,7 @@ class LayoutRestoreTest(unittest.TestCase):
             xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
             server = display.Display(env['DISPLAY'])
             self.exit.callback(server.close)
-            app = self.launch(env, '-T', 'Layout one', '-o', '-', '-e', '/bin/sh', '-c', fill(RED, 'red'))
+            app = self.launch(env, '-T', 'Layout one', '-o', '-', '-e', '/bin/sh', '-c', fill(RED))
             wid = window(env, app)
             root = server.create_resource_object('window', int(wid))
             xdo('windowfocus', '--sync', wid)
@@ -331,7 +331,7 @@ class LayoutRestoreTest(unittest.TestCase):
             base = Path(directory)
             executable = copy_runtime(base, browser=True)
             script = base / 'blue-shell.sh'
-            script.write_text(f'#!/bin/sh\n{fill(BLUE, "blue")}\n')
+            script.write_text(f'#!/bin/sh\n{fill(BLUE)}\n')
             script.chmod(0o755)
             env = {**env, 'GDK_BACKEND': 'x11', 'GIO_USE_VFS': 'local', 'SHELL': str(script)}
             env.pop('DBUS_SESSION_BUS_ADDRESS', None)
@@ -339,7 +339,7 @@ class LayoutRestoreTest(unittest.TestCase):
             state = Path(env['XDG_STATE_HOME']) / 'worminal'
             xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
             log = stack.enter_context((base / 'owner.log').open('wb'))
-            owner = subprocess.Popen([str(executable), '-c', 'LayoutFixture', '-T', 'Layout update', '-e', '/bin/sh', '-c', fill(RED, 'red')],
+            owner = subprocess.Popen([str(executable), '-c', 'LayoutFixture', '-T', 'Layout update', '-e', '/bin/sh', '-c', fill(RED)],
                                      env=env, stdout=log, stderr=log)
             stack.callback(lambda: owner.poll() is None and owner.terminate())
             server = display.Display(env['DISPLAY'])
@@ -404,7 +404,7 @@ class LayoutRestoreTest(unittest.TestCase):
             base = Path(directory)
             executable = copy_runtime(base, browser=True)
             script = base / 'blue-shell.sh'
-            script.write_text(f'#!/bin/sh\n{fill(BLUE, "blue")}\n')
+            script.write_text(f'#!/bin/sh\n{fill(BLUE)}\n')
             script.chmod(0o755)
             env = {**env, 'GDK_BACKEND': 'x11', 'GIO_USE_VFS': 'local', 'SHELL': str(script)}
             env.pop('DBUS_SESSION_BUS_ADDRESS', None)
@@ -412,7 +412,7 @@ class LayoutRestoreTest(unittest.TestCase):
             state = Path(env['XDG_STATE_HOME']) / 'worminal'
             xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
             log = stack.enter_context((base / 'owner.log').open('wb'))
-            owner = subprocess.Popen([str(executable), '-c', 'LayoutFixture', '-T', 'Layout update', '-e', '/bin/sh', '-c', fill(RED, 'red')],
+            owner = subprocess.Popen([str(executable), '-c', 'LayoutFixture', '-T', 'Layout update', '-e', '/bin/sh', '-c', fill(RED)],
                                      env=env, stdout=log, stderr=log)
             stack.callback(lambda: owner.poll() is None and owner.terminate())
 

@@ -12,7 +12,7 @@ import time
 import unittest
 
 from preview import profile, service
-from x11 import isolated_display
+from x11 import isolated_display, windows_for_tab
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -49,8 +49,8 @@ class WindowActivationTests(unittest.TestCase):
                     return subprocess.run(args, env=env, capture_output=True, text=True).stdout.strip()
 
                 def window(title):
-                    found = output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$")
-                    return found.splitlines()[0] if found else None
+                    found = windows_for_tab(env, title)
+                    return found[0] if found else None
 
                 def user_time(identity):
                     from Xlib import X, display as xdisplay

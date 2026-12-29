@@ -16,14 +16,45 @@ import uuid
 from workspace_protocol import master_scope, stop_workspace
 
 
-def close_window(env, title=None, timeout=5, wm_class=None):
-    """Close one shared-owner window, by exact title or class, without XKillClient terminating its peers."""
+def selection(window):
+    from Xlib import X, error
+    try:
+        value = window.get_full_property(window.display.get_atom("_WORMINAL_TEST_SELECTION"), X.AnyPropertyType)
+        if value:
+            if window.get_wm_name() != "worminal":
+                raise AssertionError("Worminal window title changed")
+            cursor, title = value.value.decode().split(" ", 1)
+            return int(cursor), title
+    except error.BadWindow:
+        pass
+    return None, None
+
+
+def selected_tab(env, window):
+    from Xlib import display
+    connection = display.Display(env["DISPLAY"])
+    try:
+        return selection(connection.create_resource_object("window", int(window)))
+    finally:
+        connection.close()
+
+
+def tab_title(env, window):
+    return selected_tab(env, window)[1]
+
+
+def windows_for_tab(env, title):
+    found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^worminal$"],
+                           env=env, capture_output=True, text=True)
+    return [wid for wid in found.stdout.splitlines() if tab_title(env, wid) == title]
+
+
+def close_window(env, title=None, wm_class=None, window=None):
+    """Close one shared-owner window without XKillClient terminating its peers."""
     from Xlib import X, display, protocol
 
-    search = ["--class", wm_class] if wm_class else ["--name", f"^{title}$"]
-    window = subprocess.check_output(
-        ["xdotool", "search", "--onlyvisible", *search],
-        env=env, text=True, timeout=timeout).splitlines()[0]
+    if window is None:
+        window = (normal_windows(env, wm_class) if wm_class else windows_for_tab(env, title))[0]
     connection = display.Display(env["DISPLAY"])
     try:
         client = connection.create_resource_object("window", int(window))
@@ -95,6 +126,7 @@ def isolated_display():
 
         env = os.environ.copy()
         env["DISPLAY"] = f":{number.decode()}"
+        env["WORMINAL_TEST_SELECTION"] = "1"
         env["WORMINAL_SHARED_SOCKET_SCOPE"] = f"test-{os.getpid()}-{uuid.uuid4().hex}"
         workspace_env = env
         env.pop("XAUTHORITY", None)

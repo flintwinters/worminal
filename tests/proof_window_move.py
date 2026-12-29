@@ -35,7 +35,7 @@ def check_drag(env, undecorated, control=False, frontend="worminal"):
             [str(runtime_binary(frontend)), "-T", title, "-e", "/bin/cat"])
     terminal = subprocess.Popen(args, env=env)
     try:
-        window = command(env, "xdotool", "search", "--sync", "--onlyvisible", "--name", f"^{title}$")
+        window = command(env, "xdotool", "search", "--sync", "--onlyvisible", "--name", f"^{title}$" if control else "^worminal$")
         time.sleep(.5)
         connection = display.Display(env["DISPLAY"])
         try:

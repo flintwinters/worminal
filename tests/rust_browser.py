@@ -22,7 +22,7 @@ import unittest
 from unittest.mock import patch
 
 from preview import audio, broker_check, Fixture, fixture, profile, service, wayland_display
-from x11 import isolated_display, close_window
+from x11 import isolated_display, close_window, tab_title, windows_for_tab
 from test_window_state import private_bus
 from runtime import copy_runtime, RUST_BROWSER_MODULE
 from tools import linux
@@ -43,7 +43,7 @@ def application(env, *args, executable=APP):
             process.communicate(timeout=5)
 
 
-def title(env, expected, process):
+def title(env, expected, process, *, native=False):
     deadline = time.monotonic() + 12
     names = []
     while time.monotonic() < deadline:
@@ -53,7 +53,8 @@ def title(env, expected, process):
         if windows.returncode == 0:
             names = []
             for window in windows.stdout.splitlines():
-                name = subprocess.check_output(['xdotool', 'getwindowname', window], env=env, text=True).strip()
+                name = (subprocess.check_output(['xdotool', 'getwindowname', window], env=env, text=True).strip()
+                        if native else tab_title(env, window))
                 names.append(name)
                 if name == expected: return window
         time.sleep(.02)
@@ -359,12 +360,10 @@ class RustBrowserTest(unittest.TestCase):
                 subprocess.run(['xdotool', 'type', '--clearmodifiers', 'live'], env=env, check=True)
                 title(env, 'Edited:live', app)
                 # Hit testing the real Cairo strip must switch pages through the windowless outline.
-                subprocess.run(['xdotool', 'mousemove', '--window', browser, '5', '4', 'click', '1'],
+                subprocess.run(['xdotool', 'mousemove', '--window', browser, '240', '8', 'click', '1'],
                                env=env, check=True)
                 deadline = time.monotonic() + 5
-                def selected_title():
-                    return subprocess.check_output(['xdotool', 'getwindowname', browser], env=env, text=True).strip()
-                while selected_title() != 'Keeper':
+                while tab_title(env, browser) != 'Keeper':
                     self.assertLess(time.monotonic(), deadline, 'Cairo tab click did not select the terminal')
                     time.sleep(.02)
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+9'], env=env, check=True)
@@ -381,7 +380,7 @@ class RustBrowserTest(unittest.TestCase):
             # Use automatic X11 selection so the raw environment is the broker's normalized display key.
             env.pop('GDK_BACKEND', None); env.pop('WAYLAND_DISPLAY', None)
             with application(env, '--attach') as app:
-                title(env, 'Worminal Rust', app)
+                title(env, 'worminal', app, native=True)
                 digest = hashlib.sha256()
                 for name in ('GDK_BACKEND', 'WAYLAND_DISPLAY', 'DISPLAY', 'WORMINAL_SHARED_SOCKET_SCOPE'):
                     value = os.fsencode(env.get(name, ''))
@@ -405,7 +404,7 @@ class RustBrowserTest(unittest.TestCase):
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+k'], env=env, check=True)
                 subprocess.run(['xdotool', 'type', '--clearmodifiers', url + '/download'], env=env, check=True)
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'Return'], env=env, check=True)
-                dialog = title(env, 'Save download', app)
+                dialog = title(env, 'Save download', app, native=True)
                 subprocess.run(['xdotool', 'windowfocus', '--sync', dialog], env=env, check=True)
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+l', 'ctrl+a'], env=env, check=True)
                 subprocess.run(['xdotool', 'type', '--clearmodifiers', str(destination)], env=env, check=True)
@@ -509,11 +508,9 @@ class RustBrowserTest(unittest.TestCase):
                 try:
                     deadline = time.monotonic() + 20
                     while time.monotonic() < deadline:
-                        found = subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '^Shared:new$'],
-                                               env=env, capture_output=True, text=True)
-                        if found.returncode == 0:
+                        if found := windows_for_tab(env, 'Shared:new'):
                             replacement = int(subprocess.check_output(
-                                ['xdotool', 'getwindowpid', found.stdout.splitlines()[0]], env=env, text=True))
+                                ['xdotool', 'getwindowpid', found[0]], env=env, text=True))
                             break
                         time.sleep(.03)
                     self.assertIsNotNone(replacement, 'Updated browser did not reload with its session cookie')
@@ -609,8 +606,7 @@ class RustBrowserTest(unittest.TestCase):
                 window = title(env, 'Local capability passed', app)
                 document.write_text('<!doctype html><title>Explicit reload passed</title>')
                 # Replacing the independent HTML file has no implicit reload side effect.
-                self.assertEqual(subprocess.check_output(['xdotool', 'getwindowname', window], env=env,
-                                                        text=True).strip(), 'Local capability passed')
+                self.assertEqual(tab_title(env, window), 'Local capability passed')
                 subprocess.run(['xdotool', 'windowfocus', '--sync', window], env=env, check=True)
                 subprocess.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+r'], env=env, check=True)
                 title(env, 'Explicit reload passed', app)

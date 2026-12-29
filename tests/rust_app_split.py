@@ -13,7 +13,7 @@ import unittest
 
 from runtime import CHECKS, runtime_binary, window, stop_application
 from visible_latency import image_bytes
-from x11 import isolated_display
+from x11 import isolated_display, tab_title
 from preview import profile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -62,7 +62,7 @@ class SplitPaneTest(unittest.TestCase):
                 time.sleep(.02)
             xdo('mouseup', '1')
             wait_for(self.BLUE, self.RED, 'split panes did not appear')
-            title = lambda: subprocess.check_output(['xdotool', 'getwindowname', wid], env=env, text=True).strip()
+            title = lambda: tab_title(env, wid)
             self.assertEqual(title(), 'red')
             window.trigger()
             deadline = time.monotonic() + 8
@@ -78,19 +78,19 @@ class SplitPaneTest(unittest.TestCase):
             self.assertEqual(title(), 'red', 'opening the link selected its pane')
 
     def colored_split_window(self, env, cleanup, then=None):
-        """A 900x500 window whose two terminal tabs repaint red and blue (titled so), the blue one selected; probes
+        """A 900x500 window whose two terminal tabs repaint red and blue, the blue one selected; probes
         for its pixels. With `then`, the first blue shell runs that command once `trigger()` is called."""
         from Xlib import X, display, error
         from PIL import Image
         red, blue = self.RED, self.BLUE
         # Each terminal repaints its whole screen continuously: resizing keeps text but not erased background.
         # Typing through the agent API would take the window's control of the tab, so no tab is typed into.
-        fill = lambda color, title: ("while :; do printf '\\033]2;%s\\007\\033[48;2;%d;%d;%dm\\033[2J'; sleep .2; done"
-                                     % ((title,) + color))
+        fill = lambda color: ("while :; do printf '\\033[48;2;%d;%d;%dm\\033[2J'; sleep .2; done"
+                                     % color)
         script, trigger = CHECKS / 'split-shell.sh', CHECKS / 'split-shell.trigger'
         trigger.unlink(missing_ok=True)
-        blue_shell = fill(blue, 'blue') if then is None else (
-            fill(blue, 'blue').replace('while :', f'until [ -e {shlex.quote(str(trigger))} ]')
+        blue_shell = fill(blue) if then is None else (
+            fill(blue).replace('while :', f'until [ -e {shlex.quote(str(trigger))} ]')
             + f'; rm {shlex.quote(str(trigger))}; exec {then}')
         script.write_text(f'#!/bin/sh\n{blue_shell}\n')
         script.chmod(0o755)
@@ -99,8 +99,8 @@ class SplitPaneTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, config, ignore_errors=True)
         env.update(GDK_BACKEND='x11', SHELL=str(script), XDG_CONFIG_HOME=str(config))
         env.pop('WAYLAND_DISPLAY', None)
-        app = subprocess.Popen([str(runtime_binary("worminal-rust")), '-T', 'Rust split', '-o', '-',
-                                '-e', '/bin/sh', '-c', fill(red, 'red')],
+        app = subprocess.Popen([str(runtime_binary("worminal-rust")), '-T', 'red', '-o', '-',
+                                '-e', '/bin/sh', '-c', fill(red)],
                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(lambda: self.stop(app))
         wid = window(env, app)
@@ -191,12 +191,12 @@ class SplitPaneTest(unittest.TestCase):
             self.assertNotEqual(right_edge, red, 'the right pane has no border')
             self.assertGreater(sum(right_edge), sum(left_edge), f'the focused border is not brighter: {left_edge} {right_edge}')
             # Clicking the other pane makes its tab the current one, not just the target of typing: Ctrl+Shift+C/V
-            # and the window title follow the app's active tab, which a click on an already-live pane once left alone.
-            title = lambda: subprocess.check_output(['xdotool', 'getwindowname', wid], env=env, text=True).strip()
+            # and the selected tab follow the app's active tab, which a click on an already-live pane once left alone.
+            title = lambda: tab_title(env, wid)
             self.assertEqual(title(), 'red')
             xdo('mousemove', '--window', wid, '225', '300', 'click', '1')
             deadline = time.monotonic() + 5
-            while title() != 'blue':
+            while title() != 'Worminal':
                 self.assertLess(time.monotonic(), deadline, f'clicking the left pane left {title()!r} current')
                 time.sleep(.05)
             xdo('mousemove', '--window', wid, '675', '300', 'click', '1')
@@ -345,7 +345,7 @@ class SplitPaneTest(unittest.TestCase):
             xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
             api = lambda *args: subprocess.check_output([str(runtime_binary('worminald')), 'api', *args],
                                                         env=env, text=True)
-            title = lambda: subprocess.check_output(['xdotool', 'getwindowname', wid], env=env, text=True).strip()
+            title = lambda: tab_title(env, wid)
             server = display.Display(env['DISPLAY'])
             cleanup.callback(server.close)
             window_object = server.create_resource_object('window', int(wid))

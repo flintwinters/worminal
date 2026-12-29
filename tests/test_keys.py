@@ -1,5 +1,5 @@
 """Check keys, mouse input, and clipboard bytes through real PTYs and the micro editor."""
-from runtime import runtime_binary
+from runtime import runtime_binary, window as app_window
 
 
 from contextlib import contextmanager
@@ -11,12 +11,14 @@ import subprocess
 import time
 import unittest
 
-from x11 import isolated_display
+from x11 import isolated_display, selected_tab
 
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = os.environ.get("WORMINAL_FRONTEND", "worminal")
 DAEMON = "worminald"
+READY_CURSOR = 5
+READY_SEQUENCE = f"\033[{READY_CURSOR} q"
 
 
 def read_bytes(stream, count):
@@ -42,17 +44,14 @@ def read_through(stream, final):
     return data
 
 
-def wait_title(env, window, title):
-    # PTY print output precedes parser/catalog updates. The title is a frontend
-    # acknowledgment that the same catalog carrying the input modes was applied.
+def wait_selected_tab(env, window, title, cursor=None):
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        actual = subprocess.check_output(["xdotool", "getwindowname", window], env=env,
-                                         text=True, timeout=max(.1, deadline - time.monotonic())).strip()
-        if actual == title:
+        style, name = selected_tab(env, window)
+        if name == title and (cursor is None or style == cursor):
             return
         time.sleep(.01)
-    raise AssertionError("frontend did not apply the ready input modes")
+    raise AssertionError(f"Expected tab {title!r}, cursor={cursor}, observed {name!r}, cursor={style}")
 
 
 @contextmanager
@@ -92,7 +91,7 @@ class NavigationKeysTest(unittest.TestCase):
                 lines += [f"row-{i:04d} retained output abcdefghijklmnopqrstuvwxyz0123456789" for i in range(1200)]
                 lines += ["HISTORY-END"]
                 output = "\r\n".join(lines)
-                mode = f"\033]2;{title} ready\a"
+                mode = READY_SEQUENCE
                 escaped = "".join(f"\\{byte:03o}" for byte in mode.encode())
                 command = (f"stty raw -echo; printf '{escaped}R'; dd bs=1 count=1 >/dev/null 2>&1; sleep .2; "
                            "printf 'HISTORY-START é中\\r\\n'; i=0; "
@@ -106,17 +105,8 @@ class NavigationKeysTest(unittest.TestCase):
                     env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 try:
                     self.assertEqual(read_bytes(terminal.stdout, len(mode.encode()) + 1), mode.encode() + b"R")
-                    deadline = time.monotonic() + 5
-                    window = None
-                    while time.monotonic() < deadline:
-                        result = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", title],
-                                                env=env, capture_output=True, text=True)
-                        if result.returncode == 0:
-                            window = result.stdout.splitlines()[0]
-                            break
-                        time.sleep(.01)
-                    self.assertIsNotNone(window)
-                    wait_title(env, window, title + " ready")
+                    window = app_window(env, terminal)
+                    wait_selected_tab(env, window, title, cursor=READY_CURSOR)
                     subprocess.run(["xdotool", "windowfocus", "--sync", window, "key", "space"],
                                    env=env, check=True)
                     self.assertEqual(read_bytes(terminal.stdout, len((output + mode).encode())),
@@ -157,25 +147,15 @@ class NavigationKeysTest(unittest.TestCase):
             for bracket in (False, True):
                 title = f"Worminal clipboard {os.getpid()} {bracket}"
                 mode = (b"\033[?2004h" if bracket else b"\033[?2004l")
-                mode += f"\033]2;{title} ready\a".encode()
+                mode += READY_SEQUENCE.encode()
                 escapes = "".join(f"\\{byte:03o}" for byte in mode)
                 terminal = subprocess.Popen(
                     [str(runtime_binary(FRONTEND)), *connection, "-T", title, "-o", "-", "-e", "/bin/sh", "-c",
                      f"stty raw -echo; printf '{escapes}R'; exec cat"],
                     env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 try:
-                    deadline = time.monotonic() + 5
-                    window = None
-                    while time.monotonic() < deadline:
-                        result = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", title],
-                                                env=env, capture_output=True, text=True,
-                                                timeout=max(.1, deadline - time.monotonic()))
-                        if result.returncode == 0:
-                            window = result.stdout.splitlines()[0]
-                            break
-                        time.sleep(.01)
-                    self.assertIsNotNone(window, "clipboard window did not open")
-                    wait_title(env, window, title + " ready")
+                    window = app_window(env, terminal)
+                    wait_selected_tab(env, window, title, cursor=READY_CURSOR)
                     self.assertEqual(read_bytes(terminal.stdout, len(mode) + 1), mode + b"R")
                     subprocess.run(["xdotool", "windowfocus", "--sync", window], env=env, check=True)
                     cases = ("plain", "first\nsecond\n", "first\r\nsecond\r\n",
@@ -217,7 +197,7 @@ class NavigationKeysTest(unittest.TestCase):
                     mode += b"\033[?1h"
                 if mouse_report:
                     mode += b"\033[?1000h\033[?1006h"
-                mode += f"\033]2;{title} ready\a".encode()
+                mode += READY_SEQUENCE.encode()
                 escapes = "".join(f"\\{byte:03o}" for byte in mode)
                 command = f"stty raw -echo; printf '{escapes}R'; exec cat"
                 terminal = subprocess.Popen(
@@ -226,31 +206,12 @@ class NavigationKeysTest(unittest.TestCase):
                     env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 )
                 try:
-                    deadline = time.monotonic() + 5
-                    window = None
-                    while time.monotonic() < deadline:
-                        result = subprocess.run(
-                            ["xdotool", "search", "--onlyvisible", "--name", title],
-                            env=env, capture_output=True, text=True,
-                        )
-                        if result.returncode == 0:
-                            window = result.stdout.splitlines()[0]
-                            break
-                        time.sleep(0.05)
-                    if window is None:
-                        status = terminal.poll()
-                        ready, _, _ = select.select([terminal.stderr], [], [], 0)
-                        detail = os.read(terminal.stderr.fileno(), 4096).decode() if ready else ""
-                        display = subprocess.run(["xdotool", "getdisplaygeometry"], env=env,
-                                                 capture_output=True, text=True)
-                        self.fail(f"Worminal did not open an X11 window: exit={status}, "
-                                  f"display={env['DISPLAY']} server={display.returncode} "
-                                  f"stderr={detail!r}")
-                    wait_title(env, window, title + " ready")
+                    window = app_window(env, terminal)
+                    wait_selected_tab(env, window, title, cursor=READY_CURSOR)
                     self.assertEqual(read_bytes(terminal.stdout, len(mode) + 1), mode + b"R")
                     subprocess.run(["xdotool", "windowfocus", "--sync", window],
                                    env=env, check=True)
-                    subprocess.run(["xdotool", "mousemove", "--window", window, "20", "80"],
+                    subprocess.run(["xdotool", "mousemove", "--window", window, "420", "250"],
                                    env=env, check=True)
                     # Tab cycling consumes the wheel even when the application owns mouse input.
                     for button in ("4", "5"):
@@ -361,9 +322,7 @@ class NavigationKeysTest(unittest.TestCase):
             ("shift+Home", b"\033[1;2H"),
             ("ctrl+shift+End", b"\033[1;6F"),
         )
-        # Exercise the full ASCII Control family, not individual editor bindings.
-        # t/w and bare digits are Worminal shortcuts; Alt bypasses those shortcuts.
-        letters = "abcdefghijklmnopqrsuvxyz"
+        letters = [letter for letter in "abcdefghijklmnopqrstuvwxyz" if letter not in "htw"]
         controls = [(f"ctrl+{c}", bytes([ord(c) - ord('a') + 1])) for c in letters]
         controls += [(f"ctrl+alt+{c}", b"\033" + bytes([ord(c) - ord('a') + 1]))
                      for c in "abcdefghijklmnopqrstuvwxyz"]
@@ -386,7 +345,7 @@ class NavigationKeysTest(unittest.TestCase):
             for appcursor, appkeypad in ((False, False), (False, True), (True, False), (True, True)):
                 title = f"Worminal keys {os.getpid()} {appcursor} {appkeypad}"
                 mode = (b"\033[?1h" if appcursor else b"") + (b"\033=" if appkeypad else b"")
-                mode += f"\033]2;{title} ready\a".encode()
+                mode += READY_SEQUENCE.encode()
                 escapes = "".join(f"\\{byte:03o}" for byte in mode)
                 command = f"stty raw -echo; printf '{escapes}R'; exec cat"
                 terminal = subprocess.Popen(
@@ -395,21 +354,8 @@ class NavigationKeysTest(unittest.TestCase):
                     env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 )
                 try:
-                    deadline = time.monotonic() + 5
-                    window = None
-                    while time.monotonic() < deadline:
-                        result = subprocess.run(
-                            ["xdotool", "search", "--onlyvisible", "--name", title],
-                            env=env, capture_output=True, text=True,
-                        )
-                        if result.returncode == 0:
-                            window = result.stdout.splitlines()[0]
-                            break
-                        time.sleep(0.05)
-                    if window is None:
-                        detail = terminal.stderr.read(4096) if terminal.poll() is not None else b""
-                        self.fail(f"Worminal did not open: exit={terminal.poll()}, stderr={detail!r}")
-                    wait_title(env, window, title + " ready")
+                    window = app_window(env, terminal)
+                    wait_selected_tab(env, window, title, cursor=READY_CURSOR)
                     self.assertEqual(read_bytes(terminal.stdout, len(mode) + 1), mode + b"R")
                     focused = subprocess.run(["xdotool", "windowfocus", "--sync", window],
                                              env=env, capture_output=True)

@@ -16,7 +16,7 @@ from contextlib import contextmanager, ExitStack
 from preview import profile, service, fixture, Fixture
 from runtime import ROOT, CHECKS, copy_runtime, module_path, runtime_binary, stop_application, RUST_FRONTEND_MODULE, RUST_BROWSER_MODULE
 from test_window_state import private_bus
-from x11 import isolated_display, close_window, normal_windows, window_manager
+from x11 import isolated_display, close_window, normal_windows, window_manager, tab_title, windows_for_tab
 from tools import linux
 
 
@@ -179,9 +179,7 @@ class ReplacementTest(unittest.TestCase):
             env.pop('DBUS_SESSION_BUS_ADDRESS', None)
             log_path = Path(directory) / 'owner.log'
             def named(name):
-                result = subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '^'+name+'$'],
-                                        env=env, capture_output=True, text=True)
-                return result.stdout.splitlines() if result.returncode == 0 else []
+                return windows_for_tab(env, name)
             with log_path.open('wb') as log:
                 owner = subprocess.Popen([str(executable), '--browser', url], env=env, stdout=log, stderr=log)
                 try:
@@ -356,10 +354,8 @@ class ReplacementTest(unittest.TestCase):
             env.pop('DBUS_SESSION_BUS_ADDRESS', None)
             gate, marker, shell = base/'continue-import', base/'import-waiting', base/'shell'
             log_path = CHECKS/'window-replacement-commit.log'
-            def named(title):
-                result = subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '^'+title+'$'],
-                                        env=env, capture_output=True, text=True)
-                return result.stdout.splitlines() if result.returncode == 0 else []
+            def named(name):
+                return windows_for_tab(env, name)
             with log_path.open('wb') as log:
                 owner = subprocess.Popen([str(executable), '-T', 'KeptDuringCommit', '-e', '/bin/sh', '-c',
                     f'echo $$ > {shlex.quote(str(shell))}; exec cat'], env=env, stdout=log, stderr=log)
@@ -490,7 +486,7 @@ class ReplacementTest(unittest.TestCase):
                     if reconnect:
                         gate.unlink()
                     self.assertEqual(len(visible()),1)
-                    name = subprocess.check_output(['xdotool','getwindowname',visible()[0]],env=env,text=True).strip()
+                    name = tab_title(env, visible()[0])
                     # A master's tabs appearing or returning never move the selection.
                     self.assertEqual(name,'remoteb','Selected remote tab was not restored')
                     for host, pid in identities.items():
@@ -514,10 +510,8 @@ class ReplacementTest(unittest.TestCase):
             def names():
                 result = {}
                 for window in windows():
-                    title = subprocess.run(['xdotool', 'getwindowname', window], env=env,
-                                           capture_output=True, text=True)
-                    if title.returncode == 0:
-                        result[title.stdout.strip()] = window
+                    if title := tab_title(env, window):
+                        result[title] = window
                 return result
             def pid(window):
                 result = subprocess.run(['xdotool', 'getwindowpid', window], env=env, capture_output=True, text=True)
@@ -667,7 +661,7 @@ class ReplacementTest(unittest.TestCase):
                                         'windowsize', window, str(500+index*40), str(300+index*30)], env=env, check=True)
                     time.sleep(.2)
                     def state():
-                        return {subprocess.check_output(['xdotool', 'getwindowname', window], env=env, text=True).strip():
+                        return {tab_title(env, window):
                                 subprocess.check_output(['xdotool', 'getwindowgeometry', '--shell', window], env=env, text=True)
                                 .split('X=', 1)[1] for window in windows()}
                     geometry = state()

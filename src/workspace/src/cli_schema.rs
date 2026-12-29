@@ -69,7 +69,7 @@ commands! {
         Master ["--master"] "HOST" => "Join this SSH master's tabs in the active window.";
         Class ["-c"] "CLASS" => "Set the window class.";
         Name ["-n"] "NAME" => "Set the window instance name.";
-        Title ["-T", "-t"] "TITLE" => "Set the window title.";
+        Title ["-T", "-t"] "TITLE" => "Name the terminal tab in the workspace catalog. The window title is always worminal.";
         Font ["-f"] "FONT" => "Override the terminal font.";
         Geometry ["-g"] "COLSxROWS" => "Set terminal columns and rows.";
         Output ["-o"] "FILE|-" => "Set printer output; - transfers the caller's stdout.";
