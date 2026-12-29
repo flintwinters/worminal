@@ -42,16 +42,6 @@ worminal_engine_create(int32_t columns, int32_t rows, WorminalEngine **result)
 }
 
 void
-te_clearhistory(Term *grid)
-{
-	for (int i = 0; i < grid->histlen; i++)
-		free(grid->hist[i].cells);
-	free(grid->hist);
-	grid->hist = NULL;
-	grid->histlen = grid->histi = grid->scr = 0;
-}
-
-void
 te_freegrid(TermEngine *engine)
 {
 	Term *grid = &engine->term;
@@ -60,8 +50,9 @@ te_freegrid(TermEngine *engine)
 		if (grid->alt) free(grid->alt[y]);
 	}
 	free(grid->line); free(grid->alt);
-	te_clearhistory(grid);
-	free(grid->dirty); free(grid->tabs);
+	if (grid->hist)
+		for (int y = 0; y < te_history_size; y++) free(grid->hist[y]);
+	free(grid->hist); free(grid->dirty); free(grid->tabs);
 	memset(grid, 0, sizeof(*grid));
 }
 
@@ -280,11 +271,9 @@ worminal_engine_row(WorminalEngine *engine, int32_t row, WorminalCell *cells,
 	*required = engine->term.col;
 	*dirty = !!engine->term.dirty[row];
 	if (capacity < *required) return WORMINAL_CAPACITY;
-	StoredRow source = te_tline(engine, row);
-	for (int x = 0; x < engine->term.col; x++) {
-		Glyph cell = te_cell(source, x);
-		cells[x] = (WorminalCell){cell.u, cell.mode, cell.fg, cell.bg};
-	}
+	Line source = te_tline(engine, row);
+	for (size_t x = 0; x < *required; x++)
+		cells[x] = (WorminalCell){source[x].u, source[x].mode, source[x].fg, source[x].bg};
 	return WORMINAL_OK;
 }
 
@@ -296,9 +285,8 @@ worminal_engine_row_links(WorminalEngine *engine, int32_t row, uint16_t *ids, si
 		return WORMINAL_INVALID;
 	*required = engine->term.col;
 	if (capacity < *required) return WORMINAL_CAPACITY;
-	StoredRow source = te_tline(engine, row);
-	for (int x = 0; x < source.len; x++) ids[x] = source.cells[x].link;
-	memset(ids + source.len, 0, (*required - source.len) * sizeof(*ids));
+	Line source = te_tline(engine, row);
+	for (size_t x = 0; x < *required; x++) ids[x] = source[x].link;
 	return WORMINAL_OK;
 }
 

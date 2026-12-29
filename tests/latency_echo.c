@@ -54,6 +54,13 @@ main(int argc, char **argv)
 	if (tcgetattr(0, &mode) < 0) return 1;
 	cfmakeraw(&mode);
 	if (tcsetattr(0, TCSANOW, &mode) < 0) return 1;
+	const char *lines = getenv("WORMINAL_TEST_RESIZE_LINES");
+	if (lines) {
+		const char row[] = "0123456789abcdefghijklmnopqrstuvwxyz0123456789\r\n";
+		int count = atoi(lines);
+		for (int i = 0; i < count; i++)
+			if (write(1, row, sizeof(row) - 1) != sizeof(row) - 1) return 1;
+	}
 	for (;;) {
 		if (resized) {
 			resized = 0;

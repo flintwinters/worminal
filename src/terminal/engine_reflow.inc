@@ -1,7 +1,7 @@
 /* See LICENSE. Shared parser; every stateful operation receives its terminal explicitly. */
 
 static void
-te_tresizeplain(TermEngine *session, int col, int row, int reflow)
+te_tresizeplain(TermEngine *session, int col, int row)
 {
 	int i;
 	int minrow = MIN(row, term.row);
@@ -20,7 +20,7 @@ te_tresizeplain(TermEngine *session, int col, int row, int reflow)
 		te_selclear(session);
 	/* Slide the screen to keep the cursor visible; retain displaced main rows. */
 	for (i = 0; i <= term.c.y - row; i++) {
-		if (!reflow && te_history_size && !IS_SET(MODE_ALTSCREEN))
+		if (te_history_size && !IS_SET(MODE_ALTSCREEN))
 			free(te_thistorypush(session, term.line[i]));
 		else
 			free(term.line[i]);
@@ -43,13 +43,14 @@ te_tresizeplain(TermEngine *session, int col, int row, int reflow)
 	term.tabs = te_realloc(term.tabs, col * sizeof(*term.tabs));
 
 	/* resize each row to new width, zero-pad if needed */
-	if (col < term.col) {
-		for (i = 0; i < term.histlen; i++) {
-			StoredRow *stored = &term.hist[i];
-			if (stored->len > col) {
-				stored->cells = te_realloc(stored->cells, col * sizeof(Glyph));
-				stored->len = col;
-			}
+	if (col != term.col) {
+		Glyph blank = { .u = ' ', .fg = defaultfg, .bg = defaultbg };
+		for (i = 0; i < te_history_size && term.hist; i++) {
+			if (!term.hist[i])
+				continue;
+			term.hist[i] = te_realloc(term.hist[i], col * sizeof(Glyph));
+			for (int j = term.col; j < col; j++)
+				term.hist[i][j] = blank;
 		}
 	}
 	for (i = 0; i < minrow; i++) {
@@ -98,22 +99,23 @@ te_tresizeplain(TermEngine *session, int col, int row, int reflow)
 		te_tfulldirt(session);
 }
 
-static void
-te_treflowfinish(Reflow *out)
+static Line
+te_treflowline(TermEngine *session, Reflow *out)
 {
-	StoredRow *slot = &out->lines[(out->count - 1) % out->cap];
-	out->current = te_store_row(slot, out->current, out->col);
+	return out->lines[(out->count - 1) % out->cap];
 }
 
 static void
-te_treflownew(Reflow *out)
+te_treflownew(TermEngine *session, Reflow *out)
 {
-	if (out->count)
-		te_treflowfinish(out);
-	if (!out->current)
-		out->current = te_alloc(out->col * sizeof(Glyph));
-	for (int x = 0; x < out->col; x++)
-		out->current[x] = te_blank();
+	size_t slot = out->count % out->cap;
+	Glyph blank = { .u = ' ', .fg = defaultfg, .bg = defaultbg };
+	int x;
+
+	free(out->lines[slot]);
+	out->lines[slot] = te_alloc(out->col * sizeof(Glyph));
+	for (x = 0; x < out->col; x++)
+		out->lines[slot][x] = blank;
 	out->count++;
 	out->x = 0;
 }
@@ -128,7 +130,7 @@ te_treflow(TermEngine *session, int col, int row)
 	int oldcol = term.col, oldrow = term.row, oldhistlen = term.histlen;
 	int oldscr = term.scr, last = oldrow - 1, n, i, x, len, wrapped, previouswrap = 0, width;
 	TCursor cursor = term.c, saved = session->saved[0];
-	StoredRow source;
+	Line source;
 
 	if (col <= 0 || row <= 0)
 		te_fail("invalid reflow dimensions\n");
@@ -145,35 +147,37 @@ te_treflow(TermEngine *session, int col, int row)
 	}
 	/* Keep at most the bounded history plus the visible screen while streaming. */
 	out.cap = (size_t)te_history_size + row;
-	out.lines = calloc(out.cap, sizeof(*out.lines));
-	if (!out.lines)
-		te_fail("reflow allocation failed\n");
-	te_treflownew(&out);
+	out.lines = te_alloc(out.cap * sizeof(Line));
+	memset(out.lines, 0, out.cap * sizeof(Line));
+	te_treflownew(session, &out);
 	for (n = 0; n < oldhistlen + last + 1; n++) {
-		source = te_row(&term, n - oldhistlen);
+		if (n < oldhistlen)
+			source = term.hist[(term.histi - oldhistlen + n + te_history_size)
+			                   % te_history_size];
+		else
+			source = term.line[n - oldhistlen];
 		if (previouswrap && out.x == col) {
-			out.current[col - 1].mode |= ATTR_WRAP;
-			te_treflownew(&out);
+			te_treflowline(session, &out)[col - 1].mode |= ATTR_WRAP;
+			te_treflownew(session, &out);
 		}
 		if (n == oldhistlen)
 			screenrow = out.count - 1;
 		if (n == oldhistlen - oldscr)
 			anchorrow = out.count - 1;
-		wrapped = te_cell(source, oldcol - 1).mode & ATTR_WRAP;
-		if (oldcol > 1 && te_cell(source, oldcol - 1).mode & ATTR_WDUMMY)
-			wrapped |= te_cell(source, oldcol - 2).mode & ATTR_WRAP;
+		wrapped = source[oldcol - 1].mode & ATTR_WRAP;
+		if (oldcol > 1 && source[oldcol - 1].mode & ATTR_WDUMMY)
+			wrapped |= source[oldcol - 2].mode & ATTR_WRAP;
 		previouswrap = wrapped;
-		len = wrapped ? oldcol : source.len;
+		len = oldcol;
 		if (!wrapped)
-			while (len > 0 && source.cells[len - 1].u == ' ')
+			while (len > 0 && source[len - 1].u == ' ')
 				len--;
 		if (n == oldhistlen + cursor.y)
 			len = MAX(len, cursor.x);
 		if (n == oldhistlen + saved.y)
 			len = MAX(len, saved.x);
 		for (i = 0; i < len; i++) {
-			Glyph glyph = te_cell(source, i);
-			if (glyph.mode & ATTR_WDUMMY) {
+			if (source[i].mode & ATTR_WDUMMY) {
 				if (n == oldhistlen + cursor.y && i == cursor.x) {
 					cursorrow = out.count - 1;
 					cursorx = MAX(0, out.x - 2);
@@ -186,10 +190,10 @@ te_treflow(TermEngine *session, int col, int row)
 				}
 				continue;
 			}
-			width = (glyph.mode & ATTR_WIDE) && col > 1 ? 2 : 1;
+			width = (source[i].mode & ATTR_WIDE) && col > 1 ? 2 : 1;
 			if (out.x + width > col) {
-				out.current[col - 1].mode |= ATTR_WRAP;
-				te_treflownew(&out);
+				te_treflowline(session, &out)[col - 1].mode |= ATTR_WRAP;
+				te_treflownew(session, &out);
 			}
 			if (n == oldhistlen + cursor.y && i == cursor.x) {
 				cursorrow = out.count - 1;
@@ -201,11 +205,14 @@ te_treflow(TermEngine *session, int col, int row)
 				savedx = out.x;
 				savedfound = 1;
 			}
-			glyph.mode &= ~(ATTR_WRAP | ATTR_WDUMMY);
-			out.current[out.x++] = glyph;
+			Glyph glyph = source[i];
+			glyph.mode &= ~(ATTR_WRAP | ATTR_WDUMMY | ATTR_WIDE);
+			if (source[i].mode & ATTR_WIDE)
+				glyph.mode |= ATTR_WIDE;
+			te_treflowline(session, &out)[out.x++] = glyph;
 			if (width == 2) {
 				Glyph dummy = { .mode = ATTR_WDUMMY };
-				out.current[out.x++] = dummy;
+				te_treflowline(session, &out)[out.x++] = dummy;
 			}
 		}
 		if (n == oldhistlen + cursor.y && !cursorfound && cursor.x == len) {
@@ -220,16 +227,9 @@ te_treflow(TermEngine *session, int col, int row)
 			savedx = MIN(out.x, col - 1);
 			savedfound = 1;
 		}
-		if (n < oldhistlen)
-			free(source.cells);
 		if (!wrapped && n + 1 < oldhistlen + last + 1)
-			te_treflownew(&out);
+			te_treflownew(session, &out);
 	}
-	te_treflowfinish(&out);
-	free(out.current);
-	free(term.hist);
-	term.hist = NULL;
-	term.histlen = term.histi = term.scr = 0;
 	if (!cursorfound) {
 		cursorrow = out.count - 1;
 		cursorx = MIN(out.x, col - 1);
@@ -246,24 +246,39 @@ te_treflow(TermEngine *session, int col, int row)
 	start = MAX(start, first);
 
 	/* Reuse the ordinary resize for the alternate screen, tabs and margins. */
-	te_tresizeplain(session, col, row, 1);
+	te_tresizeplain(session, col, row);
+	for (i = 0; i < term.row; i++)
+		free(term.line[i]);
+	free(term.line);
+	if (term.hist) {
+		for (i = 0; i < te_history_size; i++)
+			free(term.hist[i]);
+		free(term.hist);
+	}
+	term.line = te_alloc(row * sizeof(Line));
 	term.histlen = MIN((size_t)te_history_size, start - first);
-	if (term.histlen && !(term.hist = calloc(te_history_size, sizeof(*term.hist))))
-		te_fail("history allocation failed\n");
+	term.hist = term.histlen ? te_alloc(te_history_size * sizeof(Line)) : NULL;
+	if (term.hist)
+		memset(term.hist, 0, te_history_size * sizeof(Line));
 	term.histi = te_history_size ? term.histlen % te_history_size : 0;
 	for (i = 0; i < term.histlen; i++) {
-		size_t slot = (start - term.histlen + i) % out.cap;
-		term.hist[i] = out.lines[slot];
-		out.lines[slot] = (StoredRow){0};
+		size_t position = start - term.histlen + i;
+		term.hist[i] = out.lines[position % out.cap];
+		out.lines[position % out.cap] = NULL;
 	}
 	for (i = 0; i < row; i++) {
 		size_t position = start + i;
-		StoredRow stored = position < out.count ? out.lines[position % out.cap] : (StoredRow){0};
-		for (x = 0; x < col; x++)
-			term.line[i][x] = te_cell(stored, x);
+		if (position < out.count) {
+			term.line[i] = out.lines[position % out.cap];
+			out.lines[position % out.cap] = NULL;
+		} else {
+			te_treflownew(session, &out);
+			term.line[i] = out.lines[(out.count - 1) % out.cap];
+			out.lines[(out.count - 1) % out.cap] = NULL;
+		}
 	}
-	for (size_t slot = 0; slot < out.cap; slot++)
-		free(out.lines[slot].cells);
+	for (i = 0; i < out.cap; i++)
+		free(out.lines[i]);
 	free(out.lines);
 	term.c = cursor;
 	term.c.x = cursorx;
@@ -289,7 +304,7 @@ te_tresize(TermEngine *session, int col, int row)
 			te_selclear(session);
 		te_treflow(session, col, row);
 	} else {
-		te_tresizeplain(session, col, row, 0);
+		te_tresizeplain(session, col, row);
 	}
 }
 

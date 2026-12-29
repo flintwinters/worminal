@@ -7,7 +7,7 @@ selection_cell(TermEngine *session, int x, int y)
 		WorminalCell cell = session->selection_cells[(size_t)y * term.col + x];
 		return (Glyph){.u = cell.rune, .mode = cell.attributes, .fg = cell.foreground, .bg = cell.background};
 	}
-	return te_cell(te_tline(session, y), x);
+	return te_tline(session, y)[x];
 }
 
 static void
@@ -336,47 +336,40 @@ te_tnew(TermEngine *session, int col, int row)
 	te_treset(session);
 }
 
-StoredRow
+Line
 te_tline(TermEngine *session, int y)
 {
-	int scroll = IS_SET(MODE_ALTSCREEN) ? 0 : term.scr;
-	return te_row(&term, y - scroll);
+	return te_tlineat(session, y, term.scr);
 }
 
 Line
-te_store_row(StoredRow *slot, Line line, int col)
+te_tlineat(TermEngine *session, int y, int scroll)
 {
-	Glyph blank = te_blank();
-	int len = col;
-	while (len && !memcmp(&line[len - 1], &blank, sizeof(blank)))
-		len--;
-	if (len == col) {
-		Line recycled = slot->cells;
-		if (recycled && slot->len < col)
-			recycled = te_realloc(recycled, col * sizeof(Glyph));
-		*slot = (StoredRow){line, col};
-		return recycled;
+	LIMIT(scroll, 0, term.histlen);
+	if (IS_SET(MODE_ALTSCREEN))
+		scroll = 0;
+	if (y < scroll) {
+		if (!term.hist || te_history_size <= 0)
+			te_fail("invalid scrollback viewport\n");
+		return term.hist[(term.histi - scroll + y + te_history_size)
+		                 % te_history_size];
 	}
-	if (!len) {
-		free(slot->cells);
-		*slot = (StoredRow){0};
-	} else {
-		if (slot->len != len)
-			slot->cells = te_realloc(slot->cells, len * sizeof(Glyph));
-		memcpy(slot->cells, line, len * sizeof(Glyph));
-		slot->len = len;
-	}
-	return line;
+	return term.line[y - scroll];
 }
 
 static Line
 te_thistorypush(TermEngine *session, Line line)
 {
+	Line recycled;
+
 	if (te_history_size <= 0)
 		te_fail("history is disabled\n");
-	if (!term.hist && !(term.hist = calloc(te_history_size, sizeof(*term.hist))))
-		te_fail("history allocation failed\n");
-	Line recycled = te_store_row(&term.hist[term.histi], line, term.col);
+	if (!term.hist) {
+		term.hist = te_alloc(te_history_size * sizeof(Line));
+		memset(term.hist, 0, te_history_size * sizeof(Line));
+	}
+	recycled = term.hist[term.histi];
+	term.hist[term.histi] = line;
 	term.histi = (term.histi + 1) % te_history_size;
 	session->output_base++;
 	if (term.histlen < te_history_size)

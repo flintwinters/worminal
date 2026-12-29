@@ -177,40 +177,6 @@ snapshot_validation(void)
 }
 
 static void
-compact_scrollback(void)
-{
-	WorminalEngine *engine, *copy;
-	assert(worminal_engine_create(8, 3, &engine) == WORMINAL_OK);
-	feed(engine, "abc\r\n\r\nx\033[41m  \033[0m\r\n123456789\r\nend", 1);
-	assert(engine->term.histlen == 3);
-	assert(engine->term.hist[0].len == 3);
-	assert(!engine->term.hist[1].cells);
-	assert(engine->term.hist[2].len == 3);
-	assert(worminal_engine_scroll(engine, 1, 3) == WORMINAL_OK);
-	WorminalTransportState transport = {0};
-	size_t bytes;
-	assert(worminal_engine_export(engine, &transport, NULL, 0, &bytes) == WORMINAL_CAPACITY);
-	uint8_t *data = malloc(bytes);
-	assert(data && worminal_engine_export(engine, &transport, data, bytes, &bytes) == WORMINAL_OK);
-	assert(worminal_engine_import(data, bytes, &copy, &transport) == WORMINAL_OK);
-	free(data);
-	worminal_engine_destroy(engine);
-	WorminalCell cells[12];
-	int32_t dirty;
-	assert(worminal_engine_row(copy, 2, cells, 12, &bytes, &dirty) == WORMINAL_OK);
-	assert(cells[0].rune == 'x' && cells[2].background == 1);
-	assert(cells[3].rune == ' ' && cells[3].background == WORMINAL_DEFAULT_BACKGROUND);
-	assert(worminal_engine_resize(copy, 12, 3) == WORMINAL_OK);
-	assert(copy->term.hist[0].len == 3 && !copy->term.hist[1].cells);
-	assert(worminal_engine_row(copy, 0, cells, 12, &bytes, &dirty) == WORMINAL_OK);
-	assert(cells[0].rune == 'a' && cells[11].rune == ' ');
-	assert(worminal_engine_scroll(copy, 0, 3) == WORMINAL_OK);
-	assert(worminal_engine_row(copy, 0, cells, 12, &bytes, &dirty) == WORMINAL_OK);
-	assert(cells[8].rune == '9');
-	worminal_engine_destroy(copy);
-}
-
-static void
 clear_scrollback(void)
 {
 	WorminalEngine *engine;
@@ -472,7 +438,6 @@ main(void)
 	input_modes();
 	malformed_input();
 	snapshot_validation();
-	compact_scrollback();
 	clear_scrollback();
 	borrowed_selection();
 	hyperlinks();

@@ -76,22 +76,10 @@ te_export_compat(TermEngine *s, const WorminalTransportState *transport, EngineS
 	if (!transfer(fd, &h, sizeof(h), 1) ||
 	    !transfer(fd, t->tabs, t->col * sizeof(int), 1) ||
 	    !transfer(fd, s->strescseq.buf, h.str_len, 1)) return 0;
-	for (int i = 0; i < t->row * 2; i++) {
-		Line row = i < t->row ? t->line[i] : t->alt[i - t->row];
+	for (int i = 0; i < t->row * 2 + t->histlen; i++) {
+		Line row = i < t->row ? t->line[i] : i < 2 * t->row ? t->alt[i - t->row] :
+		    t->hist[(t->histi - t->histlen + i - 2 * t->row + te_history_size) % te_history_size];
 		if (!transfer(fd, row, t->col * sizeof(Glyph), 1)) return 0;
-	}
-	if (t->histlen) {
-		Line padding = te_alloc(t->col * sizeof(Glyph));
-		for (int x = 0; x < t->col; x++) padding[x] = te_blank();
-		for (int i = 0; i < t->histlen; i++) {
-			StoredRow row = te_row(t, i - t->histlen);
-			if ((row.len && !transfer(fd, row.cells, row.len * sizeof(Glyph), 1)) ||
-			    (row.len < t->col && !transfer(fd, padding, (t->col - row.len) * sizeof(Glyph), 1))) {
-				free(padding);
-				return 0;
-			}
-		}
-		free(padding);
 	}
 	return 1;
 }
@@ -101,7 +89,6 @@ te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
 {
 	EngineCompatSnapshot h;
 	TermEngine *s;
-	Line scratch = NULL;
 	if (!transfer(fd, &h, sizeof(h), 0) || h.magic != 0x57545331 || h.version != 1 ||
 	    h.bytes != sizeof(h) || h.glyph_bytes != sizeof(Glyph) ||
 	    h.row < 1 || h.row > 4096 || h.col < 1 || h.col > 4096 ||
@@ -138,30 +125,23 @@ te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
 	    !transfer(fd, s->strescseq.buf, h.str_len, 0)) goto fail;
 	s->strescseq.buf[h.str_len] = '\0';
 	if (h.histlen) {
-		t->hist = calloc(te_history_size, sizeof(*t->hist));
+		t->hist = calloc(te_history_size, sizeof(Line));
 		if (!t->hist) goto fail;
 	}
 	for (int i = 0; i < t->row * 2 + h.histlen; i++) {
 		Line row;
 		if (i < t->row) row = t->line[i];
 		else if (i < t->row * 2) row = t->alt[i - t->row];
-		else {
-			if (!scratch) scratch = te_alloc(t->col * sizeof(Glyph));
-			row = scratch;
-		}
+		else row = t->hist[i - 2 * t->row] = te_alloc(t->col * sizeof(Glyph));
 		if (!transfer(fd, row, t->col * sizeof(Glyph), 0)) goto fail;
 		/* The URI table is not part of the snapshot: ids (and padding from older owners) are meaningless here. */
 		for (int x = 0; x < t->col; x++) row[x].link = 0;
-		if (i >= 2 * t->row)
-			scratch = te_store_row(&t->hist[t->histlen++], row, t->col);
 	}
-	free(scratch);
-	t->histi = te_history_size ? h.histlen % te_history_size : 0;
+	t->histlen = h.histlen; t->histi = te_history_size ? h.histlen % te_history_size : 0;
 	t->scr = h.scr;
 	for (int i = 0; i < t->row; i++) t->dirty[i] = 1;
 	return s;
 fail:
-	free(scratch);
 	worminal_engine_destroy(s);
 	return NULL;
 }
