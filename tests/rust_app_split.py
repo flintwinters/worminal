@@ -102,7 +102,7 @@ class SplitPaneTest(unittest.TestCase):
         app = subprocess.Popen([str(runtime_binary("worminal-rust")), '-T', 'red', '-o', '-',
                                 '-e', '/bin/sh', '-c', fill(red)],
                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self.addCleanup(lambda: self.stop(app))
+        cleanup.callback(stop_application, app)
         wid = window(env, app)
         xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
         api = lambda *args: subprocess.check_output([str(runtime_binary('worminald')), 'api', *args],
@@ -272,9 +272,8 @@ class SplitPaneTest(unittest.TestCase):
             while divider() is None or abs(divider() - 450) > 8:
                 self.assertLess(time.monotonic(), deadline, f'alt+shift+Right did not split evenly: {divider()}')
                 time.sleep(.05)
-            start = divider()
-            # The handle is the dark line just right of the outlines' middle.
-            xdo('mousemove', '--window', window.wid, str(start + 1), '300', 'mousedown', '1')
+            start = window.size()[0] // 2
+            xdo('mousemove', '--window', window.wid, str(start), '300', 'mousedown', '1')
             for x in range(start, 249, -20):
                 xdo('mousemove', '--window', window.wid, str(x), '300')
                 time.sleep(.02)
@@ -340,7 +339,7 @@ class SplitPaneTest(unittest.TestCase):
             app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Rust browser split', '-o', '-',
                                     '-e', '/bin/sh', '-c', flip],
                                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            self.addCleanup(lambda: self.stop(app))
+            cleanup.callback(stop_application, app)
             wid = window(env, app)
             xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
             api = lambda *args: subprocess.check_output([str(runtime_binary('worminald')), 'api', *args],
@@ -414,6 +413,12 @@ class SplitPaneTest(unittest.TestCase):
         directory = CHECKS / ('w' * 30)
         directory.mkdir(exist_ok=True)
         with isolated_display() as env, ExitStack() as cleanup:
+            config = CHECKS / f'rewrap-config-{os.getpid()}'
+            cleanup.callback(shutil.rmtree, config, ignore_errors=True)
+            (config / 'worminal').mkdir(parents=True, exist_ok=True)
+            (config / 'worminal/worminal.yaml').write_text(
+                'worminal: {collapse_tab_groups: false, file_sidebar: false}\n')
+            env['XDG_CONFIG_HOME'] = str(config)
             script = CHECKS / 'rewrap-shell.sh'
             script.write_text(f'#!/bin/sh\ncd {shlex.quote(str(directory))}\n{fill(blue)}\n')
             script.chmod(0o755)
@@ -422,7 +427,7 @@ class SplitPaneTest(unittest.TestCase):
             app = subprocess.Popen([str(runtime_binary("worminal-rust")), '-T', 'Rust rewrap', '-o', '-',
                                     '-e', '/bin/sh', '-c', fill(red)], cwd=directory,
                                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            self.addCleanup(lambda: self.stop(app))
+            cleanup.callback(stop_application, app)
             wid = window(env, app)
             xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
             api = lambda *args: subprocess.check_output([str(runtime_binary('worminald')), 'api', *args],
@@ -486,7 +491,3 @@ class SplitPaneTest(unittest.TestCase):
             xdo('key', '--clearmodifiers', 'ctrl+shift+x')
             wait_height(225, one + row, 'the widened strip did not unwrap to two rows')
             wait_height(675, one + row, 'the widened strip did not span the window')
-
-    @staticmethod
-    def stop(process):
-        stop_application(process)
