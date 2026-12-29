@@ -47,7 +47,7 @@ te_tresizeplain(TermEngine *session, int col, int row)
 			HistoryLine *line = term.hist[i];
 			if (line && line->len > col) {
 				line->len = col;
-				term.hist[i] = te_realloc(line, sizeof(*line) + col * sizeof(Glyph));
+				term.hist[i] = te_realloc(line, te_line_bytes(col, line->plain));
 			}
 		}
 	}
@@ -137,7 +137,6 @@ te_treflow(TermEngine *session, int col, int row)
 	out.current = te_alloc(col * sizeof(Glyph));
 	for (n = 0; n < oldhistlen + last + 1; n++) {
 		LineView view = te_line_at(&term, n - oldhistlen);
-		Line source = view.cells;
 		if (previouswrap && out.x == col) {
 			out.current[col - 1].mode |= ATTR_WRAP;
 			te_finish_line(&out);
@@ -146,20 +145,22 @@ te_treflow(TermEngine *session, int col, int row)
 			screenrow = out.count;
 		if (n == oldhistlen - oldscr)
 			anchorrow = out.count;
-		wrapped = te_cell(view, oldcol - 1).mode & ATTR_WRAP;
-		if (oldcol > 1 && view.len == oldcol && source[oldcol - 1].mode & ATTR_WDUMMY)
-			wrapped |= source[oldcol - 2].mode & ATTR_WRAP;
+		Glyph edge = te_cell(view, oldcol - 1);
+		wrapped = edge.mode & ATTR_WRAP;
+		if (oldcol > 1 && edge.mode & ATTR_WDUMMY)
+			wrapped |= te_cell(view, oldcol - 2).mode & ATTR_WRAP;
 		previouswrap = wrapped;
 		len = view.len;
 		if (!wrapped)
-			while (len > 0 && source[len - 1].u == ' ')
+			while (len > 0 && te_cell(view, len - 1).u == ' ')
 				len--;
 		if (n == oldhistlen + cursor.y)
 			len = MAX(len, cursor.x);
 		if (n == oldhistlen + saved.y)
 			len = MAX(len, saved.x);
 		for (i = 0; i < len; i++) {
-			if (source[i].mode & ATTR_WDUMMY) {
+			Glyph glyph = te_cell(view, i);
+			if (glyph.mode & ATTR_WDUMMY) {
 				if (n == oldhistlen + cursor.y && i == cursor.x) {
 					cursorrow = out.count;
 					cursorx = MAX(0, out.x - 2);
@@ -172,7 +173,7 @@ te_treflow(TermEngine *session, int col, int row)
 				}
 				continue;
 			}
-			width = (source[i].mode & ATTR_WIDE) && col > 1 ? 2 : 1;
+			width = (glyph.mode & ATTR_WIDE) && col > 1 ? 2 : 1;
 			if (out.x + width > col) {
 				if (out.x < col)
 					out.current[out.x++] = te_blank();
@@ -189,10 +190,7 @@ te_treflow(TermEngine *session, int col, int row)
 				savedx = out.x;
 				savedfound = 1;
 			}
-			Glyph glyph = source[i];
-			glyph.mode &= ~(ATTR_WRAP | ATTR_WDUMMY | ATTR_WIDE);
-			if (source[i].mode & ATTR_WIDE)
-				glyph.mode |= ATTR_WIDE;
+			glyph.mode &= ~(ATTR_WRAP | ATTR_WDUMMY);
 			out.current[out.x++] = glyph;
 			if (width == 2) {
 				Glyph dummy = { .mode = ATTR_WDUMMY };

@@ -2,6 +2,7 @@
 #ifndef WORMINAL_ENGINE_STATE_H
 #define WORMINAL_ENGINE_STATE_H
 #include <stdio.h>
+#include <string.h>
 #include "st.h"
 #include "engine.h"
 extern int te_history_size, te_scroll_multiplier;
@@ -36,14 +37,26 @@ typedef struct {
 } Selection;
 
 typedef struct {
-	int len;
-	Glyph cells[];
+	int len, plain;
+	unsigned char data[];
 } HistoryLine;
 
 typedef struct {
-	Line cells;
-	int len;
+	const void *data;
+	int len, plain;
 } LineView;
+
+static inline LineView
+te_history_view(const HistoryLine *line)
+{
+	return (LineView){line->data, line->len, line->plain};
+}
+
+static inline size_t
+te_line_bytes(int len, int plain)
+{
+	return sizeof(HistoryLine) + len * (plain ? 1 : sizeof(Glyph));
+}
 
 static inline Glyph
 te_blank(void)
@@ -54,7 +67,15 @@ te_blank(void)
 static inline Glyph
 te_cell(LineView line, int x)
 {
-	return x < line.len ? line.cells[x] : te_blank();
+	Glyph cell = te_blank();
+	if (x < line.len) {
+		const unsigned char *data = line.data;
+		if (line.plain)
+			cell.u = data[x];
+		else
+			memcpy(&cell, data + x * sizeof(Glyph), sizeof(Glyph));
+	}
+	return cell;
 }
 
 typedef struct {

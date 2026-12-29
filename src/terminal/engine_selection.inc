@@ -348,9 +348,8 @@ LineView
 te_line_at(Term *grid, int y)
 {
 	if (y >= 0)
-		return (LineView){grid->line[y], grid->col};
-	HistoryLine *line = te_history_at(grid, y);
-	return (LineView){line->cells, line->len};
+		return (LineView){grid->line[y], grid->col, 0};
+	return te_history_view(te_history_at(grid, y));
 }
 
 LineView
@@ -365,21 +364,33 @@ te_store_line(HistoryLine *previous, Line cells, int len)
 	Glyph blank = te_blank();
 	while (len && !memcmp(&cells[len - 1], &blank, sizeof(blank)))
 		len--;
-	if (!previous || previous->len != len)
-		previous = te_realloc(previous, sizeof(*previous) + len * sizeof(Glyph));
+	int plain = 1;
+	for (int x = 0; x < len; x++) {
+		Glyph cell = cells[x];
+		if (cell.u > 127 || cell.mode || cell.link || cell.fg != blank.fg || cell.bg != blank.bg) {
+			plain = 0;
+			break;
+		}
+	}
+	if (!previous || previous->len != len || previous->plain != plain)
+		previous = te_realloc(previous, te_line_bytes(len, plain));
 	previous->len = len;
-	if (len)
-		memcpy(previous->cells, cells, len * sizeof(Glyph));
+	previous->plain = plain;
+	if (plain) {
+		for (int x = 0; x < len; x++)
+			previous->data[x] = cells[x].u;
+	} else {
+		memcpy(previous->data, cells, len * sizeof(Glyph));
+	}
 	return previous;
 }
 
 void
 te_expand_line(HistoryLine *source, Line target, int col)
 {
-	if (source->len)
-		memcpy(target, source->cells, source->len * sizeof(Glyph));
-	for (int x = source->len; x < col; x++)
-		target[x] = te_blank();
+	LineView view = te_history_view(source);
+	for (int x = 0; x < col; x++)
+		target[x] = te_cell(view, x);
 }
 
 static void

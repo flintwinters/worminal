@@ -144,7 +144,7 @@ snapshot_validation(void)
 	WorminalTransportState imported;
 	assert(worminal_engine_import(data, bytes, &copy, &imported) == WORMINAL_OK);
 	assert(!memcmp(&transport, &imported, sizeof(transport)));
-	assert(copy->term.histlen == 1 && copy->term.hist[0]->len == 3);
+	assert(copy->term.histlen == 1 && copy->term.hist[0]->len == 3 && copy->term.hist[0]->plain);
 	feed(engine, "mX", 2); feed(copy, "mX", 2);
 	WorminalCell before[8], after[8];
 	int32_t dirty;
@@ -184,7 +184,8 @@ compact_scrollback(void)
 	assert(worminal_engine_create(160, 2, &engine) == WORMINAL_OK);
 	feed(engine, "x\033[41m \033[0m\033]8;;https://example.org\007 \033]8;;\007\r\n\r\nend\r\n", 1);
 	assert(engine->term.histlen == 2);
-	assert(engine->term.hist[0]->len == 3 && engine->term.hist[1]->len == 0);
+	assert(engine->term.hist[0]->len == 3 && !engine->term.hist[0]->plain);
+	assert(engine->term.hist[1]->len == 0);
 	assert(worminal_engine_scroll(engine, 1, 2) == WORMINAL_OK);
 	WorminalCell cells[160];
 	uint16_t links[160];
