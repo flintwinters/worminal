@@ -5,7 +5,8 @@
     "Measured 2026-11-15 on the development host; CPU ceilings are machine dependent.",
     "CPU full-frame ceiling tightened to 15000 ns; other CPU maxima retain initial headroom.",
     "Frame count is informational: fewer frames may mean better coalescing or dropped delivery.",
-    "Frame age and byte budgets enforce network performance; correctness checks validate the final viewport."
+    "Frame age and byte budgets enforce network performance; correctness checks validate the final viewport.",
+    "Idle measured on f54aad9 with thirteen quiet tabs on 2026-12-29."
   ],
   "suites": {
     "daemon": {
@@ -134,6 +135,39 @@
       },
       "informational_metrics": [
         "gui_pss_kib",
+        "daemon_pss_kib"
+      ]
+    },
+    "idle": {
+      "workload_sha256": "1dcf03f465039ea696442320d1f15400c6c156d3eb3189550f9ebfae148701de",
+      "unit": "metric suffix (ms/s, paints, KiB)",
+      "trials": 3,
+      "metrics": {
+        "gui_cpu_ms_per_second": {
+          "baseline": 0.039,
+          "maximum": 1
+        },
+        "daemon_cpu_ms_per_second": {
+          "baseline": 1.091,
+          "maximum": 3.5
+        },
+        "terminal_paints": {
+          "baseline": 0,
+          "maximum": 0
+        },
+        "gui_anonymous_kib": {
+          "baseline": 12528,
+          "maximum": 16384
+        },
+        "daemon_anonymous_kib": {
+          "baseline": 1536,
+          "maximum": 2150
+        }
+      },
+      "informational_metrics": [
+        "gui_rss_kib",
+        "gui_pss_kib",
+        "daemon_rss_kib",
         "daemon_pss_kib"
       ]
     }

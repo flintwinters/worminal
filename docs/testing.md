@@ -15,13 +15,15 @@ workloads only. The combined result is in `build/checks/perf-check.json`. Preser
 - `measure daemon --label NAME --trials 7` measures CPU time per operation for queues, catalogs and frames.
 - `measure network --label NAME --trials 3` models traffic, queue size, frame age and drain time.
   Frame counts are informational because fewer frames can also mean dropped delivery.
+- `measure idle` samples 13 quiet tabs on private Xvfb for three two-second intervals. It gates GUI and
+  daemon main-thread CPU per second, anonymous memory and terminal paints. RSS and PSS are informational.
 - `measure catalog` issues 40 title requests after 10,000 lines on private Xvfb, first through keyboard input
   and then directly through the PTY. Each request must leave the window title and canvas unchanged. A terminal
   status reply confirms processing. Reports include main-thread CPU totals and paints for both runs, plus
   anonymous resident memory, growth and informational PSS. Use `--pty-only` to skip keyboard input.
 
-Raw gate samples remain under `build/checks/` in `daemon-perf-check.json`, `network-perf-check.json`
-and `catalog-perf.json`. Workload or unit changes, invalid samples and unreviewed metrics fail the gate.
+Raw gate samples remain under `build/checks/` in `daemon-perf-check.json`, `network-perf-check.json`,
+`idle-perf.json` and `catalog-perf.json`. Workload or unit changes, invalid samples and unreviewed metrics fail the gate.
 Review raw samples and explain any deliberate policy changes in the commit. Historical baselines can
 exceed tightened limits. Use `check perf --limits PATH` for a machine-specific policy.
 

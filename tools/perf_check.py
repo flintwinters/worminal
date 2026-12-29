@@ -11,7 +11,10 @@ from tools import build, daemon_perf, timing
 from tools.paths import ROOT, CHECKS
 
 LIMITS = ROOT / "tools/perf_limits.json"
-SUITES = ("daemon", "network", "catalog")
+IDLE_TABS = 13
+IDLE_SECONDS = 2
+GUI_SUITES = ("catalog", "idle")
+SUITES = ("daemon", "network", *GUI_SUITES)
 
 
 def number(value):
@@ -48,21 +51,22 @@ def evaluate(report, policy):
 def check(limits=LIMITS):
     policy = json.loads(Path(limits).read_text())
     if policy.get("schema_version") != 1 or set(policy["suites"]) != set(SUITES):
-        raise ValueError("Expected performance limit schema 1 with daemon, network and catalog suites")
+        raise ValueError(f"Expected performance limit schema 1 with suites {SUITES}")
     results = {}
     destination = CHECKS / "perf-check.json"
     suites = list(SUITES)
     if build.headless():
-        suites.remove("catalog")
-        print(json.dumps({"suite": "catalog", "skipped": "headless build"}), flush=True)
+        for name in GUI_SUITES:
+            suites.remove(name)
+            print(json.dumps({"suite": name, "skipped": "headless build"}), flush=True)
     for name in suites:
         budget = policy["suites"][name]
         if type(budget["trials"]) is not int or budget["trials"] < 3 or not budget["metrics"]:
             raise ValueError(f"Invalid trial count or empty performance budget: {name}")
         try:
             with timing.span(f"performance ceiling: {name}", "benchmark"):
-                if name == "catalog":
-                    report = measure_catalog(budget["trials"])
+                if name in GUI_SUITES:
+                    report = measure_gui(name, budget["trials"])
                 else:
                     report = daemon_perf.measure("check", budget["trials"], network=name == "network")
             results[name] = evaluate(report, budget)
@@ -77,20 +81,22 @@ def check(limits=LIMITS):
     return int(not all(item["passed"] for item in results.values()))
 
 
-def measure_catalog(trials, pty_only=False):
+def measure_gui(name, trials, *options):
+    defaults = (str(IDLE_TABS), str(IDLE_SECONDS)) if name == "idle" else ()
+    options = options or defaults
     build.build_targets("worminal", "worminald", "build/latency_echo")
-    script = ROOT / "tests/catalog_perf.py"
+    script = ROOT / f"tests/{name}_perf.py"
     digest = hashlib.sha256(script.read_bytes() + (ROOT / "tests/latency_echo.c").read_bytes())
-    command = [sys.executable, script, str(trials)]
-    if pty_only:
-        command.append("--pty-only")
-        digest.update(b"--pty-only")
+    command = [sys.executable, script, str(trials), *options]
+    digest.update(" ".join(options).encode())
     rows = json.loads(subprocess.check_output(command, cwd=ROOT))
     if len(rows) != trials or any(row.keys() != rows[0].keys() for row in rows):
-        raise RuntimeError("Incomplete catalog measurements")
+        raise RuntimeError(f"Incomplete {name} measurements")
     samples = {key: [row[key] for row in rows] for key in rows[0]}
-    report = {"workload_sha256": digest.hexdigest(), "unit": "metric suffix (ms, paints, KiB)",
+    cpu_unit = "ms/s" if name == "idle" else "ms"
+    report = {"workload_sha256": digest.hexdigest(), "unit": f"metric suffix ({cpu_unit}, paints, KiB)",
               "trials": trials, "samples": {"current": samples},
               "medians": {"current": {key: statistics.median(values) for key, values in samples.items()}}}
-    (CHECKS / ("catalog-pty-perf.json" if pty_only else "catalog-perf.json")).write_text(json.dumps(report, indent=2) + "\n")
+    suffix = "" if options == defaults else "-pty" if name == "catalog" else "-" + "-".join(options)
+    (CHECKS / f"{name}{suffix}-perf.json").write_text(json.dumps(report, indent=2) + "\n")
     return report

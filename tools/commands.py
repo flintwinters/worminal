@@ -17,6 +17,7 @@ from tools import timing
 from tools.paths import ROOT, CHECKS, runtime_binary
 from tools import build as native_build
 from tools.git_index import tracked_files
+from tools.perf_check import IDLE_TABS, IDLE_SECONDS, measure_gui
 
 
 builds = typer.Typer()
@@ -797,15 +798,15 @@ def browser_perf(trials: int = typer.Option(5, min=1),
 def catalog_perf(trials: int = typer.Option(3, min=1),
                  pty_only: bool = typer.Option(False, "--pty-only", help="Trigger PTY output without keyboard events.")):
     """Measure GUI redraws, CPU and memory during ignored title requests on private Xvfb."""
-    from tools.perf_check import measure_catalog
-    print(json.dumps(measure_catalog(trials, pty_only), indent=2))
+    options = ["--pty-only"] if pty_only else []
+    print(json.dumps(measure_gui("catalog", trials, *options), indent=2))
 
 
 @measure.command("idle")
-def idle_perf(tabs: int = typer.Option(13, min=1), seconds: int = typer.Option(5, min=1)):
+def idle_perf(tabs: int = typer.Option(IDLE_TABS, min=1), seconds: int = typer.Option(IDLE_SECONDS, min=1),
+              trials: int = typer.Option(3, min=1)):
     """Measure quiet GUI and daemon CPU, paints and memory with retained terminal tabs."""
-    native_build.build_targets("worminal", "worminald", "build/latency_echo")
-    raise typer.Exit(run([sys.executable, "tests/idle_perf.py", str(tabs), str(seconds)]))
+    print(json.dumps(measure_gui("idle", trials, str(tabs), str(seconds)), indent=2))
 
 
 @measure.command("resize")
