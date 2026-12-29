@@ -63,8 +63,10 @@ class HandoffFixture:
                 return peer, env, service
             except OSError:
                 peer.close()
+                if service.poll() is not None:
+                    self.fail(f"service exited with {service.returncode}: {service.stderr.read().decode()}")
                 if time.monotonic() >= deadline:
-                    self.fail(f"service failed to start: {service.poll()}")
+                    self.fail("service startup timed out")
                 time.sleep(.01)
 
     def command(self, version, env, flag, okay=True):

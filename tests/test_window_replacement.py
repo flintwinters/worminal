@@ -621,6 +621,68 @@ class ReplacementTest(unittest.TestCase):
                     owner.wait(timeout=5)
                     stop_fixture(remote)
 
+    @unittest.skipUnless(shutil.which('xclip'), 'xclip is not installed')
+    def test_selected_tab_and_terminal_text_survive_replacement(self):
+        with isolated_display() as display, profile(display) as env, service(env), \
+                tempfile.TemporaryDirectory(prefix='replacement-selection-', dir=CHECKS) as directory:
+            base = Path(directory)
+            executable = copy_runtime(base)
+            config = base/'config/worminal/worminal.yaml'
+            config.parent.mkdir(parents=True)
+            config.write_text('worminal: {file_sidebar: false}\n')
+            env = {**env, 'GDK_BACKEND': 'x11', 'XDG_CONFIG_HOME': str(base/'config')}
+            env.pop('DBUS_SESSION_BUS_ADDRESS', None)
+
+            def xdo(*args):
+                return subprocess.check_output(['xdotool', *args], env=env, text=True).strip()
+
+            def clipboard(selection):
+                result = subprocess.run(['xclip', '-selection', selection, '-out'],
+                                        env=env, capture_output=True, text=True, timeout=2)
+                return result.stdout
+
+            def selected_tab():
+                for window in normal_windows(env, 'ReplacementSelectionFixture'):
+                    if tab_title(env, window) == 'Selected':
+                        return window
+
+            with (base/'owner.log').open('wb') as log:
+                owner = subprocess.Popen([str(executable), '-c', 'ReplacementSelectionFixture',
+                    '-T', 'First', '-e', '/bin/sleep', '60'], env=env, stdout=log, stderr=log)
+                try:
+                    first = wait(lambda: normal_windows(env, 'ReplacementSelectionFixture'),
+                                 'The first tab did not open')[0]
+                    xdo('windowsize', first, '760', '420', 'windowfocus', '--sync', first)
+                    typed = base/'typed'
+                    row = 'abcdefghijklmnopqrstuvwxyz0123456789'
+                    script = ("i=0; while [ $i -lt 100 ]; do "
+                              f"printf '%s\n' {row}; i=$((i+1)); done; exec /bin/cat > {shlex.quote(str(typed))}")
+                    subprocess.check_call([str(runtime_binary('worminald')), 'api', 'open',
+                                           '--title', 'Selected', '--', '/bin/sh', '-c', script], cwd=base, env=env, stdout=log)
+                    _, gate = gate_candidate(base, executable)
+                    xdo('key', '--clearmodifiers', 'alt+2')
+                    window = wait(selected_tab, 'The second tab was not selected')
+                    time.sleep(.3)
+                    xdo('mousemove', '--window', window, '260', '180', 'mousedown', '1',
+                        'sleep', '.1', 'mousemove', '--window', window, '325', '180',
+                        'sleep', '.1', 'mouseup', '1')
+                    text = wait(lambda: clipboard('primary').strip(), 'The drag selected no terminal text')
+                    self.assertIn(text, row)
+
+                    gate.touch()
+                    wait(lambda: owner.poll() is not None,
+                         lambda: 'Update did not commit: ' + (base/'owner.log').read_text(errors='replace'))
+                    window = wait(selected_tab, 'The replacement lost the selected tab')
+                    xdo('windowfocus', '--sync', window, 'key', '--clearmodifiers', 'ctrl+shift+c')
+                    wait(lambda: clipboard('clipboard').strip() == text, 'The replacement lost the terminal selection')
+                    xdo('type', '--clearmodifiers', 'after reload')
+                    xdo('key', '--clearmodifiers', 'Return')
+                    wait(lambda: typed.read_text() == 'after reload\n', 'The selected tab lost keyboard focus')
+                finally:
+                    (base/'continue-update').touch()
+                    stop_fixture(env)
+                    owner.wait(timeout=5)
+
     def test_terminal_windows_replace_without_restarting_shells(self):
         self.terminal_replacement(retile=False)
 
@@ -669,18 +731,18 @@ class ReplacementTest(unittest.TestCase):
                     bad = executable.with_suffix('.pending')
                     bad.write_text('#!/bin/sh\nexit 42\n')
                     bad.chmod(0o755)
-                    bad.replace(executable)
-                    time.sleep(2)
-                    self.assertEqual({pid(window) for window in windows()}, {owner}, 'Failed candidate closed old windows')
-                    if retile:
-                        resized = tiler.enter_context(retile_on_map(env, windows()))
-                    else:
+                    if not retile:
                         notifications = subprocess.Popen(
                             ['/usr/bin/python3', str(ROOT / 'tests/notification_service.py')],
                             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
                         cleanup.callback(stop_application, notifications)
                         self.assertTrue(select.select([notifications.stdout], [], [], 5)[0])
                         self.assertEqual(json.loads(notifications.stdout.readline()), {'ready': True})
+                    bad.replace(executable)
+                    time.sleep(2)
+                    self.assertEqual({pid(window) for window in windows()}, {owner}, 'Failed candidate closed old windows')
+                    if retile:
+                        resized = tiler.enter_context(retile_on_map(env, windows()))
                     bad.write_bytes(original)
                     bad.chmod(0o755)
                     bad.replace(executable)
@@ -701,21 +763,13 @@ class ReplacementTest(unittest.TestCase):
                     else:
                         # A replacement owner must itself remain able to drain and replace again.
                         second_owner = pid(windows()[0])
-                        self.assertTrue(select.select([notifications.stdout], [], [], 5)[0],
-                                        'Committed replacement did not send an update notice')
-                        notice = json.loads(notifications.stdout.readline())
-                        self.assertEqual(notice['title'], 'Worminal update')
-                        self.assertEqual(notice['body'], 'Worminal updated.')
-                        self.assertEqual(notice['expiry'], 5000)
-                        self.assertEqual(notice['sender_pid'], int(second_owner))
-                        # One update, one desktop notice: the retiring owner must not announce it as well.
-                        self.assertFalse(select.select([notifications.stdout], [], [], 2)[0],
-                                         'Update produced more than one desktop notification')
                         shutil.copy2(module, replacement)
                         replacement.replace(module)
                         wait(lambda: len(windows()) == 2 and all(
                                 (current := pid(window)) and current != second_owner for window in windows()),
                              lambda: 'Second owner did not replace: ' + log_path.read_text(errors='replace'))
+                        self.assertFalse(select.select([notifications.stdout], [], [], 1)[0],
+                                         'Local window replacement sent a desktop notification')
                         self.assertEqual(geometry, state(), 'Window positions, sizes or selected tab titles changed')
                     for shell in shell_pids:
                         os.kill(int(shell), 0)

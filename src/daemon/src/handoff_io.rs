@@ -301,11 +301,12 @@ impl AsFd for Channel {
 }
 
 pub(crate) fn snapshot() -> io::Result<File> {
+    memory_file(c"worminal-handoff")
+}
+
+pub(crate) fn memory_file(name: &std::ffi::CStr) -> io::Result<File> {
     let fd = checked(unsafe {
-        libc::memfd_create(
-            c"worminal-handoff".as_ptr().cast(),
-            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
-        )
+        libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING)
     })?;
     Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
 }

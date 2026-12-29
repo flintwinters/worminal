@@ -19,6 +19,15 @@ The daemon owns the state; transports deliver the same contract without deciding
 Device membership is owned by the queried authority; see [the device registry](devices.md). Availability
 observations run on demand in the caller, so network waits never block a terminal service.
 
+## Peer negotiation
+
+`worminald --peer` runs before workspace access. Worp v2 peer packets (49) use tab zero. The server
+sends `version VERSION` with its Cargo version. A client with a different version requests `upgrade`,
+which runs the [installation exchange](remote-install.md) using the helpers already on each node.
+The client then sends `config` for the existing configuration exchange. After the reply it sends
+`finish` to end synchronization or `bridge` / `bridge-existing` to enter the workspace stream.
+Only `bridge` may start a workspace. No workspace bytes precede this decision.
+
 ## Frame stream
 
 Frontends render daemon viewports without linking the terminal engine. `worminal_protocol::cell` is the

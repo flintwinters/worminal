@@ -45,10 +45,11 @@ once for parsers, help and search. `worminald` owns the whole command set; `worm
 execs `worminald` (`command_host`) for everything except window commands, which `worminald` hands to the
 sibling GUI host, so either name accepts every command. Add commands only to the schema.
 `manage.py` is internal development tooling only.
-Master views attempt version sync before workspace access and try the installed bridge if sync fails.
+Master views run `worminald --peer` for Worp negotiation before workspace access. Only explicit native provisioning
+sends an installer. Older CLIs and failed sync fall back to the installed bridge.
 Remote version sync compares Cargo versions: bump the version when remote daemons need a runtime change; equal
 versions never upgrade. `worminald update` installs a newer GitHub release (published by
-`manage.py release`) through the same bootstrap. Release daemons build `--portable`, linking musl statically so sync works across
+`manage.py release`) through the local installer. Release daemons build `--portable`, linking musl statically so sync works across
 distributions; default native builds link glibc. Sync failures notify the desktop. Tests target the current Rust app
 and C engine, without historical application builds.
 Full checks enforce reviewed [CPU, memory, repaint and network ceilings](docs/testing.md#performance-ceilings).

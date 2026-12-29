@@ -12,7 +12,7 @@ mod tabs;
 pub fn help() -> String {
     use worminal_workspace::cli_schema::{Api, ApiOption};
     format!("Worp: Worminal command and event API (version 1)\n\
-Usage: worminald api [--master user@host] COMMAND\n{}\nOptions (where supported by the command):\n{}\n{}",
+Usage: worminald api [--master [user@]host[:port]] COMMAND\n{}\nOptions (where supported by the command):\n{}\n{}",
         Api::GROUP.reference(), ApiOption::GROUP.reference(), HELP_DETAILS)
 }
 

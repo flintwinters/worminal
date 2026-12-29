@@ -67,9 +67,7 @@ def preflight(layout):
     # A desktop release may promote a headless target (its missing files are created); the reverse would orphan them.
     if os.path.lexists(PREFIX / 'bin/worminal') and not layout['graphics']:
         raise ValueError('A desktop installation cannot be replaced by a headless release.')
-    if os.geteuid() != 0 and subprocess.run(['sudo', '-n', 'true'], stdout=subprocess.DEVNULL,
-                                          stderr=subprocess.DEVNULL).returncode:
-        raise ValueError('Non-interactive sudo is required; nothing was replaced.')
+    support['require_publisher']()
     for row in layout['files']:
         row['previous'], row['previous_mode'] = previous(PREFIX / row['role'])
 
@@ -308,17 +306,16 @@ def bootstrap(layout, code):
         changed = any(row['previous'] != row['sha256'] or row['previous_mode'] != row['mode']
                       for row in layout['files'])
         if changed:
-            command = [sys.executable, '-c', code, '--publish']
-            if os.geteuid() != 0:
-                command = ['sudo', '-n', *command]
             with tempfile.TemporaryFile(dir=directory) as bundle:
+                bundle.write(support['program_frame'](code))
                 bundle.write((json.dumps(layout) + '\n').encode())
                 for row in layout['files']:
                     with paths[row['role']].open('rb') as data:
                         while chunk := data.read(65536):
                             bundle.write(chunk)
                 bundle.seek(0)
-                child = subprocess.Popen(command, stdin=bundle, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                child = subprocess.Popen(support['publisher_command'](), stdin=bundle,
+                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
                 try:
                     try:
                         response, _ = child.communicate(timeout=60)

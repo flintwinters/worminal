@@ -246,6 +246,29 @@ snapshot_validation(void)
 }
 
 static void
+resize_screens(void)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(8, 3, &engine) == WORMINAL_OK);
+	feed(engine, "history\r\none\r\ntwo\r\nthree", 1);
+	assert(worminal_engine_resize(engine, 8, 2) == WORMINAL_OK);
+	assert(engine->term.histlen == 2);
+	assert(engine->term.line[0][0].u == 't' && engine->term.line[1][1].u == 'h');
+	feed(engine, "\033[?1049h\033[Halt", 2);
+	assert(worminal_engine_resize(engine, 12, 4) == WORMINAL_OK);
+	assert(engine->term.line[0][0].u == 'a' && engine->term.line[0][11].u == ' ');
+	assert(worminal_engine_resize(engine, 6, 3) == WORMINAL_OK);
+	feed(engine, "\033[?1049l", 3);
+	assert(engine->term.line[0][0].u == 't' && engine->term.line[1][1].u == 'h');
+	assert(engine->term.histlen == 2 && engine->term.hist[0]->len == 6);
+	assert(te_cell(te_history_view(engine->term.hist[0]), 5).u == 'r');
+	assert(worminal_engine_resize(engine, 16, 3) == WORMINAL_OK);
+	assert(engine->term.histlen == 2 && engine->term.hist[1]->len == 3);
+	assert(engine->term.line[1][4].u == 'e' && engine->term.line[2][15].u == ' ');
+	worminal_engine_destroy(engine);
+}
+
+static void
 compact_scrollback(void)
 {
 	WorminalEngine *engine;
@@ -684,6 +707,7 @@ main(void)
 	lazy_alternate_screen();
 	snapshot_validation();
 	compact_scrollback();
+	resize_screens();
 	resize_scrollback();
 	reflow_full_ring();
 	sparse_reflow();

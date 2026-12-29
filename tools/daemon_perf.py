@@ -2,7 +2,6 @@
 from contextlib import ExitStack
 import hashlib
 import io
-import tarfile
 import json
 import os
 from pathlib import Path
@@ -10,14 +9,17 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tarfile
 import tempfile
 import zlib
 
 from tools import build
 from tools.paths import CHECKS
 
-COMMAND = ["cargo", "test", "--locked", "--release", "--quiet", "-p", "worminal-daemon",
-           "--lib", "perf_tests::hot_paths", "--", "--ignored", "--nocapture", "--test-threads=1"]
+
+def workload_command(name, *options):
+    return ["cargo", "test", "--locked", "--release", "--quiet", "-p", "worminal-daemon",
+            *options, "--lib", name, "--", "--ignored", "--nocapture", "--test-threads=1"]
 
 
 def compressed(path):
@@ -32,10 +34,8 @@ def compressed(path):
 
 
 def sample(root, network=False, changed=False):
-    command = [part.replace("perf_tests::hot_paths", "service::network_tests::transport_model")
-               for part in COMMAND] if network else COMMAND
-    if changed:
-        command = [part.replace("perf_tests::hot_paths", "changed_frame_perf::changed_frames") for part in COMMAND]
+    name = "service::network_tests::transport_model" if network else "perf_tests::hot_paths"
+    command = workload_command("changed_frame_perf::changed_frames" if changed else name)
     with tempfile.TemporaryDirectory(prefix="network-streams-", dir=CHECKS) as streams:
         result = subprocess.check_output(command, cwd=root, text=True,
                                          env=os.environ | {"WORMINAL_NETWORK_STREAMS": streams})
@@ -68,7 +68,7 @@ def measure(label, trials, compare=None, *, network=False, changed=False):
             print(f"Preparing disposable baseline {revision[:12]}", flush=True)
             baseline = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="daemon-baseline-", dir=CHECKS)))
             archive = subprocess.check_output(["git", "archive", revision, "src", "tests", "tools", "assets",
-                                               "manage.py", "Cargo.toml", "Cargo.lock", ".cargo"], cwd=build.ROOT)
+                                               "manage.py", "Cargo.toml", "Cargo.lock", ".cargo", "docs/man"], cwd=build.ROOT)
             with tarfile.open(fileobj=io.BytesIO(archive)) as source:
                 source.extractall(baseline, filter="data")
             # Both owners execute the exact same workload and CPU clock, independent of their implementations.
@@ -127,3 +127,25 @@ def measure(label, trials, compare=None, *, network=False, changed=False):
     print(json.dumps(report["medians"], indent=2))
     print(f"Saved {destination.relative_to(build.ROOT)}")
     return report
+
+
+def heap_trials(modes):
+    with tempfile.TemporaryDirectory(prefix="heap-", dir=CHECKS) as directory:
+        env = os.environ | {"XDG_CONFIG_HOME": directory, "XDG_STATE_HOME": directory}
+        for key in ("MALLOC_CONF", "MALLOC_ARENA_MAX"):
+            env.pop(key, None)
+        rows = {}
+        for mode in modes:
+            options = ("--features", "heap-profile") if mode in ("jemalloc", "sampled") else ()
+            args = workload_command("heap_perf::lifecycle", *options)
+            result = subprocess.check_output(args, env=env | {"WORMINAL_HEAP_TRIAL": mode}, text=True)
+            rows[mode] = [json.loads(line.removeprefix("HEAP ")) for line in result.splitlines()
+                          if line.startswith("HEAP ")]
+            if not rows[mode]:
+                raise RuntimeError(f"No heap measurements for {mode}")
+    return rows
+
+
+def measure_heap():
+    build.Builder().target("build/libworminal_engine.a")
+    print(json.dumps(heap_trials(("glibc", "fixed", "no_history", "jemalloc", "sampled"))))

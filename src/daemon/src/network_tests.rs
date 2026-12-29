@@ -1,6 +1,7 @@
 //! Deterministic service/transport workloads, driven by manage.py measure network and daemon checks.
 use super::*;
 use std::{fs::File, io::Write, os::unix::net::UnixStream, path::Path, thread, time::Duration};
+use worminal_protocol::{WORKSPACE_FRAME_BACKLOG_BYTES, WORKSPACE_RESYNC_BACKLOG_BYTES};
 
 /// manage.py measure network sets this directory to estimate SSH-compressed wire bytes.
 const STREAMS: &str = "WORMINAL_NETWORK_STREAMS";
@@ -48,8 +49,8 @@ fn add_client(service: &mut Service, id: ClientId, ready: bool, features: u32) -
     peer
 }
 
-struct Fixture {
-    service: Service,
+pub(super) struct Fixture {
+    pub(super) service: Service,
     _peer: UnixStream,
 }
 impl Fixture {
@@ -59,7 +60,7 @@ impl Fixture {
     fn with_features(features: u32) -> Self {
         Self::sized(features, 120, 40, 1)
     }
-    fn sized(features: u32, columns: u32, rows: u32, tabs: u32) -> Self {
+    pub(super) fn sized(features: u32, columns: u32, rows: u32, tabs: u32) -> Self {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
         let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let scope = format!("network-{}-{serial}", std::process::id());
@@ -178,7 +179,10 @@ fn congestion_retains_partial_bytes_and_resumes_with_a_delta() {
     let mut fixture = Fixture::new();
     fixture.send(1);
     fixture.output().flush(&mut io::sink(), usize::MAX).unwrap();
-    fixture.output().append(&vec![7; 128 * 1024]).unwrap();
+    fixture
+        .output()
+        .append(&vec![7; WORKSPACE_FRAME_BACKLOG_BYTES as usize])
+        .unwrap();
     fixture.output().flush(&mut io::sink(), 17).unwrap();
     fixture.output().append(&[7; 17]).unwrap();
     let queued = fixture.output().pending().to_vec();
@@ -186,7 +190,10 @@ fn congestion_retains_partial_bytes_and_resumes_with_a_delta() {
     fixture.send(2);
     assert!(fixture.service.clients[&1].needs_resync);
     assert_eq!(fixture.output().pending(), queued);
-    fixture.output().flush(&mut io::sink(), 64 * 1024).unwrap();
+    fixture
+        .output()
+        .flush(&mut io::sink(), WORKSPACE_RESYNC_BACKLOG_BYTES as usize)
+        .unwrap();
     fixture.service.resync(48_000_001).unwrap();
     assert!(
         fixture.service.clients[&1].needs_resync,

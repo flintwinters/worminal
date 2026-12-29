@@ -236,9 +236,28 @@ def publish(layout, stream, replace=False):
         raise
 
 
-def root_command(layout, source, replace):
-    code = f'LAYOUT={layout!r}\nMODE={"upgrade" if replace else "install"!r}\nSOURCE={source!r}\n' + source
-    command = [sys.executable, '-c', code, '--publish']
+PYTHON_LOADER = 'import json,sys;exec(json.loads(sys.stdin.buffer.readline()))'
+
+
+def program_frame(code):
+    return (json.dumps(code) + '\n').encode()
+
+
+def require_publisher():
+    if os.geteuid() != 0:
+        # stdin carries this protocol and stays open while the controller awaits our answer. A sudo that relays
+        # stdin through a pty, or an authentication module that waits, must not hold the connection forever.
+        try:
+            denied = subprocess.run(['sudo', '-n', 'true'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=30).returncode
+        except subprocess.TimeoutExpired:
+            denied = True
+        if denied:
+            raise ValueError('Non-interactive sudo is required on the target; nothing was installed.')
+
+
+def publisher_command():
+    command = [sys.executable, '-c', PYTHON_LOADER, '--publish']
     return command if os.geteuid() == 0 else ['sudo', '-n', *command]
 
 
@@ -287,16 +306,7 @@ def stage(layout, source, stream, first, replace, accept=lambda: None):
     records = payload(layout, stream, first)
     if not replace:
         refuse_existing(layout)
-    if os.geteuid() != 0:
-        # stdin carries this protocol and stays open while the controller awaits our answer. A sudo that relays
-        # stdin through a pty, or an authentication module that waits, must not hold the connection forever.
-        try:
-            denied = subprocess.run(['sudo', '-n', 'true'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, timeout=30).returncode
-        except subprocess.TimeoutExpired:
-            denied = True
-        if denied:
-            raise ValueError('Non-interactive sudo is required on the target; nothing was installed.')
+    require_publisher()
     accept()
     cache = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'worminal'
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -326,10 +336,12 @@ def stage(layout, source, stream, first, replace, accept=lambda: None):
         if not replace:
             refuse_existing(layout)
         # The privileged publisher consumes bytes from stdin, never user-controlled source paths.
-        process = subprocess.Popen(root_command(layout, source, replace), stdin=subprocess.PIPE,
+        process = subprocess.Popen(publisher_command(), stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
             try:
+                mode = 'upgrade' if replace else 'install'
+                process.stdin.write(program_frame(f'LAYOUT={layout!r}\nMODE={mode!r}\nSOURCE={source!r}\nexec(SOURCE)'))
                 process.stdin.write((json.dumps({'files': records})+'\n').encode())
                 for path in paths:
                     with path.open('rb') as input_file:

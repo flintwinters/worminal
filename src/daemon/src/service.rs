@@ -3,7 +3,7 @@ use crate::{
     frames::Outcome,
     process::{self, ChildReaper},
     queue::Queue,
-    reactor::{self, Interest, Signals},
+    reactor::{self, PollSet, Signals},
     state::{core, Client, ClientId, Notice, Tab, CLIENT_QUEUE},
 };
 use std::{
@@ -49,7 +49,6 @@ pub(crate) struct Service {
     pub closed: u32,
     pub fallback: u32,
     epoch: Instant,
-    last_frame: i64,
     next_directory: i64,
     #[cfg(target_env = "gnu")]
     pub(crate) trim_after_resize: Option<i64>,
@@ -586,54 +585,41 @@ impl Service {
         Ok(())
     }
 
-    fn wait(&mut self, signals: &Signals) -> io::Result<(Vec<Source>, Vec<reactor::Ready>)> {
+    fn wait<'a>(
+        &mut self,
+        signals: &Signals,
+        poll: &'a mut PollSet,
+        sources: &mut Vec<Source>,
+    ) -> io::Result<impl Iterator<Item = reactor::Ready> + 'a> {
         self.flush_queued();
-        let mut readable = vec![
-            (self.listener.as_raw_fd(), Source::Listener),
-            (signals.fd(), Source::Signals),
-        ];
+        poll.clear();
+        sources.clear();
+        let mut watch_fd = |fd, write, source| {
+            poll.push(fd, true, write);
+            sources.push(source);
+        };
+        watch_fd(self.listener.as_raw_fd(), false, Source::Listener);
+        watch_fd(signals.fd(), false, Source::Signals);
         if let Some(watch) = &self.upgrade_watch {
-            readable.push((watch.as_raw_fd(), Source::Upgrade));
+            watch_fd(watch.as_raw_fd(), false, Source::Upgrade);
         }
         if let Some(files) = &self.files {
-            readable.push((files.fd(), Source::Files));
-            readable.push((files.wakeup_fd(), Source::FileSurveys));
+            watch_fd(files.fd(), false, Source::Files);
+            watch_fd(files.wakeup_fd(), false, Source::FileSurveys);
         }
-        let (mut interests, mut sources): (Vec<_>, Vec<_>) = readable
-            .into_iter()
-            .map(|(fd, source)| {
-                let interest = Interest {
-                    fd,
-                    read: true,
-                    write: false,
-                };
-                (interest, source)
-            })
-            .unzip();
         if let Some((id, listener)) = &self.handin {
-            interests.push(Interest {
-                fd: listener.as_raw_fd(),
-                read: true,
-                write: false,
-            });
-            sources.push(Source::Handin(*id));
+            watch_fd(listener.as_raw_fd(), false, Source::Handin(*id));
         }
         for (&id, client) in &self.clients {
-            interests.push(Interest {
-                fd: client.socket.as_raw_fd(),
-                read: true,
-                write: !client.output.is_empty(),
-            });
-            sources.push(Source::Client(id));
+            watch_fd(
+                client.socket.as_raw_fd(),
+                !client.output.is_empty(),
+                Source::Client(id),
+            );
         }
         for master in &self.masters {
             if let Some((fd, write)) = master.fd() {
-                interests.push(Interest {
-                    fd,
-                    read: true,
-                    write,
-                });
-                sources.push(Source::Master(master.serial));
+                watch_fd(fd, write, Source::Master(master.serial));
             }
         }
         let now = self.now();
@@ -650,19 +636,13 @@ impl Service {
         for tab in &mut self.tabs {
             if let Some(terminal) = &mut tab.terminal {
                 if let Some(fd) = terminal.pty.fd() {
-                    interests.push(Interest {
-                        fd,
-                        read: true,
-                        write: !terminal.input.is_empty(),
-                    });
-                    sources.push(Source::Terminal(tab.id));
+                    watch_fd(fd, !terminal.input.is_empty(), Source::Terminal(tab.id));
                 }
                 let frame = core(terminal.engine.frame(now))?;
                 let due = if frame.redraw_deadline != 0 {
                     Some(frame.redraw_deadline)
                 } else {
-                    tab.pending_frame
-                        .then_some(self.last_frame + WORKSPACE_FRAME_INTERVAL_NS as i64)
+                    tab.pending_frame.then_some(tab.next_output_frame)
                 };
                 if let Some(due) = due {
                     deadline = Some(deadline.map_or(due, |old: i64| old.min(due)));
@@ -673,10 +653,21 @@ impl Service {
             deadline =
                 Some(deadline.map_or(self.next_directory, |old| old.min(self.next_directory)));
         }
-        Ok((
-            sources,
-            reactor::wait(&interests, deadline.map(|due| (due - now).max(0)))?,
-        ))
+        poll.wait(deadline.map(|due| (due - now).max(0)))
+    }
+
+    fn flush_due_frames(&mut self, now: i64) -> io::Result<()> {
+        for index in 0..self.tabs.len() {
+            let tab = &self.tabs[index];
+            if tab.pending_frame
+                && now >= tab.next_output_frame
+                && self.send_frame(index, false, now)?
+            {
+                self.tabs[index].next_output_frame = now + WORKSPACE_FRAME_INTERVAL_NS as i64;
+                self.tabs[index].input_frame = false;
+            }
+        }
+        Ok(())
     }
 
     fn maintain(&mut self) -> io::Result<()> {
@@ -711,18 +702,7 @@ impl Service {
                 index += 1;
             }
         }
-        let mut emitted = false;
-        if self.last_frame == 0 || now - self.last_frame >= WORKSPACE_FRAME_INTERVAL_NS as i64 {
-            for index in 0..self.tabs.len() {
-                if self.tabs[index].pending_frame && self.send_frame(index, false, now)? {
-                    self.tabs[index].input_frame = false;
-                    emitted = true;
-                }
-            }
-        }
-        if emitted {
-            self.last_frame = now;
-        }
+        self.flush_due_frames(now)?;
         self.finish_api_waits(now)?;
         self.group_by_title();
         if self.closed != 0
@@ -758,6 +738,8 @@ impl Service {
                 Err(error) => process::diagnostic(&format!("File sidebar unavailable: {error}")),
             }
         }
+        let mut poll = PollSet::default();
+        let mut sources = Vec::new();
         while self.running {
             if signals.stopping() {
                 break;
@@ -767,7 +749,7 @@ impl Service {
                 return Ok(());
             }
             self.maintain()?;
-            let (sources, ready) = self.wait(&signals)?;
+            let ready = self.wait(&signals, &mut poll, &mut sources)?;
             for ready in ready {
                 // An earlier callback can close/reuse an FD. Stable IDs reject obsolete readiness.
                 match sources[ready.index] {
@@ -843,7 +825,6 @@ fn create(scope: &[u8], listener: UnixListener) -> io::Result<(Service, io::Resu
         closed: 0,
         fallback: 0,
         epoch: Instant::now(),
-        last_frame: 0,
         next_directory: 0,
         #[cfg(target_env = "gnu")]
         trim_after_resize: None,
@@ -909,6 +890,26 @@ pub(crate) fn receive_upgrade(scope: &[u8], legacy: bool) -> io::Result<()> {
 #[cfg(test)]
 #[path = "network_tests.rs"]
 mod network_tests;
+
+#[test]
+fn busy_tab_does_not_delay_another_tabs_prompt() {
+    let mut fixture = network_tests::Fixture::sized(9, 40, 4, 2);
+    let service = &mut fixture.service;
+    for index in 0..2 {
+        service.send_frame(index, true, 1).unwrap();
+    }
+    service.tabs[0].feed(b"busy", 2).unwrap();
+    service.flush_due_frames(2).unwrap();
+    service.tabs[0].feed(b"more", 3).unwrap();
+    service.tabs[1].feed(b"prompt", 3).unwrap();
+    service.flush_due_frames(3).unwrap();
+    assert!(service.tabs[0].pending_frame);
+    assert!(!service.tabs[1].pending_frame);
+    service
+        .flush_due_frames(2 + WORKSPACE_FRAME_INTERVAL_NS as i64)
+        .unwrap();
+    assert!(!service.tabs[0].pending_frame);
+}
 
 #[cfg(test)]
 #[path = "grouping_tests.rs"]

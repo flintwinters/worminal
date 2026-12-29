@@ -17,8 +17,8 @@ pub const WIRE_CELL_BYTES: u32 = 4 * 4;
 pub const WORKSPACE_CLIENT_QUEUE_BYTES: u32 = 4 * 1024 * 1024;
 pub const WORKSPACE_INPUT_QUEUE_BYTES: u32 = 1024 * 1024;
 /// Coalesce engine damage early; queued complete frames and their baselines remain intact.
-pub const WORKSPACE_FRAME_BACKLOG_BYTES: u32 = 128 * 1024;
-pub const WORKSPACE_RESYNC_BACKLOG_BYTES: u32 = 65536;
+pub const WORKSPACE_FRAME_BACKLOG_BYTES: u32 = 32 * 1024;
+pub const WORKSPACE_RESYNC_BACKLOG_BYTES: u32 = 16 * 1024;
 pub const WORKSPACE_IO_BYTES: u32 = 16384;
 // Minimum spacing of coalesced output frames (30 per second). A terminal gains nothing visible
 // from display-rate streaming, and every frame costs remote bandwidth. Input echo bypasses this:
@@ -172,3 +172,5 @@ pub const WIRE_EXPAND_DIRECTORY: u32 = 46;
 /// Show the folder at an absolute string path at the top of a terminal tab's file sidebar instead of its working
 /// directory, until the shell changes directory. The owning daemon keeps it, so every view browses together.
 pub const WIRE_BROWSE_DIRECTORY: u32 = 47;
+
+pub const WIRE_PEER: u32 = 49;

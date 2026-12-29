@@ -95,24 +95,7 @@ fn normal_port(port: Option<u16>) -> Option<u16> {
 /// A typed server: `host`, `user@host`, any of them with `:port`, or `[v6]:port`. A bare IPv6 address has several
 /// colons and takes no port. Port 22 is the default, so it reads as no port.
 pub fn parse_server(text: &str) -> io::Result<(String, Option<u16>)> {
-    let text = text.trim();
-    let split = match text.rfind(':') {
-        Some(at) if text[at + 1..].contains(']') => None,
-        Some(at) if text[..at].ends_with(']') || text[..at].matches(':').count() == 0 => Some(at),
-        _ => None,
-    };
-    let (endpoint, port) = match split {
-        Some(at) => {
-            let port = text[at + 1..]
-                .parse::<u16>()
-                .ok()
-                .filter(|port| *port != 0)
-                .ok_or_else(|| rejected("The port after `:` is a number from 1 to 65535."))?;
-            (&text[..at], Some(port))
-        }
-        None => (text, None),
-    };
-    validate_endpoint(endpoint)?;
+    let (endpoint, port) = crate::ssh::parse_destination(text.trim().as_ref())?;
     Ok((endpoint.to_owned(), normal_port(port)))
 }
 

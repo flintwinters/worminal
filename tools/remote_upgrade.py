@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import time
 
-from tools import build
+from tools import build, remote_install
 
 LIMIT = 64 * 1024 * 1024
 TOTAL_LIMIT = 256 * 1024 * 1024
@@ -50,16 +50,23 @@ def bootstrap_code(layout):
     return f'LAYOUT={layout!r}\nSUPPORT_SOURCE={support!r}\nAGENT_SOURCE={agent!r}\nexec(AGENT_SOURCE)\n'
 
 
-def response(stream, timeout):
-    deadline = time.monotonic() + timeout
+def preflight(process, code):
+    deadline = time.monotonic() + 20
+    frame = memoryview(remote_install.program_frame(code))
+    while frame:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([], [process.stdin], [], remaining)[1]:
+            raise RuntimeError('SSH bootstrap timed out before sending installation files.')
+        frame = frame[os.write(process.stdin.fileno(), frame[:select.PIPE_BUF]):]
+    stream = process.stdout
     line = bytearray()
     while len(line) <= 16384:
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not select.select([stream], [], [], remaining)[0]:
-            raise RuntimeError('SSH upgrade preflight timed out; nothing was sent.')
+            raise RuntimeError('SSH upgrade preflight timed out; no installation files were sent.')
         byte = os.read(stream.fileno(), 1)
         if not byte:
-            raise RuntimeError('SSH preflight closed; verify Python 3 and SSH access. Nothing was sent.')
+            raise RuntimeError('SSH preflight closed; verify Python 3 and SSH access. No installation files were sent.')
         line.extend(byte)
         if byte == b'\n':
             break
@@ -78,15 +85,15 @@ def upgrade(target, source_prefix=Path('/usr/local')):
     layout, files = snapshot(source_prefix)
     code = bootstrap_code(layout)
     process = subprocess.Popen(['ssh', '-T', '-oBatchMode=yes', '-oConnectTimeout=10', target,
-                                'python3', '-c', shlex.quote(code)], stdin=subprocess.PIPE,
+                                'python3', '-c', shlex.quote(remote_install.PYTHON_LOADER)], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     sent = False
     try:
-        ready = response(process.stdout, 20)
+        ready = preflight(process, code)
         if (ready.get('system'), ready.get('machine')) != (platform.system(), platform.machine()):
-            raise ValueError('Target must have the same Linux CPU architecture as this installation; nothing was sent.')
+            raise ValueError('Target must have the same Linux CPU architecture as this installation; no installation files were sent.')
         if platform.system() != 'Linux' or not ready.get('ready'):
-            raise ValueError('Only Linux devices are supported; nothing was sent.')
+            raise ValueError('Only Linux devices are supported; no installation files were sent.')
         sent = True
         output, _ = process.communicate(b''.join(files), timeout=180)
         if len(output) > 65536:
@@ -104,7 +111,7 @@ def upgrade(target, source_prefix=Path('/usr/local')):
     except subprocess.TimeoutExpired as error:
         raise RuntimeError('SSH upgrade timed out; outcome is uncertain. Inspect target before retrying.') from error
     except (BrokenPipeError, ConnectionError) as error:
-        detail = 'outcome is uncertain; inspect target' if sent else 'nothing was sent'
+        detail = 'outcome is uncertain; inspect target' if sent else 'no installation files were sent'
         raise RuntimeError(f'SSH connection failed; {detail}.') from error
     finally:
         if process.poll() is None:

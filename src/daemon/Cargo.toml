@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+heap-profile = []
+
 [dependencies]
 worminal-engine = { path = "../engine" }
 worminal-protocol = { path = "../protocol" }

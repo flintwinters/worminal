@@ -44,9 +44,6 @@ set -- $(cat /proc/$$/stat)\necho \"$1 $5 $6\" > \"$WORMINAL_TEST_SSH_ARGUMENTS.
         unsafe { libc::pthread_atfork(Some(fork_hook), None, None) },
         0
     );
-    for invalid in ["", "-host", "bad\nhost"] {
-        assert!(ssh::connect(OsStr::new(invalid)).is_err());
-    }
     let (mut stream, child) = ssh::connect(OsStr::new("user@private")).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
@@ -60,7 +57,7 @@ set -- $(cat /proc/$$/stat)\necho \"$1 $5 $6\" > \"$WORMINAL_TEST_SSH_ARGUMENTS.
     stream.read_exact(&mut output).unwrap();
     assert_eq!(output, input);
     assert_eq!(
-        fs::read_to_string(arguments).unwrap(),
+        fs::read_to_string(&arguments).unwrap(),
         "-T\n-C\n-oConnectTimeout=10\nuser@private\nworminald\n--bridge\n"
     );
     // SSH must lead its own session: sharing the GUI's process group and terminal let an SSH
@@ -81,6 +78,7 @@ set -- $(cat /proc/$$/stat)\necho \"$1 $5 $6\" > \"$WORMINAL_TEST_SSH_ARGUMENTS.
     );
     drop(stream);
     drop(child);
+    verify_master_destinations(&arguments);
     verify_prompt_environment(&program);
     // The local service uses the same boundary after GTK starts; it must have an independent
     // session/process group without invoking the GUI's registered fork hooks.
@@ -126,6 +124,40 @@ set -- $(cat /proc/$$/stat)\necho \"$1 $5 $6\" > \"$WORMINAL_TEST_SSH_ARGUMENTS.
         worminal_workspace::spawn::wait(-1).unwrap_err().kind(),
         std::io::ErrorKind::InvalidInput
     );
+}
+
+fn verify_master_destinations(arguments: &std::path::Path) {
+    for invalid in [
+        "",
+        "-host",
+        "bad\nhost",
+        "host:",
+        "host:0",
+        "host:65536",
+        "host:ssh",
+        "me@:22",
+        "host:22:23",
+        "[::1]:-1",
+    ] {
+        assert!(ssh::connect(OsStr::new(invalid)).is_err());
+    }
+    for (master, expected) in [
+        ("private:2222", "-p\n2222\nprivate"),
+        ("user@private:22", "-p\n22\nuser@private"),
+        ("user@[2001:db8::1]:65535", "-p\n65535\nuser@2001:db8::1"),
+        ("2001:db8::22", "2001:db8::22"),
+    ] {
+        let (mut stream, _child) = ssh::connect_worp(master.as_ref()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        stream.write_all(b"x").unwrap();
+        stream.read_exact(&mut [0]).unwrap();
+        assert_eq!(
+            fs::read_to_string(arguments).unwrap(),
+            format!("-T\n-C\n-oConnectTimeout=10\n{expected}\nworminald\napi\n--stdio\n")
+        );
+    }
 }
 
 fn verify_prompt_environment(program: &std::path::Path) {

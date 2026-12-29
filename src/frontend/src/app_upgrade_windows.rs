@@ -7,7 +7,15 @@ struct Prepared {
     app: Rc<App>,
     view: gui_handoff::Presentation,
     arrangement: Vec<u8>,
+    selections: Vec<gui_handoff::TerminalSelection>,
     desktop: u32,
+}
+impl Prepared {
+    fn apply_desktop(&self) {
+        if self.desktop != gui_handoff::NO_DESKTOP {
+            crate::graphics_ffi::move_to_desktop(&self.app.window, self.desktop);
+        }
+    }
 }
 pub(super) struct Candidate {
     windows: Vec<Prepared>,
@@ -42,6 +50,7 @@ impl Candidate {
                 app,
                 view: state.presentation(),
                 arrangement: state.arrangement,
+                selections: state.selections,
                 desktop: state.desktop,
             });
         }
@@ -65,16 +74,18 @@ impl Candidate {
         barriers_complete(&self.catalogs)
             && self.windows.iter().all(|window| window.app.primary.quiet())
     }
-    pub(super) fn select(&self) {
+    pub(super) fn arrange(&self) {
         for window in &self.windows {
-            // Both need the mapped window and its tabs, which exist by now. Each is presentation only: a
-            // failure leaves an unsplit window on the current desktop rather than rejecting the update.
-            if window.desktop != gui_handoff::NO_DESKTOP {
-                crate::graphics_ffi::move_to_desktop(&window.app.window, window.desktop);
-            }
+            // The warmed window may be reused. Apply the split once, from the frozen snapshot.
+            window.apply_desktop();
             if let Err(error) = window.app.arrange(&window.arrangement) {
                 eprintln!("worminal: window split not restored: {error}");
             }
+        }
+        self.select();
+    }
+    pub(super) fn select(&self) {
+        for window in &self.windows {
             // A shell may exit independently while committing. Use the daemon's existing
             // fallback rather than rejecting the GUI transaction or resurrecting that shell.
             if window
@@ -105,6 +116,14 @@ impl Candidate {
             }
         }
         self.select();
+        for window in &mut self.windows {
+            window.apply_desktop();
+            for selection in window.selections.drain(..) {
+                if let Some(terminal) = window.app.terminal(selection.tab) {
+                    terminal.carry_selection(selection)?;
+                }
+            }
+        }
         Ok(())
     }
     pub(super) fn focus(&self) -> Option<u32> {

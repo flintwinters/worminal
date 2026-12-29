@@ -1,5 +1,9 @@
 //! The saved window layout: format round trip, damaged files, and fitting a layout to the tabs that exist.
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::PathBuf,
+};
 use worminal_workspace::layout_state::{self, Node, Saved, Window};
 
 struct Fixture(PathBuf);
@@ -62,6 +66,20 @@ fn a_layout_survives_a_write_and_read_with_private_permissions() {
     layout_state::forget(&fixture.0).unwrap();
     assert_eq!(layout_state::load(&fixture.0).unwrap(), None);
     layout_state::forget(&fixture.0).unwrap();
+}
+
+#[test]
+fn unchanged_layout_does_not_replace_the_file_but_changes_do() {
+    let fixture = Fixture::new("unchanged");
+    let mut layout = saved();
+    layout_state::store(&fixture.0, &layout).unwrap();
+    let inode = fs::metadata(&fixture.0).unwrap().ino();
+    layout_state::store(&fixture.0, &layout).unwrap();
+    assert_eq!(fs::metadata(&fixture.0).unwrap().ino(), inode);
+    layout.windows[0].geometry[0] += 1;
+    layout_state::store(&fixture.0, &layout).unwrap();
+    assert_ne!(fs::metadata(&fixture.0).unwrap().ino(), inode);
+    assert_eq!(layout_state::load(&fixture.0).unwrap(), Some(layout));
 }
 
 #[test]

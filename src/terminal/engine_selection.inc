@@ -330,7 +330,7 @@ te_treset(TermEngine *session)
 
 	te_selclear(session);
 	term.scr = 0;
-	te_free_rows(term.alt, term.row);
+	free(term.alt);
 	term.alt = NULL;
 	session->saved[0] = session->saved[1] = term.c;
 	te_tclearregion(session, 0, 0, term.col-1, term.row-1);
@@ -486,12 +486,25 @@ te_blank_row(int col)
 	return row;
 }
 
+_Static_assert(_Alignof(Line) >= _Alignof(Glyph), "screen cells follow the row pointers");
+
+static Line *
+te_screen(int col, int row)
+{
+	Line *lines = te_alloc(row * (sizeof(Line) + col * sizeof(Glyph)));
+	Line cells = (Line)(lines + row);
+	for (int y = 0; y < row; y++)
+		lines[y] = cells + (size_t)y * col;
+	return lines;
+}
+
 void
 te_allocate_alt(Term *grid)
 {
-	grid->alt = te_alloc(grid->row * sizeof(Line));
+	grid->alt = te_screen(grid->col, grid->row);
 	for (int y = 0; y < grid->row; y++)
-		grid->alt[y] = te_blank_row(grid->col);
+		for (int x = 0; x < grid->col; x++)
+			grid->alt[y][x] = te_blank();
 }
 
 void

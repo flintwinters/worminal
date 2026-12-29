@@ -2,16 +2,19 @@
 use serde_json::{json, Value};
 use std::{
     cmp::Ordering,
-    ffi::OsString,
+    ffi::{CString, OsString},
     fs::File,
     io::{self, BufReader, Read, Write},
     net::Shutdown,
-    os::{fd::OwnedFd, unix::net::UnixStream},
+    os::{
+        fd::{AsFd, BorrowedFd, OwnedFd},
+        unix::net::UnixStream,
+    },
     process::{Command, Stdio},
     time::Duration,
 };
 use worminal_protocol::worp::devices::validate_endpoint;
-use worminal_workspace::{cli_output, cli_schema::Api, ssh};
+use worminal_workspace::{cli_output, cli_schema::Api, spawn, ssh};
 
 const LAYOUT: &str = include_str!("../../../assets/headless-install.json");
 const BOOTSTRAP: &str = include_str!("../../../tools/remote_install.py");
@@ -25,7 +28,7 @@ const HEADER_LIMIT: usize = 16384;
 pub(crate) const UPGRADE_HELP: &str = "Usage: worminald upgrade-remote SSH_ENDPOINT\n\
 Make this node and an installed peer run the same worminald, whichever is older.\n\
 Compares Cargo versions; a newer local daemon is pushed to the peer, a newer peer daemon is pulled here.\n\
-Both sides must be Linux on the same CPU, with Python 3 and non-interactive sudo, installed in /usr/local.\n\
+Requires worminald --peer on both nodes. Changing versions needs matching Linux CPUs, Python 3, non-interactive sudo and /usr/local.\n\
 Files are replaced atomically; a running daemon hands its shells to the new file without restarting them.\n\
 Views update immediately after SSH authentication, before opening the bridge.\n";
 pub(crate) const HELP: &str = "Usage: worminald install-on-remote SSH_ENDPOINT\n\
@@ -45,7 +48,7 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::other(message.into())
 }
 
-pub(super) fn receive(reader: &mut impl Read) -> io::Result<Value> {
+fn receive(reader: &mut impl Read) -> io::Result<Value> {
     let mut bytes = Vec::new();
     for _ in 0..HEADER_LIMIT {
         let mut byte = [0];
@@ -124,7 +127,7 @@ fn layout() -> Value {
     layout
 }
 
-pub(super) fn code(mode: &str) -> String {
+fn code(mode: &str) -> String {
     format!(
         "import json\nLAYOUT=json.loads({})\nMODE={}\nSOURCE={}\nexec(SOURCE)\n",
         serde_json::to_string(&layout().to_string()).unwrap(),
@@ -152,9 +155,8 @@ fn compare(theirs: Option<&str>, ours: &str) -> io::Result<Ordering> {
 
 fn install(endpoint: &str) -> io::Result<Value> {
     validate_endpoint(endpoint)?;
-    let (mut stream, _child) = ssh::connect_python(endpoint.as_ref(), &code("install"))?;
-    stream.set_read_timeout(Some(Duration::from_secs(120)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(120)))?;
+    let (mut stream, _child) = ssh::connect_python(endpoint.as_ref())?;
+    start(&mut stream, &code("install"))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let ready = receive(&mut reader)?;
     check_platform(&ready)?;
@@ -286,23 +288,30 @@ fn push(
     Ok(result)
 }
 
-fn timeouts(stream: &UnixStream) -> io::Result<()> {
+pub(super) fn timeouts(stream: &UnixStream) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(120)))?;
     stream.set_write_timeout(Some(Duration::from_secs(120)))
 }
 
+fn start(stream: &mut UnixStream, program: &str) -> io::Result<()> {
+    timeouts(stream)?;
+    let frame = serde_json::to_string(program)?;
+    writeln!(stream, "{frame}").map_err(|error| io::Error::new(io::ErrorKind::NotConnected, error))
+}
+
 /// Bring whichever of this node and `endpoint` runs the older daemon up to the newer one.
 fn upgrade(endpoint: &str) -> io::Result<Value> {
-    validate_endpoint(endpoint)?;
-    let (mut stream, _child) = ssh::connect_python(endpoint.as_ref(), &code("upgrade"))?;
-    let mut result = upgrade_stream(&mut stream)?;
-    result["endpoint"] = json!(endpoint);
+    let (mut stream, _child, mut result) = crate::remote_connect::synchronize(endpoint, None)?;
+    result["config"] = crate::remote_connect::exchange_config(endpoint, &mut stream)
+        .and_then(|config| {
+            worminal_protocol::worp::peer::Message::Finish.send(&mut stream)?;
+            Ok(config)
+        })
+        .unwrap_or_else(failure);
     Ok(result)
 }
 
-/// Version negotiation is shared by the explicit command and the authenticated view gate.
 pub(super) fn upgrade_stream(stream: &mut UnixStream) -> io::Result<Value> {
-    timeouts(stream)?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let ready = receive(&mut reader)?;
     check_platform(&ready)?;
@@ -337,14 +346,14 @@ fn pull(
     // A socket, unlike a pipe, takes the peer link's timeouts: a stalled local step (e.g. a sudo
     // probe that never answers) must fail this attempt, not hold the master connection forever.
     let (mut input, bootstrap) = UnixStream::pair()?;
-    timeouts(&input)?;
     let mut local = Command::new("python3")
-        .args(["-c", &code("upgrade")])
+        .args(["-c", ssh::PYTHON_LOADER])
         .stdin(OwnedFd::from(bootstrap.try_clone()?))
         .stdout(OwnedFd::from(bootstrap))
         .stderr(Stdio::null())
         .spawn()?;
     let result = (|| {
+        start(&mut input, &code("upgrade"))?;
         let mut output = BufReader::new(input.try_clone()?);
         let ours = receive(&mut output)?;
         if compare(ours.get("version").and_then(Value::as_str), theirs)? != Ordering::Less {
@@ -394,16 +403,33 @@ fn pull(
     result
 }
 
+fn run_installer(mode: &str, output: BorrowedFd<'_>) -> io::Result<libc::pid_t> {
+    let mut script = crate::handoff_io::memory_file(c"worminal-update")?;
+    script.write_all(code(mode).as_bytes())?;
+    crate::handoff_io::seal(&mut script)?;
+    spawn::start(
+        &[CString::new("python3")?, CString::new("/proc/self/fd/3")?],
+        &[(script.as_fd(), 3), (output, 1)],
+        false,
+    )
+}
+
+pub(super) fn upgrade_peer() -> io::Result<()> {
+    let status = spawn::wait(run_installer("upgrade", io::stdout().as_fd())?)?;
+    if status != 0 {
+        return Err(invalid("Peer upgrade failed."));
+    }
+    Ok(())
+}
+
 /// The bootstrap downloads and publishes on this node; it reports one result line.
 /// Stdin stays the caller's so sudo can ask on a terminal.
 fn download_latest() -> io::Result<Value> {
-    let mut child = Command::new("python3")
-        .args(["-c", &code("update")])
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let output = child.stdout.take().ok_or_else(|| invalid("No updater."));
-    let result = output.and_then(|output| receive(&mut BufReader::new(output)));
-    child.wait()?;
+    let (output, writer) = io::pipe()?;
+    let pid = run_installer("update", writer.as_fd())?;
+    drop(writer);
+    let result = receive(&mut BufReader::new(output));
+    spawn::wait(pid)?;
     result
 }
 
@@ -450,20 +476,7 @@ pub fn run(arguments: &[OsString], upgrading: bool) -> io::Result<i32> {
             }),
         _ => Err(invalid("Run worminald install-on-remote --help for usage.")),
     };
-    let mut result = result.unwrap_or_else(failure);
-    if upgrading && result.get("ok").and_then(Value::as_bool) != Some(false) {
-        // Settings follow versions: once both sides run compatible code, merge their worminal.yaml.
-        // A failed sync is reported beside the upgrade result but never fails the upgrade.
-        if let [endpoint] = arguments {
-            result["config"] = endpoint
-                .to_str()
-                .ok_or_else(|| invalid("SSH endpoint must be UTF-8."))
-                .and_then(|endpoint| {
-                    crate::config_sync::run(endpoint, worminal_config::sync::Prefer::Neither)
-                })
-                .unwrap_or_else(|error| json!({"ok": false, "error": error.to_string()}));
-        }
-    }
+    let result = result.unwrap_or_else(failure);
     if upgrading
         && (result.get("current").is_none()
             || result["config"]["conflicts"]

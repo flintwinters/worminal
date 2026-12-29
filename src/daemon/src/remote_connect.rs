@@ -1,36 +1,88 @@
 //! Authenticate a master connection and attempt synchronization before opening its bridge.
 use crate::{config_sync, remote_install};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, BufReader, Write},
     os::{
-        fd::{FromRawFd, RawFd},
+        fd::{AsFd, FromRawFd, RawFd},
         unix::{net::UnixStream, process::CommandExt},
     },
     process::Command,
+    time::Duration,
 };
 use worminal_config::sync::Prefer;
-use worminal_protocol::worp::devices::validate_endpoint;
+use worminal_protocol::worp::{devices::validate_endpoint, peer::Message};
 use worminal_workspace::cli_schema::Daemon;
 use worminal_workspace::ssh;
 
-/// The bootstrap is the first remote command after SSH authentication. It cannot open a workspace.
-/// Subsequent phases use that same connection, including password-only hosts without SSH multiplexing.
-fn code() -> String {
-    format!(
-        "{}\n\
-request=header(sys.stdin.buffer.raw)\n\
-if request != {{'config': True}}: raise SystemExit(1)\n\
-status=subprocess.call([str(PREFIX/'bin/worminald'), 'config', 'exchange'])\n\
-message({{'config_done': status == 0}})\n\
-request=header(sys.stdin.buffer.raw)\n\
-bridge=request.get('bridge')\n\
-if bridge not in ('--bridge', '--bridge-existing'): raise SystemExit(1)\n\
-os.execv(str(PREFIX/'bin/worminald'), ['worminald', bridge])\n",
-        remote_install::code("upgrade")
-    )
+pub fn peer(scope: &[u8]) -> io::Result<i32> {
+    let executable = std::env::current_exe()?;
+    let mut input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+    Message::Version(env!("CARGO_PKG_VERSION").into()).send(io::stdout())?;
+    let mut request = Message::receive(&mut input)?;
+    let upgrading = request == Message::Upgrade;
+    if upgrading {
+        remote_install::upgrade_peer()?;
+        request = Message::receive(&mut input)?;
+    }
+    match request {
+        Message::Config => config_sync::exchange()?,
+        _ => return Err(io::Error::other("Expected configuration exchange.")),
+    }
+    let existing = match Message::receive(input)? {
+        Message::Finish => return Ok(0),
+        Message::Bridge => false,
+        Message::BridgeExisting => true,
+        _ => return Err(io::Error::other("Expected a workspace bridge.")),
+    };
+    if upgrading {
+        let mode = if existing {
+            Daemon::BridgeExisting
+        } else {
+            Daemon::Bridge
+        };
+        return Err(Command::new(executable).arg(mode.name()).exec());
+    }
+    crate::cli::bridge(scope, existing)?;
+    Ok(0)
+}
+
+pub(super) fn synchronize(
+    endpoint: &str,
+    guard: Option<&OsStr>,
+) -> io::Result<(UnixStream, ssh::Child, Value)> {
+    validate_endpoint(endpoint)?;
+    let (mut stream, child) = ssh::connect_peer(endpoint.as_ref(), guard)?;
+    remote_install::timeouts(&stream)?;
+    let version = match Message::receive(&mut stream) {
+        Ok(Message::Version(version)) => version,
+        Ok(_) => return Err(io::Error::other("Expected the Worp peer version.")),
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+            let detail = match child.exit_code(Duration::from_secs(1)) {
+                Some(127) => return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("worminald is unavailable on {endpoint}. Check PATH or run worminald install-on-remote {endpoint}."),
+                )),
+                Some(2) => return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "Installed worminald predates Worp peer negotiation. Update it on the remote host.",
+                )),
+                _ => format!("SSH did not start worminald on {endpoint}."),
+            };
+            return Err(io::Error::new(io::ErrorKind::NotConnected, detail));
+        }
+        Err(error) => return Err(io::Error::new(io::ErrorKind::NotConnected, error)),
+    };
+    let mut result = if version == env!("CARGO_PKG_VERSION") {
+        json!({"ok":true, "installed":false, "current":true})
+    } else {
+        Message::Upgrade.send(&mut stream)?;
+        remote_install::upgrade_stream(&mut stream).map_err(io::Error::other)?
+    };
+    result["endpoint"] = json!(endpoint);
+    Ok((stream, child, result))
 }
 
 pub fn run(arguments: &[OsString]) -> io::Result<i32> {
@@ -79,18 +131,17 @@ pub(crate) fn link(
     existing: bool,
     report: &mut Option<File>,
 ) -> io::Result<(UnixStream, ssh::Child)> {
-    validate_endpoint(endpoint)?;
-    let mode = if existing {
-        Daemon::BridgeExisting
-    } else {
-        Daemon::Bridge
-    };
     let executable = std::env::current_exe()?;
-    match synchronized_bridge(endpoint, OsStr::new(mode.name()), executable.as_os_str()) {
+    match synchronized_bridge(endpoint, existing, executable.as_os_str()) {
         Ok(connection) => Ok(connection),
         Err(error) => {
+            if error.kind() == io::ErrorKind::NotFound {
+                if let Some(report) = report {
+                    let _ = writeln!(report, "{error}");
+                }
+                return Err(error);
+            }
             if error.kind() == io::ErrorKind::NotConnected {
-                // No bootstrap reply can mean the user cancelled SSH authentication.
                 if let Some(report) = report {
                     let _ = writeln!(report, "{} {endpoint}: {error}", ssh::UNREACHABLE_REPORT);
                 }
@@ -108,34 +159,34 @@ pub(crate) fn link(
     }
 }
 
+pub(super) fn exchange_config(endpoint: &str, stream: &mut UnixStream) -> io::Result<Value> {
+    Message::Config.send(&mut *stream)?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    config_sync::exchange_with(endpoint, Prefer::Neither, &mut reader, stream)
+}
+
 fn synchronized_bridge(
     endpoint: &str,
-    bridge: &OsStr,
+    existing: bool,
     executable: &OsStr,
 ) -> io::Result<(UnixStream, ssh::Child)> {
-    let (mut stream, child) = ssh::connect_python_guarded(endpoint.as_ref(), &code(), executable)?;
-    let mut result = remote_install::upgrade_stream(&mut stream)?;
-    result["endpoint"] = json!(endpoint);
+    let (mut stream, child, result) = synchronize(endpoint, Some(executable))?;
     if result.get("current").is_none() {
         crate::process::diagnostic(&format!("Remote upgrade: {result}"));
     }
-    // The request/reply boundary prevents either Python or BufReader from consuming bridge bytes.
-    // No view input is read or forwarded until both the version and configuration phases finish.
-    writeln!(stream, "{}", json!({"config": true}))?;
-    stream.flush()?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let config = config_sync::exchange_with(endpoint, Prefer::Neither, &mut reader, &mut stream)?;
-    if remote_install::receive(&mut reader)?["config_done"] != true {
-        return Err(io::Error::other("Remote configuration exchange failed."));
-    }
+    let config = exchange_config(endpoint, &mut stream)?;
     if config["conflicts"]
         .as_array()
         .is_some_and(|c| !c.is_empty())
     {
         crate::process::diagnostic(&format!("Remote configuration sync: {config}"));
     }
-    writeln!(stream, "{}", json!({"bridge": bridge.to_str()}))?;
-    stream.flush()?;
+    let bridge = if existing {
+        Message::BridgeExisting
+    } else {
+        Message::Bridge
+    };
+    bridge.send(&mut stream)?;
     stream.set_read_timeout(None)?;
     stream.set_write_timeout(None)?;
     Ok((stream, child))

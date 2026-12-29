@@ -28,10 +28,11 @@ native Wayland and X11. `src/terminal/engine.h` defines the C API; Rust bindings
 its own C instance. C handles parsing, cells, UTF-8, modes, scrollback/reflow, selection, redraw deadlines and
 serialization. It does not manage processes, descriptors, GUI objects or application policy. OSC 8 links are 16-bit
 cell ids into a bounded per-terminal URI table; ids never leave the daemon: ROW_LINKS packets carry each row's URIs
-inline, and snapshots drop them. Ctrl+click activates terminal links and opens ordinary URLs with xdg-open.
+inline, and snapshots drop them. A left click opens ordinary terminal links with xdg-open. Shift+click selects text, and
+unmodified clicks go to applications that request mouse reporting.
 Visible path tokens beginning with `/` or `~/` become file URLs on the frontend machine, where `~` expands to
 the local user's home directory. Only `worminal://`
-links are restricted, to typing `worminal://input` text (newline executes) into the same tab. The Rust wrapper manages C handles and screen buffers, and normalizes clipboard paste in place. OSC 99
+links require Ctrl+click and are restricted to typing `worminal://input` text (newline executes) into the same tab. The Rust wrapper manages C handles and screen buffers, and normalizes clipboard paste in place. OSC 99
 metadata/payload events go only to capable controlling views; those views assemble bounded title/body notifications
 and deliver them asynchronously on their desktop, including for remote tabs. OSC 7501 agent status (working) and OSC
 9;4 progress (normal or indeterminate) set the engine's `MODE_BUSY` bit, carried in the catalog mode word to every
@@ -72,12 +73,11 @@ existing v2 stream protocol. Device enrollment is explicit per authority user, s
 independently of tabs; `docs/devices.md` defines membership and caller-side availability. Never add heartbeats or
 block the daemon on probes. `worminald install-on-remote` bootstraps new compatible nodes over SSH, adding the
 `worminal` command when the target has the graphics stack; see `docs/remote-install.md`. It must refuse existing
-installations/workspaces and preserve state. Version sync is also exposed as `worminald upgrade-remote`. Every GUI
-master connection first runs the shared
-update bootstrap immediately after SSH authentication, before config sync or any bridge/workspace operation.
-On success the same authenticated stream becomes the bridge. If the bootstrap responds but synchronization fails, the view tries the
-installed daemon on a fresh SSH stream. The bridge still requires compatible Worp commands and events.
-It updates whichever side has the older Cargo version, pushing or pulling the
+installations/workspaces and preserve state. Version sync is also exposed as `worminald upgrade-remote`. Master connections run
+`worminald --peer` directly. Its [Worp greeting](worp.md#peer-negotiation) precedes configuration and workspace
+access. Equal versions skip the installer. Missing executables require explicit provisioning. If an older CLI
+rejects negotiation or synchronization fails, the view tries the installed bridge on a fresh SSH stream.
+Version sync updates whichever side has the older Cargo version, pushing or pulling the
 daemon with atomic replacement so the running daemon's watch hands live shells to the new file. It currently needs the
 same CPU, sudo and /usr/local on both sides. It compares only the Cargo version, so
 bump it with any change remote daemons must receive; equal versions never upgrade.
@@ -99,7 +99,10 @@ commands or restores processes/scrollback. Real shell startup must respect that 
 
 Rust owns bounded queues, controller checks and process identities. Queue complete frames before flushing; unchanged
 encoded rows/catalog state must not generate traffic. Negotiated row moves and cell spans preserve older peers;
-synchronized redraw retains its deadline behavior. SSH directions advance independently under congestion. Spawn
+synchronized redraw retains its deadline behavior. Each terminal paces sustained output independently.
+Initial snapshots and input responses leave its output deadline unchanged so a prompt can follow immediately.
+Under congestion, retain queued frames and resume from their ordered baseline when the queue drains.
+SSH directions advance independently under congestion. Spawn
 local daemons and SSH without GUI fork hooks, in their own sessions, after validating the display. A failed launch
 must not create orphan tabs. GUI SSH authentication uses Worminal’s isolated askpass dialog; background reconnects
 never prompt, back off until a catalog arrives, and retain disconnection feedback. The same-user GUI broker

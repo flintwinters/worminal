@@ -100,9 +100,17 @@ class MasterHistoryTest(unittest.TestCase):
         self.assertEqual(self.listing(), [
             {'endpoint': 'alias-for-same-host', 'connected': True}, *expected])
 
+    def test_ports_distinguish_routes_to_the_same_master(self):
+        endpoints = ['me@fixture-host:2222', 'me@fixture-host:2223']
+        for endpoint in endpoints:
+            peer, _ = self.connect(endpoint)
+            self.catalog(peer)
+        self.assertEqual(self.listing(), [
+            {'endpoint': endpoint, 'connected': True} for endpoint in endpoints])
+
     def test_failed_authentication_and_invalid_catalogs_are_not_history(self):
         result = subprocess.run([str(DAEMON), '--connect-master', 'never-connected', '--bridge'],
-                                env={**self.env, 'WORMINAL_TEST_INSTALL_SCENARIO': 'missing-python'},
+                                env={**self.env, 'WORMINAL_TEST_INSTALL_SCENARIO': 'authentication'},
                                 input=b'', capture_output=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.listing(), [])

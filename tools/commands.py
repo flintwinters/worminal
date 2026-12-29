@@ -122,7 +122,8 @@ def run_rust_lint():
         return 1
     # engine-sys links the C engine archive, so it must exist before Rust code is checked.
     native_build.Builder().target("build/libworminal_engine.a")
-    return run(["cargo", "clippy", "--locked", "--quiet", "--workspace", "--all-targets", "--", "-D", "warnings"])
+    return run(["cargo", "clippy", "--locked", "--quiet", "--workspace", "--all-targets",
+                "--all-features", "--", "-D", "warnings"])
 
 
 @checks.command("rust-lint")
@@ -164,9 +165,12 @@ def choose_daemon_linkage(portable):
 
 
 @builds.callback(invoke_without_command=True)
-def build(ctx: typer.Context, portable: bool = PORTABLE):
+def build(ctx: typer.Context, portable: bool = PORTABLE,
+          heap_profile: bool = typer.Option(False, "--heap-profile", help="Sample live daemon heaps with jemalloc.")):
     """Build the project or a selected target."""
     choose_daemon_linkage(portable)
+    if heap_profile:
+        os.environ["WORMINAL_HEAP_PROFILE"] = "1"
     if ctx.invoked_subcommand:
         return
     native_build.build_targets()
@@ -224,6 +228,12 @@ def daemon_perf(label: str = typer.Option(..., help="Filename label for retained
     from tools.daemon_perf import measure
     measure(label, trials, compare)
 
+
+@measure.command("heap")
+def heap_perf():
+    """Compare native heap retention and profiling costs across a private terminal lifecycle."""
+    from tools.daemon_perf import measure_heap
+    measure_heap()
 
 
 @measure.command("changed-frames")
@@ -384,7 +394,7 @@ def check_master_history():
 
 @checks.command("remote-install")
 def check_remote_install():
-    """Check native remote bootstrap and authenticated view ordering on private mock-SSH targets."""
+    """Check remote provisioning, Worp peer negotiation and view ordering over private mock SSH."""
     raise typer.Exit(run_remote_checks("test_remote_install.py"))
 
 
@@ -423,6 +433,17 @@ def inventory():
     """Record installed hashes, live owners, windows and PTYs without copies or process changes."""
     from tools.migration import inventory
     inventory()
+
+
+@inspect.command("heap")
+def heap(pid: int = typer.Argument(..., min=1, help="Local profiling daemon or master helper PID.")):
+    """Save a live jemalloc profile and report estimated bytes by allocation stack."""
+    from tools.heap_profile import report
+    try:
+        typer.echo(json.dumps(report(pid)))
+    except (OSError, RuntimeError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
 
 
 @inspect.command("running")

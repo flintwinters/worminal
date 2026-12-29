@@ -1,17 +1,12 @@
 /* See LICENSE. Shared parser; every stateful operation receives its terminal explicitly. */
 
 static Line *
-te_resize_rows(Line *lines, int previous, int slide, int row, int col)
+te_resize_rows(Line *previous, int slide, int height, int width, int row, int col)
 {
-	for (int i = 0; i < slide; i++)
-		free(lines[i]);
-	if (slide)
-		memmove(lines, lines + slide, row * sizeof(Line));
-	for (int i = slide + row; i < previous; i++)
-		free(lines[i]);
-	lines = te_realloc(lines, row * sizeof(Line));
-	for (int i = 0; i < row; i++)
-		lines[i] = te_realloc(i < previous ? lines[i] : NULL, col * sizeof(Glyph));
+	Line *lines = te_screen(col, row);
+	for (int y = 0; y < height; y++)
+		memcpy(lines[y], previous[y + slide], width * sizeof(Glyph));
+	free(previous);
 	return lines;
 }
 
@@ -38,9 +33,9 @@ te_tresizeplain(TermEngine *session, int col, int row)
 	if (col == term.col && te_history_size && !IS_SET(MODE_ALTSCREEN))
 		for (i = 0; i < slide; i++)
 			te_thistorypush(session, term.line[i]);
-	term.line = te_resize_rows(term.line, term.row, slide, row, col);
+	term.line = te_resize_rows(term.line, slide, minrow, mincol, row, col);
 	if (term.alt)
-		term.alt = te_resize_rows(term.alt, term.row, slide, row, col);
+		term.alt = te_resize_rows(term.alt, slide, minrow, mincol, row, col);
 	term.dirty = te_realloc(term.dirty, row * sizeof(*term.dirty));
 	term.tabs = te_realloc(term.tabs, col * sizeof(*term.tabs));
 

@@ -42,20 +42,11 @@ worminal_engine_create(int32_t columns, int32_t rows, WorminalEngine **result)
 }
 
 void
-te_free_rows(Line *lines, int rows)
-{
-	if (!lines) return;
-	for (int y = 0; y < rows; y++)
-		free(lines[y]);
-	free(lines);
-}
-
-void
 te_freegrid(TermEngine *engine)
 {
 	Term *grid = &engine->term;
-	te_free_rows(grid->line, grid->row);
-	te_free_rows(grid->alt, grid->row);
+	free(grid->line);
+	free(grid->alt);
 	te_clear_history(grid);
 	free(grid->dirty); free(grid->tabs);
 	memset(grid, 0, sizeof(*grid));

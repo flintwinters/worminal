@@ -13,20 +13,6 @@ enum Stage {
     Committing,
 }
 
-fn complete(prepared: &candidate_windows::Candidate) {
-    prepared.close_requested();
-    const COMPLETE: &str = "Worminal updated.";
-    for app in windows() {
-        let message = if crate::graphics_ffi::x11(&app.window) {
-            COMPLETE
-        } else {
-            "Updated; window placement is controlled by the compositor."
-        };
-        app.timed_message(message, super::super::notifications::UPDATE_DURATION);
-    }
-    desktop_notice(COMPLETE);
-}
-
 #[expect(
     clippy::too_many_lines,
     reason = "candidate handshake and GTK event loop form one ordered transaction"
@@ -69,7 +55,7 @@ pub(crate) fn receive(token: &OsStr, candidate: bool) -> io::Result<()> {
                 connection.borrow_mut().flush()?;
                 if phase.get() == Stage::Committing && connection.borrow().output.is_empty() {
                     finished.set(true);
-                    complete(&prepared);
+                    prepared.close_requested();
                     return Ok(true);
                 }
                 let packets = connection.borrow_mut().read()?;
@@ -120,6 +106,9 @@ pub(crate) fn receive(token: &OsStr, candidate: bool) -> io::Result<()> {
                                     }
                                 }
                                 app.window.set_sensitive(true);
+                                if let Some(terminal) = app.terminal(app.active.get()) {
+                                    terminal.widget().grab_focus();
+                                }
                                 // Activation hosts only the active tab; a split's other browsers follow here.
                                 app.show_visible_browsers();
                                 if Some(app.state_id) == focus {
@@ -136,7 +125,7 @@ pub(crate) fn receive(token: &OsStr, candidate: bool) -> io::Result<()> {
                                 phase.set(Stage::Committing);
                             } else {
                                 finished.set(true);
-                                complete(&prepared);
+                                prepared.close_requested();
                                 return Ok(true);
                             }
                         }
@@ -184,6 +173,7 @@ pub(crate) fn receive(token: &OsStr, candidate: bool) -> io::Result<()> {
                     let value = result.borrow_mut().take();
                     if let Some(value) = value {
                         value?;
+                        prepared.arrange();
                         for app in windows() {
                             app.window.set_sensitive(false);
                             app.handoff_frozen.set(true);

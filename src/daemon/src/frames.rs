@@ -48,21 +48,35 @@ struct Move {
 }
 
 fn row_hash(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(14695981039346656037, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(1099511628211)
-    })
+    use std::hash::{DefaultHasher, Hasher};
+    // Hash each whole slice instead of serially multiplying for every wire byte.
+    let mut hash = DefaultHasher::new();
+    hash.write(bytes);
+    hash.finish()
 }
 
 fn find_move(before: &[u8], current: &[Option<Vec<u8>>], width: usize) -> Option<Move> {
     let old: Vec<_> = before.chunks_exact(width).map(row_hash).collect();
+    // Clean rows already exist in the baseline. Borrow them during move detection
+    // instead of allocating and copying each row solely for the search.
+    let row_bytes = |row: usize| {
+        current[row]
+            .as_deref()
+            .unwrap_or(&before[row * width..(row + 1) * width])
+    };
     let now: Vec<_> = current
         .iter()
-        .map(|row| row_hash(row.as_ref().unwrap()))
+        .enumerate()
+        .map(|(row, bytes)| bytes.as_deref().map_or(old[row], row_hash))
         .collect();
     let changed: Vec<_> = current
         .iter()
         .enumerate()
-        .map(|(row, bytes)| before[row * width..(row + 1) * width] != **bytes.as_ref().unwrap())
+        .map(|(row, bytes)| {
+            bytes
+                .as_deref()
+                .is_some_and(|bytes| before[row * width..(row + 1) * width] != *bytes)
+        })
         .collect();
     let mut best = None;
     let mut best_score = 1;
@@ -98,7 +112,7 @@ fn find_move(before: &[u8], current: &[Option<Vec<u8>>], width: usize) -> Option
     best.filter(|m| {
         (0..m.count).all(|offset| {
             let source = (m.source + offset) * width;
-            before[source..source + width] == **current[m.destination + offset].as_ref().unwrap()
+            before[source..source + width] == *row_bytes(m.destination + offset)
         })
     })
 }
@@ -157,59 +171,44 @@ impl Screen {
             || self.bytes.len() != width * rows
             || (links && self.links.len() != rows);
         let reusable = self.frame.columns == frame.columns && self.bytes.len() == width * rows;
-        let dirty: Vec<_> = (0..frame.rows)
-            .map(|row| core(engine.row_dirty(row)))
-            .collect::<io::Result<_>>()?;
-        let dirty_count = dirty.iter().filter(|flag| **flag).count();
+        let mut dirty = Vec::with_capacity(rows);
+        let mut dirty_count = 0;
+        for row in 0..frame.rows {
+            let changed = core(engine.row_dirty(row))?;
+            dirty_count += usize::from(changed);
+            dirty.push(changed);
+        }
         let search_move = !full
             && features & WIRE_FEATURE_COPY_ROWS != 0
             && dirty_count >= 3
             && dirty_count * 2 >= rows;
         let mut current = Vec::with_capacity(rows);
         let mut cells: Vec<Cell> = Vec::new();
-        let (mut ids, mut current_links) = (Vec::new(), Vec::new());
         for (row, dirty) in dirty.iter().enumerate() {
-            if !full && !search_move && !dirty {
-                current.push(None);
-                current_links.push(None);
-                continue;
-            }
             // A full request still sends every row, but clean rows already have authoritative
             // encoded bytes. Damage and dimension changes invalidate reuse; held full claims clear
             // the baseline. Link runs are refreshed separately because capability changes may expose them.
-            let encoded = if reusable && !dirty && full {
+            let encoded = if reusable && !dirty {
                 None
-            } else if reusable && !dirty {
-                Some(self.bytes[row * width..(row + 1) * width].to_vec())
             } else {
                 core(engine.row(row as i32, &mut cells))?;
-                let mut encoded = Buffer::default();
-                encoded.reserve(width)?;
+                let mut encoded = Vec::new();
+                encoded.try_reserve_exact(width).map_err(io::Error::other)?;
                 for cell in &cells {
                     let fields = [cell.rune, cell.attributes, cell.foreground, cell.background]
                         .map(u32::to_be_bytes);
-                    encoded.put_bytes(fields.as_flattened())?;
+                    encoded.extend_from_slice(fields.as_flattened());
                 }
-                Some(encoded.into_bytes())
+                Some(encoded)
             };
             current.push(encoded);
-            if links {
-                let any = core(engine.row_link_ids(row as i32, &mut ids))?;
-                let runs = if any {
-                    link_runs(&ids, |id| engine.link_uri(id))
-                } else {
-                    Vec::new()
-                };
-                current_links.push(Some(encode_link_runs(&runs)?));
-            } else {
-                current_links.push(None);
-            }
         }
         let movement = search_move
             .then(|| find_move(&self.bytes, &current, width))
             .flatten();
-        let mut updates = Vec::new();
+        let mut updates = Vec::with_capacity(if full { rows } else { dirty_count });
         let mut link_updates = Vec::new();
+        let mut ids = Vec::new();
         for (row, bytes) in current.into_iter().enumerate() {
             if !full && !dirty[row] {
                 continue;
@@ -220,7 +219,14 @@ impl Screen {
             // Links are compared with the same moved baseline as cells: the view copies link rows
             // with cell rows, so a scroll resends no URIs. A link-only change keeps its own list
             // because it has no differing cell for the span code below.
-            if let Some(runs) = current_links[row].take() {
+            if links {
+                let any = core(engine.row_link_ids(row as i32, &mut ids))?;
+                let runs = if any {
+                    link_runs(&ids, |id| engine.link_uri(id))
+                } else {
+                    Vec::new()
+                };
+                let runs = encode_link_runs(&runs)?;
                 if full || runs != self.links[baseline_row] {
                     link_updates.push((row, runs));
                 }

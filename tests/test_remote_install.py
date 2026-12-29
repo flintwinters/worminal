@@ -143,13 +143,16 @@ class RemoteCommandTest(unittest.TestCase):
         self.prefix = self.root / 'prefix'
         self.prefix.mkdir(mode=0o700)
         self.env = {**os.environ, 'PATH': str(self.root)+os.pathsep+os.environ['PATH'],
+                    'WORMINAL_TEST_PREVIEW_DAEMON': str(DAEMON),
+                    'WORMINAL_CONFIG': str(self.root/'config/worminal.yaml'),
+                    'XDG_STATE_HOME': str(self.root/'state'), 'XDG_CONFIG_HOME': str(self.root/'config'),
                     'WORMINAL_TEST_INSTALL_PREFIX': str(self.prefix), 'XDG_CACHE_HOME': str(self.root/'cache')}
         # Execute the actual embedded bootstrap against an isolated target prefix. sudo
         # is a local fixture: it runs the publisher as this test user, never escalates.
         (self.root/'sudo').write_text('#!/usr/bin/python3\nimport os,sys\n'
                                      # A sudo that relays stdin through a pty can hold an inherited stdin until EOF; so does this probe.
                                      'if sys.argv[1:]==["-n","true"]: sys.stdin.buffer.read(); sys.exit(0)\n'
-                                     'assert sys.argv[1]=="-n"\n'
+                                     'assert sys.argv[1]=="-n" and max(map(len,sys.argv[3:])) < 128\n'
                                      'os.execv(sys.argv[2],sys.argv[2:])\n')
         (self.root/'sudo').chmod(0o700)
         (self.root/'ssh').write_text('#!/usr/bin/python3\nimport runpy\n'
@@ -161,7 +164,8 @@ class RemoteCommandTest(unittest.TestCase):
         self.local.mkdir(mode=0o700)
         self.env['WORMINAL_TEST_LOCAL_PREFIX'] = str(self.local)
         (self.root/'python3').write_text('#!/usr/bin/python3\nimport os,runpy\n'
-                                        'os.environ["WORMINAL_TEST_INSTALL_PREFIX"]=os.environ["WORMINAL_TEST_LOCAL_PREFIX"]\n'
+                                        'if not os.environ.get("WORMINAL_TEST_REMOTE_PEER"):\n'
+                                        '    os.environ["WORMINAL_TEST_INSTALL_PREFIX"]=os.environ["WORMINAL_TEST_LOCAL_PREFIX"]\n'
                                         f'runpy.run_path({str(ROOT / "tests/remote_install_ssh.py")!r}, '
                                         'run_name="__main__")\n')
         (self.root/'python3').chmod(0o700)
@@ -334,10 +338,34 @@ class RemoteCommandTest(unittest.TestCase):
     def connect_environment(self):
         from workspace_protocol import stop_workspace
         env = {**self.env, 'WORMINAL_SHARED_SOCKET_SCOPE': self.root.name,
-                'XDG_STATE_HOME': str(self.root/'state'), 'XDG_CONFIG_HOME': str(self.root/'config'),
                 'WORMINAL_TEST_SSH_TRACE': str(self.root/'ssh-trace')}
         self.addCleanup(stop_workspace, env)
         return env
+
+    def test_missing_daemon_stops_after_one_ssh_attempt_without_installing(self):
+        result = subprocess.run([DAEMON, '--connect-master', 'fixture-host', '--bridge'],
+                                env=self.connect_environment(), capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'install-on-remote fixture-host', result.stderr)
+        self.assertEqual(list(self.prefix.iterdir()), [])
+        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated'])
+
+    def test_legacy_peer_falls_back_to_existing_bridge_without_installation(self):
+        env = self.assert_existing_bridge_without_workspace('legacy', 2)
+        result = subprocess.run([DAEMON, 'upgrade-remote', 'fixture-host'], env=env,
+                                capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('predates', json.loads(result.stdout)['error'])
+
+    def test_matching_peer_needs_no_python_or_workspace(self):
+        (self.prefix/'bin').mkdir()
+        shutil.copy2(DAEMON, self.prefix/'bin/worminald')
+        (self.root/'python3').write_text('#!/bin/sh\nexit 127\n')
+        self.env = self.connect_environment()
+        result = self.upgrade()
+        self.assertTrue(result['current'])
+        self.assertTrue(result['config']['ok'], result)
+        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated'])
 
     def test_authenticated_connect_finishes_update_before_forwarding_queued_view_input(self):
         from workspace_protocol import send, wait_kind, stop_workspace
@@ -464,7 +492,11 @@ class RemoteCommandTest(unittest.TestCase):
         self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated']*2)
 
     def test_authenticated_existing_connect_never_starts_a_missing_workspace(self):
-        env = self.connect_environment()
+        self.assert_existing_bridge_without_workspace('success', 1)
+
+    def assert_existing_bridge_without_workspace(self, scenario, attempts):
+        env = {**self.connect_environment(), 'WORMINAL_TEST_INSTALL_SCENARIO': scenario}
+        (self.root/'python3').write_text('#!/bin/sh\nexit 127\n')
         self.fake(self.prefix, '0.0.1')
         shutil.copyfile(DAEMON, self.prefix/'bin/worminald')
         peer, child = socket.socketpair()
@@ -482,7 +514,8 @@ class RemoteCommandTest(unittest.TestCase):
                     process.communicate(timeout=5)
         self.assertIn(b"Connection refused", error)
         self.assertEqual(list((self.root/'state/worminal').glob('tabs-v2-*')), [])
-        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated'])
+        self.assertEqual((self.root/'ssh-trace').read_text().splitlines(), ['authenticated']*attempts)
+        return env
 
     def test_help_is_discoverable_without_ssh(self):
         for args in (['--help'], ['api','help'], ['install-on-remote','--help']):

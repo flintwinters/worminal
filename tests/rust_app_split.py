@@ -70,7 +70,7 @@ class SplitPaneTest(unittest.TestCase):
                 self.assertLess(time.monotonic(), deadline, 'link did not appear')
                 time.sleep(.05)
             time.sleep(.3)
-            xdo('mousemove', '--window', wid, '30', '250', 'keydown', 'ctrl', 'click', '1', 'keyup', 'ctrl')
+            xdo('mousemove', '--window', wid, '30', '250', 'click', '1')
             while not (root / 'opened').exists():
                 self.assertLess(time.monotonic(), deadline, 'link did not open')
                 time.sleep(.05)

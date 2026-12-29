@@ -6,6 +6,24 @@ Build, test, install and runtime preparation are indexed in [development.md](dev
 Private X11 sessions expose the selected tab and cursor style through `tests/x11.py`. The window title
 stays `worminal` across terminal output, tab switches and browser navigation.
 
+## Terminal heap retention
+
+On glibc 2.33 and newer, `./manage.py check engine` compares anonymous PSS after ten resize cycles with a
+fixed-size control before trimming. It permits at most 2 MiB of extra resident memory across six terminals.
+The raw samples are saved in `build/checks/resize-retention.json`.
+
+Run `./manage.py measure heap` on glibc with the [profiling dependencies](development.md#live-heap-profiles).
+Separate release test processes exercise six terminal engines and one frame output queue. The glibc controls
+keep the dimensions fixed or omit history. Two jemalloc runs isolate the cost of sampling. Only the private
+glibc tests request page release, first with the engines live and then after closing them.
+
+JSON sizes are bytes. Compare anonymous PSS with allocator totals at each phase. Free space may share pages
+with live objects or already have been returned to Linux. The jemalloc large allocation count tracks its
+smallest large size class, which also backs [sampled small allocations][promotion].
+These trials exclude the GUI, PTY children and network connections.
+
+[promotion]: https://github.com/jemalloc/jemalloc/blob/5.3.0/src/jemalloc.c#L2294-L2314
+
 ## Performance ceilings
 
 `./manage.py check perf` enforces the reviewed medians in `tools/perf_limits.json`. Full checks and
@@ -53,7 +71,7 @@ Closes use fixture daemons and never target real SSH hosts or desktop windows.
 
 ## Master connection history
 
-`./manage.py check master-history` runs kernel lease/storage checks and private native bootstrap/bridge
+`./manage.py check master-history` runs kernel lease/storage checks and private native peer/bridge
 regressions for `worminald --list-masters`. It covers catalog confirmation, multiple simultaneous views, crash
 cleanup, history persistence, scope isolation and passive empty/error/help replies. It uses project-local
 verification storage and mock SSH, without a desktop or live remote device.

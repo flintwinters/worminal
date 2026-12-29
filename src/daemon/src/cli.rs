@@ -194,7 +194,7 @@ fn terminal(scope: &[u8], arguments: &[OsString]) -> io::Result<i32> {
 }
 
 const ATTACH_HELP: &str = "\
-worminald attach [--master HOST] [--existing]
+worminald attach [--master HOST[:PORT]] [--existing]
 Speak framed Worp v2 on stdin/stdout to this node's daemon, starting it (and restoring its tabs)
 unless --existing. With --master, first authenticate over SSH and sync versions and configuration,
 exactly as `worminal --master` views do, then bridge to that node's daemon. The stream is the same
@@ -411,6 +411,7 @@ fn service_command(scope: &[u8], command: Option<Daemon>) -> io::Result<Option<i
             process::prepare_service()?;
             crate::service::receive_upgrade(scope, command == Some(Daemon::HandoffReceiver))?;
         }
+        Some(Daemon::Peer) => return crate::remote_connect::peer(scope).map(Some),
         Some(Daemon::Bridge | Daemon::BridgeExisting) => {
             bridge(scope, command == Some(Daemon::BridgeExisting))?;
         }
@@ -436,6 +437,8 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
             return Ok(0);
         }
     }
+    #[cfg(feature = "heap-profile")]
+    crate::heap_profile::enable_for(command)?;
     match command {
         Some(Daemon::SshChild) => return crate::remote_connect::ssh_child(&arguments[2..]),
         Some(Daemon::ConnectMaster) => return crate::remote_connect::run(&arguments[2..]),
@@ -504,8 +507,8 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
         "{}",
         cli_output::error(
             "usage: worminald api COMMAND (run 'worminald api help' for commands)\n\
-               worminald attach [--master HOST] [--existing]\n       \
-               worminald terminal [--master HOST] | --serve | --bridge | --stop\n\
+               worminald attach [--master HOST[:PORT]] [--existing]\n       \
+               worminald terminal [--master HOST[:PORT]] | --serve | --bridge | --stop\n\
                worminald --handin NAME | --handoff NAME\n       \
                worminald --new-browser-tab [URL|FILE]\n       \
                worminald --detach-master [HOST] | --close-master HOST\n       \

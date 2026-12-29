@@ -14,6 +14,8 @@ mod files;
 mod frames;
 mod handoff;
 mod handoff_io;
+#[cfg(feature = "heap-profile")]
+mod heap_profile;
 mod inotify;
 mod jobs;
 mod manage_script;
@@ -40,3 +42,6 @@ mod perf_tests;
 
 #[cfg(test)]
 mod changed_frame_perf;
+
+#[cfg(all(test, target_env = "gnu"))]
+mod heap_perf;

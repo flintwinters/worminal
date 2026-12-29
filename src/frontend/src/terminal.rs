@@ -10,15 +10,16 @@ use gtk::{gdk, prelude::*};
 use std::{cell::RefCell, io, rc::Rc, time::Duration};
 use worminal_engine::{input::Encoded, paste_chunks};
 use worminal_protocol::cell::*;
-use worminal_protocol::input::{MOD_KEYS, MOUSE_NONE};
+use worminal_protocol::input::MOD_KEYS;
 use worminal_protocol::worp::{
-    commands::{CommandKind, Control, ControlAction, MouseAction, SelectionOperation},
+    commands::{CommandKind, Control, ControlAction, SelectionOperation},
     events::{Event, EventKind},
 };
 use worminal_protocol::{WORKSPACE_MAX_COLS, WORKSPACE_MAX_ROWS};
 
 mod file_drop;
 mod lifecycle;
+mod pointer;
 mod scroll;
 
 #[derive(Debug)]
@@ -33,6 +34,12 @@ pub enum Action {
     Print(Vec<u8>),
     Error(String),
 }
+struct LinkPress {
+    action: link_action::Action,
+    cell: (i32, i32),
+    control: bool,
+}
+
 struct State {
     viewport: Viewport,
     painter: Option<Painter>,
@@ -47,8 +54,7 @@ struct State {
     cursor: u32,
     blink: bool,
     selecting: bool,
-    /// URL pressed with plain button 1; it opens only if released on the same cell.
-    link: Option<(String, i32, i32)>,
+    link: Option<LinkPress>,
     /// Full target shown for an explicit link, whose label may differ from it.
     tooltip: Option<String>,
     /// Pointer cell while inside the terminal, and the underlined link under it.
@@ -179,7 +185,7 @@ impl Terminal {
                 },
             }
         };
-        self.0.damage(&damage);
+        self.0.damage(damage);
     }
     pub fn event(&self, event: &Event) -> io::Result<()> {
         if let EventKind::Selection {
@@ -224,7 +230,7 @@ impl Terminal {
         }
         if let Some(damage) = damage.filter(|_| self.widget().is_mapped()) {
             crate::timing("frame");
-            self.0.damage(&damage);
+            self.0.damage(damage);
             // Text can change under a still pointer.
             self.0.hover();
         }
@@ -240,6 +246,25 @@ impl Terminal {
     pub fn select(&self) {
         self.0.state.borrow_mut().selection_pending = true;
     }
+    pub(crate) fn selection_snapshot(
+        &self,
+        tab: u32,
+    ) -> Option<worminal_workspace::gui_handoff::TerminalSelection> {
+        self.0.state.borrow().viewport.selection_snapshot(tab)
+    }
+    pub(crate) fn carry_selection(
+        &self,
+        selection: worminal_workspace::gui_handoff::TerminalSelection,
+    ) -> io::Result<()> {
+        let damage = self
+            .0
+            .state
+            .borrow_mut()
+            .viewport
+            .carry_selection(selection)?;
+        self.0.damage(damage);
+        Ok(())
+    }
     pub fn select_all(&self) {
         self.0.clear_all_selection();
         let (damage, generation) = {
@@ -250,7 +275,7 @@ impl Terminal {
             (state.viewport.select_all(), state.all_generation)
         };
         match damage {
-            Ok(damage) => self.0.damage(&damage),
+            Ok(damage) => self.0.damage(damage),
             Err(error) => {
                 self.0.error(error);
                 return;
@@ -331,7 +356,7 @@ impl Inner {
         };
         self.emit(Action::Resized(size.0, size.1));
     }
-    fn damage(&self, damage: &Damage) {
+    fn damage(&self, damage: Damage) {
         if !self.widget.is_mapped() {
             return;
         }
@@ -342,8 +367,24 @@ impl Inner {
         let state = self.state.borrow();
         if let Some(painter) = &state.painter {
             let shift = painter.shift(state.viewport.frame().rows, self.widget.allocated_height());
-            for row in &damage.rows {
-                let (x, y, w, h) = painter.damage(*row, self.widget.allocated_width(), shift);
+            // Hover spans can arrive out of order and overlap, so normalize before merging.
+            let mut rows = damage.rows;
+            rows.sort_unstable();
+            rows.dedup();
+            let width = self.widget.allocated_width();
+            let mut rectangles = rows
+                .into_iter()
+                .map(|row| painter.damage(row, width, shift));
+            if let Some((x, mut y, w, mut h)) = rectangles.next() {
+                for (_, next_y, _, next_h) in rectangles {
+                    if next_y <= y + h {
+                        h = h.max(next_y + next_h - y);
+                    } else {
+                        self.widget.queue_draw_area(x, y, w, h);
+                        y = next_y;
+                        h = next_h;
+                    }
+                }
                 self.widget.queue_draw_area(x, y, w, h);
             }
         }
@@ -422,7 +463,7 @@ impl Inner {
                 .collect();
             Damage { full: false, rows }
         };
-        self.damage(&damage);
+        self.damage(damage);
     }
     fn input(self: &Rc<Self>, bytes: &[u8]) {
         self.deliver(CommandKind::Input {
@@ -451,7 +492,7 @@ impl Inner {
                 (damage, !state.viewport.live())
             };
             match damage {
-                Ok(damage) => self.damage(&damage),
+                Ok(damage) => self.damage(damage),
                 Err(error) => self.error(error),
             }
             if claim {
@@ -611,150 +652,10 @@ impl Inner {
             self.send(CommandKind::FocusState(focused));
         }
         let row = self.state.borrow().viewport.frame().cursor_y as usize;
-        self.damage(&Damage {
+        self.damage(Damage {
             full: false,
             rows: vec![row],
         });
-    }
-    fn pointer(&self, x: f64, y: f64) -> Option<(i32, i32)> {
-        let state = self.state.borrow();
-        let frame = state.viewport.frame();
-        let painter = state.painter.as_ref()?;
-        let metrics = painter.font().metrics;
-        Some(input::position(
-            x,
-            y - f64::from(painter.shift(frame.rows, self.widget.allocated_height())),
-            metrics.width,
-            metrics.height,
-            frame.columns,
-            frame.rows,
-        ))
-    }
-    fn selection_button(self: &Rc<Self>, event: &gdk::EventButton, x: i32, y: i32, release: bool) {
-        if !release {
-            self.clear_all_selection();
-        }
-        let result = {
-            let mut state = self.state.borrow_mut();
-            state.selecting = !release;
-            let snap = match event.event_type() {
-                gdk::EventType::DoubleButtonPress => 1,
-                gdk::EventType::TripleButtonPress => 2,
-                _ => 0,
-            };
-            state.viewport.select(
-                x,
-                y,
-                !release,
-                snap,
-                event.state().contains(gdk::ModifierType::MOD1_MASK),
-                release,
-            )
-        };
-        match result {
-            Ok(damage) => self.damage(&damage),
-            Err(error) => self.error(error),
-        }
-        if release {
-            self.copy(gdk::SELECTION_PRIMARY);
-        }
-    }
-
-    fn button(self: &Rc<Self>, event: &gdk::EventButton) {
-        let release = event.event_type() == gdk::EventType::ButtonRelease;
-        let was_scrolling = !release && self.stop_autoscroll();
-        let shift = event.state().contains(gdk::ModifierType::SHIFT_MASK);
-        let (px, py) = event.position();
-        let Some((x, y)) = self.pointer(px, py) else {
-            return;
-        };
-        let link_modifier = event.state().contains(gdk::ModifierType::CONTROL_MASK) && !shift;
-        let external_link = if event.button() == 1 && (release || link_modifier) {
-            let state = self.state.borrow();
-            let uri = if release {
-                state.link.as_ref().map(|(url, _, _)| url.clone())
-            } else {
-                link_action::target_at(&state.viewport, x as usize, y as usize)
-                    .map(|target| target.uri)
-            };
-            uri.as_deref().is_some_and(|uri| {
-                matches!(
-                    link_action::resolve(uri),
-                    Some(link_action::Action::Open(_))
-                )
-            })
-        } else {
-            false
-        };
-        if !external_link {
-            if !release {
-                self.emit(Action::Claim);
-            }
-            self.widget.grab_focus();
-        }
-        // A Ctrl+press on a link claims the whole click. If the modifiers change before release,
-        // consume the release as well so selection and mouse reporting see a matched pair.
-        if event.button() == 1 && (release || link_modifier) {
-            let mut state = self.state.borrow_mut();
-            if release {
-                if let Some((url, column, row)) = state.link.take() {
-                    drop(state);
-                    if link_modifier && (column, row) == (x, y) {
-                        match link_action::resolve(&url) {
-                            Some(link_action::Action::Open(url)) => {
-                                if let Err(error) = crate::startup::open_url(&url) {
-                                    eprintln!("worminal: open {url}: {error}");
-                                }
-                            }
-                            // Keyboard path on purpose: bracketed paste would suppress execution.
-                            Some(link_action::Action::Input(bytes)) => self.input(&bytes),
-                            None => {}
-                        }
-                    }
-                    return;
-                }
-            } else {
-                if let Some(target) =
-                    link_action::target_at(&state.viewport, x as usize, y as usize)
-                {
-                    state.link = Some((target.uri, x, y));
-                    return;
-                }
-            }
-        }
-        if event.button() == 2 && !shift {
-            // A press that ended autoscroll must not restart it; its release is ignored too.
-            if !(release || was_scrolling) {
-                self.start_autoscroll(py);
-            }
-            return;
-        }
-        // An application reporting the mouse owns unshifted buttons, even when the daemon's
-        // live modes encode no report for this one.
-        let reported = {
-            let mut state = self.state.borrow_mut();
-            let reported = state.mode & MODE_MOUSE != 0 && !shift;
-            if reported {
-                state.mouse.button = if release { 0 } else { event.button() };
-            }
-            reported
-        };
-        if reported {
-            let action = if release {
-                MouseAction::Release
-            } else {
-                MouseAction::Press
-            };
-            if let Some(button) = event.button().checked_sub(1) {
-                self.deliver(mouse(button, (x, y), event.state(), action));
-            }
-            return;
-        }
-        if event.button() == 1 {
-            self.selection_button(event, x, y, release);
-        } else if event.button() == 2 && release {
-            self.paste(gdk::SELECTION_PRIMARY);
-        }
     }
     /// Underline the link under the pointer, redrawing only the rows of a changed span.
     fn hover(&self) {
@@ -789,76 +690,6 @@ impl Inner {
             .flatten()
             .flat_map(|span| span.start() / columns..=span.end() / columns)
             .collect();
-        self.damage(&Damage { full: false, rows });
-    }
-    fn motion(self: &Rc<Self>, event: &gdk::EventMotion) {
-        let (px, py) = event.position();
-        let Some((x, y)) = self.pointer(px, py) else {
-            return;
-        };
-        let moved = {
-            let mut state = self.state.borrow_mut();
-            if let Some((scroll, _)) = &mut state.autoscroll {
-                scroll.y = py;
-            }
-            state.pointer.replace((x, y)) != Some((x, y))
-        };
-        // Frame commits refresh hover separately; subcell motion cannot change the target.
-        if moved {
-            self.hover();
-        }
-        let result = {
-            let mut state = self.state.borrow_mut();
-            if state.mode & MODE_MOUSE != 0
-                && !event.state().contains(gdk::ModifierType::SHIFT_MASK)
-            {
-                // Motion reports only reach a live view's application.
-                let report = (state.mouse.last != (x, y) && state.viewport.live()).then(|| {
-                    let button = state.mouse.button.checked_sub(1).unwrap_or(MOUSE_NONE);
-                    mouse(button, (x, y), event.state(), MouseAction::Motion)
-                });
-                state.mouse.last = (x, y);
-                (report, None)
-            } else if state.selecting {
-                (
-                    None,
-                    Some(state.viewport.select(
-                        x,
-                        y,
-                        false,
-                        0,
-                        event.state().contains(gdk::ModifierType::MOD1_MASK),
-                        false,
-                    )),
-                )
-            } else {
-                (None, None)
-            }
-        };
-        if let Some(report) = result.0 {
-            self.deliver(report);
-        }
-        if let Some(result) = result.1 {
-            match result {
-                Ok(damage) => self.damage(&damage),
-                Err(error) => self.error(error),
-            }
-        }
-    }
-}
-
-/// A mouse command for cell `(x, y)`; pointer coordinates are clamped to the grid.
-fn mouse(
-    button: u32,
-    (x, y): (i32, i32),
-    state: gdk::ModifierType,
-    action: MouseAction,
-) -> CommandKind {
-    CommandKind::Mouse {
-        button,
-        column: x.max(0) as u32,
-        row: y.max(0) as u32,
-        modifiers: state.bits() & MOD_KEYS,
-        action,
+        self.damage(Damage { full: false, rows });
     }
 }

@@ -2,22 +2,61 @@
 import json
 import os
 import shlex
+import struct
+import subprocess
 import sys
+import time
 from pathlib import Path
 
-if sys.argv[1:2] != ['-c'] and (trace := os.environ.get('WORMINAL_TEST_SSH_TRACE')):
+local = sys.argv[1] in ('-c', '/proc/self/fd/3')
+if not local and (trace := os.environ.get('WORMINAL_TEST_SSH_TRACE')):
     with Path(trace).open('a') as log:
         log.write('authenticated\n')
 
-if pid_file := os.environ.get('WORMINAL_TEST_SSH_PID'):
+if not local and (pid_file := os.environ.get('WORMINAL_TEST_SSH_PID')):
     Path(pid_file).write_text(str(os.getpid()))
 
-if sys.argv[-2] == '/usr/local/bin/worminald':
-    assert sys.argv[-1] in ('--bridge', '--bridge-existing')
-    daemon = Path(os.environ['WORMINAL_TEST_INSTALL_PREFIX']) / 'bin/worminald'
-    os.execv(daemon, ['worminald', sys.argv[-1]])
-
 scenario = os.environ.get('WORMINAL_TEST_INSTALL_SCENARIO', 'success')
+if not local and sys.argv[-2] == 'worminald':
+    daemon = Path(os.environ['WORMINAL_TEST_INSTALL_PREFIX']) / 'bin/worminald'
+    if scenario == 'authentication':
+        raise SystemExit(255)
+    if not daemon.exists():
+        raise SystemExit(127)
+    if sys.argv[-1] in ('--bridge', '--bridge-existing'):
+        os.execv(daemon, ['worminald', sys.argv[-1]])
+    assert sys.argv[-1] == '--peer'
+    if scenario == 'legacy':
+        raise SystemExit(2)
+    os.environ['WORMINAL_TEST_REMOTE_PEER'] = '1'
+    with daemon.open('rb') as binary:
+        simulated = binary.read(2) == b'#!'
+    if not simulated:
+        if gate := os.environ.get('WORMINAL_TEST_UPDATE_GATE'):
+            gate = Path(gate)
+            gate.with_suffix('.waiting').touch()
+            while not gate.exists():
+                time.sleep(.01)
+        if not os.environ.get('WORMINAL_TEST_MASTER_REPLY'):
+            os.execv(daemon, ['worminald', '--peer'])
+    version = subprocess.run([daemon, '--version'], capture_output=True).stdout.split()
+    greeting = b'version ' + (version[-1] if version else b'0.0.0')
+    with subprocess.Popen([os.environ['WORMINAL_TEST_PREVIEW_DAEMON'], '--peer'],
+                          stdout=subprocess.PIPE) as peer:
+        wire, kind, tab, size = struct.unpack('!4I', peer.stdout.read(16))
+        assert peer.stdout.read(size).startswith(b'version ')
+        os.write(1, struct.pack('!4I', wire, kind, tab, len(greeting)) + greeting)
+        if reply := os.environ.get('WORMINAL_TEST_MASTER_REPLY'):
+            for _ in range(2):
+                os.write(1, peer.stdout.readline())
+            os.write(1, bytes.fromhex(reply))
+            peer.terminate()
+        else:
+            while data := peer.stdout.read1(65536):
+                sys.stdout.buffer.write(data)
+                sys.stdout.buffer.flush()
+    raise SystemExit(peer.returncode)
+
 if scenario == 'missing-python':
     raise SystemExit(127)
 if scenario in ('os', 'cpu'):
@@ -25,10 +64,18 @@ if scenario in ('os', 'cpu'):
                       'machine': 'wrong-cpu'}), flush=True)
     sys.stdin.buffer.read(1)
     raise SystemExit(0)
-arguments = ['python3'] + sys.argv[1:3] if sys.argv[1:2] == ['-c'] else shlex.split(' '.join(sys.argv[-3:]))
-assert arguments[:2] == ['python3', '-c']
-namespace = {}
-prefix, suffix = arguments[2].rsplit('exec(SOURCE)', 1)
+if sys.argv[1] == '/proc/self/fd/3':
+    code = Path(sys.argv[1]).read_text()
+else:
+    arguments = ['python3', *sys.argv[1:]] if local else shlex.split(' '.join(sys.argv[-3:]))
+    assert arguments[:2] == ['python3', '-c'] and len(arguments) == 3
+    assert len(arguments[2]) < 128
+    programs = []
+    exec(arguments[2], {'exec': programs.append})
+    code, = programs
+namespace = {'__name__': '__main__'}
+prefix, suffix = code.rsplit('exec(SOURCE)', 1)
+assert not suffix.strip()
 exec(prefix, namespace)
 source = namespace['SOURCE']
 prefix_assignment = "PREFIX = Path('/usr/local')"
@@ -57,9 +104,5 @@ if gate := os.environ.get('WORMINAL_TEST_UPDATE_GATE'):
         f'        gate = Path({gate!r})\n'
         '        gate.with_suffix(".waiting").touch()\n'
         '        while not gate.exists(): time.sleep(.01)')
-if reply := os.environ.get('WORMINAL_TEST_MASTER_REPLY'):
-    bridge = "os.execv(str(PREFIX/'bin/worminald'), ['worminald', bridge])"
-    assert bridge in suffix
-    suffix = suffix.replace(bridge, f'os.write(1, bytes.fromhex({reply!r}))')
-code = f'LAYOUT={namespace["LAYOUT"]!r}\nMODE={namespace.get("MODE", "install")!r}\nSOURCE={source!r}\nexec(SOURCE)\n{suffix}'
-os.execv('/usr/bin/python3', ['/usr/bin/python3', '-c', code])
+namespace['SOURCE'] = source
+exec(source, namespace)

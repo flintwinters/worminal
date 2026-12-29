@@ -109,23 +109,7 @@ fn trace(message: &str) {
     worminal_workspace::diagnostics::log(libc::LOG_INFO, message);
     eprintln!("worminal: {message}");
 }
-fn update_status(text: &str) {
-    worminal_workspace::diagnostics::log(libc::LOG_NOTICE, text);
-    for app in windows() {
-        app.message(Some(text));
-    }
-}
-fn desktop_notice(text: &str) {
-    if worminal_config::get().update_notifications {
-        alert(text);
-    }
-}
-fn notice(text: &str) {
-    update_status(text);
-    desktop_notice(text);
-}
-/// Version sync failures need the user's action (e.g. a peer's release cannot run here), so they reach
-/// the desktop regardless of update_notifications, which covers local window-update progress.
+/// Remote version sync failures may require action on the peer.
 pub(super) fn alert(text: &str) {
     if let Some(app) = windows().first() {
         app.notification_desktop
@@ -175,6 +159,12 @@ fn snapshot() -> io::Result<Vec<Window>> {
                 flags,
                 zoom,
                 arrangement: app.arrangement()?,
+                selections: app
+                    .pages
+                    .borrow()
+                    .iter()
+                    .filter_map(|page| page.terminal.as_ref()?.selection_snapshot(page.id))
+                    .collect(),
                 desktop: crate::graphics_ffi::desktop(&app.window)
                     .unwrap_or(gui_handoff::NO_DESKTOP),
             })
@@ -453,7 +443,7 @@ impl Watcher {
         if matches!(transaction.phase, Phase::RollingBack) {
             return;
         }
-        notice(&format!(
+        trace(&format!(
             "Update postponed: {message}. Current terminal sessions are preserved."
         ));
         if let Some(child) = &transaction.child {
@@ -488,20 +478,17 @@ impl Watcher {
                 // event. Do not consume this build's attempt until staging can begin.
                 if error.kind() == io::ErrorKind::WouldBlock {
                     if !self.deferred.replace(true) {
-                        notice(&format!("Update pending: {error}."));
+                        trace(&format!("Update pending: {error}."));
                     }
                     self.due.set(Instant::now() + Duration::from_secs(1));
                     return true;
                 }
                 *self.attempted.borrow_mut() = current;
-                notice(&format!("Update pending: {error}."));
+                trace(&format!("Update pending: {error}."));
                 return false;
             }
             self.deferred.set(false);
             *self.attempted.borrow_mut() = current;
-            // Desktop shells can remove a notification when its sender exits at cutover.
-            // The replacement sends the desktop notice once it owns the windows.
-            update_status("Update started: replacement owner is being prepared.");
         }
         let mut slot = self.transaction.borrow_mut();
         let transaction = slot.as_mut().unwrap();
@@ -580,7 +567,7 @@ impl Watcher {
             restore_views();
             let listener = self.broker.borrow().listener()?;
             *self.broker.borrow_mut() = broker::serve(listener, self.candidate)?;
-            notice(if transaction.retired {
+            trace(if transaction.retired {
                 "Update failed; previous windows and terminal sessions remain. Browser pages were reloaded."
             } else {
                 "Update could not prepare a replacement; current windows and terminal sessions remain."

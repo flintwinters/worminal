@@ -34,6 +34,19 @@ virtualenvs use `build/venv`. `clean` preserves diagnostics/virtualenvs while re
 Analysis/dependency configuration lives under `tools`. Management suppresses Python bytecode caches. Never test
 under /tmp or inject test input into the desktop.
 
+## Live heap profiles
+
+Use `./manage.py build --heap-profile` for a native diagnostic build with profiling-enabled jemalloc 5.3
+(`libjemalloc.so.2`). Use `WORMINAL_HEAP_PROFILE=1 ./manage.py check upgrade` to exercise live captures privately.
+Install the checked build with `--skip-build` to preserve the option. Keep this build local because it requires
+jemalloc on every destination. A normal build and install turns profiling off.
+
+Find owner and master helper PIDs with `./manage.py inspect running`. Run `./manage.py inspect heap PID` for
+allocator counters and estimated live bytes by stack. The raw profile stays under `build/checks` with mode 0600.
+Sampling starts before workspace import or connection setup. Small allocations can be missed. Allocator counters
+include caches and startup allocations, and profiling itself changes resident memory. Measure ordinary PSS
+separately. The [jemalloc controls](https://jemalloc.net/jemalloc.3.html) define the allocator statistics.
+
 ## Private checks
 
 Private test runtimes must outlive their GUI and service owners;

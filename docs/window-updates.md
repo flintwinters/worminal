@@ -1,7 +1,7 @@
 # Automatic window updates
 
 Owners built with window replacement watch the executable, frontend and browser module files. An atomic file
-replacement opens the updated owner with the same windows, selected tabs, splits, font zoom and window state, then
+replacement opens the updated owner with the same windows, selected tabs, terminal text selections, splits, font zoom and window state, then
 closes the old windows after the replacement is ready. On X11 it restores window position, size and virtual desktop;
 owners before 1.0.4 send neither splits nor desktops, and 1.0.4 sends splits without divider positions. On Wayland the
 compositor controls placement; size and selected tabs are restored, but coordinates cannot be guaranteed.
@@ -21,11 +21,11 @@ input is never replayed and shell ownership remains in the daemon. A close reque
 is applied by the new owner, or by the retained donor if preparation fails. New launch connections remain
 queued on the continuously bound broker socket during cutover.
 
-Progress appears in the existing windows. After commit, the replacement windows show an update completion
-message for five seconds. With `worminal.update_notifications` enabled, the replacement also requests a
-five-second desktop notification. The desktop controls its actual display time.
+Local window replacement runs silently. Progress, delays and failures are recorded in syslog.
 
-Each window transfers its one daemon link and retains its selected local or master tab. Master links belong
+Each window transfers its one daemon link and retains its selected local or master tab. Terminal text
+selection bounds are restored when the replacement has a viewport with matching dimensions, scroll
+position and screen mode. Donors predating selection transfer send no selection bounds. Master links belong
 to the local daemon, so no master, reachable or not, takes part in replacement. Windows of earlier versions
 carried their own master links; the receiver hands those masters to the daemon without prompting, and their
 master tabs leave the transferred split. The bounded handoff supports 128 descriptors across all windows;
@@ -84,6 +84,3 @@ xfwm4 is not installed), and failed-candidate rollback.
 GUI transaction phases and failures are recorded in syslog without window content or cookie payloads.
 Timeouts identify the transaction phase. Drain timeouts also record each window/link’s connection, catalog,
 pending-tab, queued-byte and fence state, without terminal contents or host credentials.
-
-Update status (postponed, pending or failed) always appears in the window message bar. Desktop notifications for these
-notices are off by default; enable them with `update_notifications: true` under `worminal:` in `worminal.yaml` (see `config.md`). One notification is sent per notice, not per window.

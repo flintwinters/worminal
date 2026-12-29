@@ -22,7 +22,6 @@ HistoryLine *te_store_line(HistoryLine *previous, Line cells, int len);
 void te_expand_line(HistoryLine *source, Line target, int col);
 void te_kscrollup(TermEngine *session, const Arg *arg);
 void te_kscrolldown(TermEngine *session, const Arg *arg);
-void te_free_rows(Line *lines, int rows);
 Line te_blank_row(int col);
 void te_allocate_alt(Term *grid);
 int te_content_length(Line cells, int len);

@@ -363,7 +363,11 @@ pub fn load(path: &Path) -> io::Result<Option<Saved>> {
 
 /// Replace the saved layout. A damaged file is left alone: only `forget` removes it.
 pub fn store(path: &Path, saved: &Saved) -> io::Result<()> {
-    load(path)?;
+    // Catalog and geometry notifications can schedule identical snapshots repeatedly while a
+    // workspace is active. Avoid replacing and syncing the same file on every notification.
+    if load(path)?.as_ref() == Some(saved) {
+        return Ok(());
+    }
     statefile::atomic_write(path, &saved.encode())
 }
 

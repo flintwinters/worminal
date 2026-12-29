@@ -18,7 +18,7 @@ including headless remote daemons.
 
 ```yaml
 worminal:
-  update_notifications: true   # desktop notification when a window update is postponed, pending or failed
+  update_notifications: true   # desktop notification when a scheduled update fails its checks
   group_tabs_by_title: true    # keep one host's matching tab names together; see below
   collapse_tab_groups: true    # show a group's first tab in full and each other member as `| `
   break_up_tab_groups: false   # true lets a drag drop a tab between the members of another group
