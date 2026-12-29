@@ -128,7 +128,7 @@ const COMMANDS: [Row; 26] = [
     ("ATTACH", WIRE_ATTACH, "empty. Subscribe; the daemon answers CATALOG."),
     ("CAPABILITIES", WIRE_CAPABILITIES, "u32 feature bits. Send before ATTACH; unadvertised features keep the original encoding."),
     ("INPUT", WIRE_INPUT, "raw bytes for the PTY. Takes control of the tab (the unary `type` does not)."),
-    ("FOCUS", WIRE_FOCUS, "u32 columns, u32 rows. Take control, resize and display this tab; it then streams frames."),
+    ("FOCUS", WIRE_FOCUS, "u32 columns, u32 rows. Display this tab and stop frames for other tabs in this view."),
     ("PANE", WIRE_PANE, "same body as FOCUS but keeps the tabs already shown (needs the daemon's PANES bit)."),
     ("RESIZE", WIRE_RESIZE, "u32 columns, u32 rows for a tab you control."),
     ("SCROLL", WIRE_SCROLL, "u32 direction (0 down, 1 up), u32 amount."),
@@ -175,11 +175,10 @@ const EVENTS: [Row; 19] = [
     ("COMMAND_DONE", WIRE_COMMAND_DONE, "empty (end of a handoff or browser replacement)."),
 ];
 
-const FEATURES: [(&str, u32); 10] = [
+const FEATURES: [(&str, u32); 9] = [
     ("COPY_ROWS", WIRE_FEATURE_COPY_ROWS),
     ("SELECT_ALL", WIRE_FEATURE_SELECT_ALL),
     ("ROW_SPAN", WIRE_FEATURE_ROW_SPAN),
-    ("FOCUSED_FRAMES", WIRE_FEATURE_FOCUSED_FRAMES),
     ("ROW_LINKS", WIRE_FEATURE_ROW_LINKS),
     ("NOTIFICATIONS", WIRE_FEATURE_NOTIFICATIONS),
     ("ATTENTION", WIRE_FEATURE_ATTENTION),

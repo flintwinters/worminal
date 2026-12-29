@@ -11,8 +11,7 @@ import uuid
 from master_perf import FOCUS, SSH, launch, number, receive, send
 
 COLUMNS, ROWS, BUSY, SECONDS = 187, 82, 5, 20
-# COPY_ROWS | ROW_SPAN, optionally FOCUSED_FRAMES (bit 4). Older frontends advertise only the first two.
-FEATURES = {"current frontend": 1 | 8 | 16, "pre-FOCUSED_FRAMES frontend": 1 | 8}
+FEATURES = 1 | 8
 # A status line redrawn about 20 times per second, like an agent TUI's spinner and timer.
 SPINNER = ["/bin/sh", "-c", 'while :; do printf "\\r working %s" "$(date +%s%N)"; sleep 0.05; done']
 
@@ -36,14 +35,14 @@ def drain(process, seconds):
     return protocol
 
 
-def measure(host, daemon, label, features):
+def measure(host, daemon):
     scope = f"master-traffic-{os.getpid()}-{uuid.uuid4().hex}"
     prefix = f"env WORMINAL_SHARED_SOCKET_SCOPE={shlex.quote(scope)} {shlex.quote(daemon)}"
     ssh = [*SSH, "-C"]
     process = subprocess.Popen([*ssh, host, f"{prefix} --bridge"], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
-        send(process, 28, payload=number(features))
+        send(process, 28, payload=number(FEATURES))
         visible, _, _ = launch(process, 1, columns=COLUMNS, rows=ROWS)
         busy = [launch(process, 2, SPINNER, COLUMNS, ROWS)[0] for _ in range(BUSY)]
         for tab in (*busy, visible):  # Every tab activated once stays controlled, as in a real window.
@@ -52,7 +51,7 @@ def measure(host, daemon, label, features):
         before = wire_bytes(process.pid)
         protocol = drain(process, SECONDS)
         wire = wire_bytes(process.pid) - before
-        print(f"{label}: {BUSY} hidden busy {COLUMNS}x{ROWS} tabs over {SECONDS} s: "
+        print(f"{BUSY} hidden busy {COLUMNS}x{ROWS} tabs over {SECONDS} s: "
               f"wire {wire / SECONDS / 1024:.1f} KiB/s ({wire / SECONDS * 3600 / 2**20:.1f} MiB/h), "
               f"protocol {protocol / SECONDS / 1024:.1f} KiB/s", flush=True)
     finally:
@@ -70,5 +69,4 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit("Usage: ./manage.py measure master-traffic HOST")
     daemon = os.environ.get("WORMINAL_MASTER_DAEMON", "worminald")
-    for label, features in FEATURES.items():
-        measure(sys.argv[1], daemon, label, features)
+    measure(sys.argv[1], daemon)

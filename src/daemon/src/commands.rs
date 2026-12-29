@@ -148,7 +148,6 @@ impl Service {
                     self.clients.get_mut(&client).unwrap().features = features
                         & (WIRE_FEATURE_COPY_ROWS
                             | WIRE_FEATURE_ROW_SPAN
-                            | WIRE_FEATURE_FOCUSED_FRAMES
                             | WIRE_FEATURE_NOTIFICATIONS
                             | WIRE_FEATURE_ATTENTION
                             | WIRE_FEATURE_ROW_LINKS

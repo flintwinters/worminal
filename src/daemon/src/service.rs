@@ -145,6 +145,7 @@ impl Service {
             self.release(index);
             if self.clients.contains_key(&client) {
                 self.tabs[index].controller = Some(client);
+                self.tabs[index].shown = true;
             }
             if let Some(previous) = previous {
                 self.emit(
@@ -388,10 +389,7 @@ impl Service {
         if !client.ready {
             return Ok(false);
         }
-        // A hidden tab keeps its baseline and engine damage; focusing it sends one delta. Hidden
-        // tabs that streamed every update cost remote links bandwidth no window displayed.
-        let hidden = client.features & WIRE_FEATURE_FOCUSED_FRAMES != 0 && !tab.shown;
-        if hidden {
+        if !tab.shown {
             if full {
                 tab.screen.bytes.clear();
             }

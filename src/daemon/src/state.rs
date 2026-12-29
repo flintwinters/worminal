@@ -173,7 +173,6 @@ pub(crate) struct Tab {
     pub attention: u32,
     pub pending_frame: bool,
     pub input_frame: bool,
-    /// Displayed by its controller; only Service::show changes it while controlled.
     pub shown: bool,
     pub frame_reply: bool,
     /// A master daemon's tab shown here; it has no terminal of its own (see `masters`).

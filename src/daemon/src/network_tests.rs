@@ -98,6 +98,7 @@ impl Fixture {
                 .tabs
                 .push(Tab::shell(id, &launch, false, Some(1), service.reaper.clone()).unwrap());
         }
+        service.show(0, 1);
         Self {
             service,
             _peer: peer,
@@ -220,19 +221,15 @@ fn deferred_full_requests_survive_the_congestion_gate() {
     assert_eq!(fixture.output().len(), 77_656);
 }
 
-/// Attach idle tabs at 187x82 (247040-byte full frames) that all remain controlled, as hidden tabs
-/// do after activation, then drain a 2 Mbps link. Returns delivered protocol bytes and settlement.
-/// Before 2fc0825, resync() sent FULL frames for every controlled tab. Once their sum exceeded the
-/// then 1 MiB backlog, the last tabs were gated and re-armed resync, which resent every full frame:
-/// idle hidden tabs streamed at link rate until disconnect.
-const IDLE_TABS: usize = 6;
-fn idle_controlled_tabs(ticks: usize) -> (usize, bool) {
-    let mut fixture = Fixture::sized(9, 187, 82, IDLE_TABS as u32);
-    for index in 0..IDLE_TABS {
+const IDLE_PANES: usize = 6;
+fn idle_visible_panes(ticks: usize) -> (usize, bool) {
+    let mut fixture = Fixture::sized(9, 187, 82, IDLE_PANES as u32);
+    for index in 0..IDLE_PANES {
+        fixture.service.tabs[index].shown = true;
         fixture.service.send_frame(index, true, 1).unwrap();
     }
     let mut bytes = 0;
-    let mut wire = stream("idle_hidden_tabs");
+    let mut wire = stream("idle_visible_panes");
     for tick in 1..=ticks {
         bytes += fixture.output().flush(&mut wire, 4096).unwrap();
         fixture
@@ -245,23 +242,19 @@ fn idle_controlled_tabs(ticks: usize) -> (usize, bool) {
 }
 
 #[test]
-fn idle_controlled_tabs_settle_after_one_full_frame_each() {
-    let (bytes, settled) = idle_controlled_tabs(3000);
+fn idle_visible_panes_settle_after_one_full_frame_each() {
+    let (bytes, settled) = idle_visible_panes(3000);
     let full = 82 * (187 * 16 + 4);
     assert!(
         settled,
         "idle tabs must stop sending once their baselines are delivered"
     );
     assert!(
-        bytes < 2 * IDLE_TABS * full,
-        "idle tabs resent full frames: {bytes} bytes"
+        (IDLE_PANES * full..2 * IDLE_PANES * full).contains(&bytes),
+        "unexpected initial frame volume for idle panes: {bytes} bytes"
     );
 }
 
-/// Two 120x40 tabs in one window; tab 2 animates a status line while tab 1 is displayed, then the
-/// window reveals tab 2. Drives only wire packets so measure network can replay it on old revisions.
-/// Returns (bytes while hidden, bytes to reveal). Callers pass FOCUSED_FRAMES as the literal bit 16
-/// (bit 4), so measure network replays the identical workload on revisions predating it.
 fn hidden_busy_tab(features: u32, ticks: usize) -> (usize, usize) {
     let mut fixture = Fixture::sized(features, 120, 40, 2);
     let focus = |fixture: &mut Fixture, tab: u32| {
@@ -300,7 +293,7 @@ fn hidden_busy_tab(features: u32, ticks: usize) -> (usize, usize) {
 /// tabs whose frames are deferred; the bell must not depend on the frame gate.
 #[test]
 fn hidden_tab_bell_still_reaches_its_controller() {
-    let mut fixture = Fixture::sized(9 | 16, 120, 40, 2);
+    let mut fixture = Fixture::sized(9, 120, 40, 2);
     for tab in [2, 1] {
         let body = [120u32, 40].iter().flat_map(|v| v.to_be_bytes()).collect();
         let packet = Packet {
@@ -325,24 +318,18 @@ fn hidden_tab_bell_still_reaches_its_controller() {
 #[test]
 fn hidden_tabs_defer_frames_and_reveal_with_a_delta() {
     let full = 40 * (120 * 16 + 4);
-    let (hidden, revealed) = hidden_busy_tab(9 | 16, 100);
+    let (hidden, revealed) = hidden_busy_tab(9, 100);
     assert_eq!(hidden, 0, "a hidden tab must not stream frames");
     assert!(
         revealed > 0 && revealed < full / 4,
         "reveal must send a delta: {revealed} bytes"
     );
-    let (hidden, _) = hidden_busy_tab(9, 100);
-    assert!(
-        hidden > 0,
-        "clients without the feature still receive every controlled tab"
-    );
+    assert_eq!(hidden_busy_tab(0, 100).0, 0);
 }
 
-/// A pane joins the shown tabs; `FOCUS` is what hides the rest. Without this a split window would see
-/// only the last-focused pane's frames from a focused-frames daemon.
 #[test]
 fn pane_keeps_other_shown_tabs_shown_and_focus_hides_them() {
-    let mut fixture = Fixture::sized(9 | 16, 120, 40, 3);
+    let mut fixture = Fixture::sized(9, 120, 40, 3);
     let send = |fixture: &mut Fixture, kind: u32, tab: u32| {
         let body = [60u32, 40].iter().flat_map(|v| v.to_be_bytes()).collect();
         fixture
@@ -736,8 +723,8 @@ fn transport_model() {
     metric("congested_protocol_bytes", receiver.bytes);
     metric("congested_frames", receiver.frames);
     // 3000 ticks of 16 ms at 4096 bytes/tick cap this at 12288000 bytes (link saturation).
-    metric("idle_hidden_tabs_bytes", idle_controlled_tabs(3000).0);
-    let (hidden, revealed) = hidden_busy_tab(9 | 16, 1000);
+    metric("idle_visible_panes_bytes", idle_visible_panes(3000).0);
+    let (hidden, revealed) = hidden_busy_tab(9, 1000);
     metric("hidden_busy_tab_bytes", hidden);
     metric("hidden_busy_reveal_bytes", revealed);
 }

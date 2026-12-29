@@ -25,8 +25,9 @@ Frontends render daemon viewports without linking the terminal engine. `worminal
 authority for the screen vocabulary: wire cell layout (rune, attributes, foreground, background as
 big-endian u32), `ATTR_*` flags, palette/truecolor encoding with default colors, and catalog `MODE_*` bits.
 The engine pins `engine.h` to these values at compile time, so native cells copy onto the wire unchanged.
-A focused viewer receives FRAME, row deltas and FRAME_FINISH; it keeps its own baseline and never parses
-terminal output. `worminald api help session` prints the same vocabulary for clients without this crate.
+Only visible panes receive FRAME, row deltas and FRAME_FINISH. Hidden tabs keep processing output.
+On reveal, the daemon sends changes since the retained baseline or a full frame if needed.
+`worminald api help session` prints the same vocabulary for clients without this crate.
 
 ## Semantic input
 

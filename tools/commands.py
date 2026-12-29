@@ -859,7 +859,7 @@ def master_perf(host: str):
 
 @measure.command("master-traffic")
 def master_traffic(host: str):
-    """Measure SSH -C wire KiB/s of hidden busy tabs on HOST's installed daemon, isolated scope (~1 min)."""
+    """Measure SSH -C wire KiB/s of hidden busy tabs on HOST's installed daemon, isolated scope (~30 s)."""
     raise typer.Exit(run([sys.executable, "tests/master_traffic.py", host]))
 
 

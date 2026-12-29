@@ -30,7 +30,7 @@
       "informational_metrics": []
     },
     "network": {
-      "workload_sha256": "7476949cebe4f62ddb83e9f99e43948fafd42f0cda5aeff291b3ab5386b01f1d",
+      "workload_sha256": "b7111d6f76059d7eee053fb9d2ec06ea9be6fb1a97898bdd33de42f502ff5c28",
       "unit": "metric suffix (bytes, ms, frames)",
       "trials": 3,
       "metrics": {
@@ -42,7 +42,7 @@
           "baseline": 1231,
           "maximum": 1231
         },
-        "idle_hidden_tabs_zlib_bytes": {
+        "idle_visible_panes_zlib_bytes": {
           "baseline": 16593,
           "maximum": 16593
         },
@@ -70,7 +70,7 @@
           "baseline": 1144852,
           "maximum": 1144852
         },
-        "idle_hidden_tabs_bytes": {
+        "idle_visible_panes_bytes": {
           "baseline": 1482240,
           "maximum": 1482240
         },
