@@ -1,6 +1,7 @@
 /* Public-boundary invariants; linked without any application, PTY, clock, or GUI adapters. */
 #include <assert.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include "engine.h"
@@ -314,6 +315,34 @@ __wrap_realloc(void *ptr, size_t bytes)
 	return __real_realloc(ptr, bytes);
 }
 
+static void
+sparse_reflow(void)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(80, 24, &engine) == WORMINAL_OK);
+	requested_bytes = 0;
+	clock_t start = clock();
+	for (int i = 0; i < 100; i++)
+		assert(worminal_engine_resize(engine, 81 - i % 2, 24) == WORMINAL_OK);
+	printf("empty resize requested_bytes=%zu cpu_us=%.2f\n", requested_bytes / 100,
+	       (clock() - start) * 1e4 / CLOCKS_PER_SEC);
+	worminal_engine_destroy(engine);
+}
+
+static void
+snapshot_size(WorminalEngine *engine)
+{
+	WorminalTransportState transport = {0};
+	size_t bytes;
+	allocation_calls = requested_bytes = 0;
+	clock_t start = clock();
+	for (int i = 0; i < 10; i++)
+		assert(worminal_engine_export(engine, &transport, NULL, 0, &bytes) == WORMINAL_CAPACITY);
+	printf("snapshot size history=%d bytes=%zu requested_bytes=%zu cpu_us=%.2f\n",
+	       engine->term.histlen, bytes, requested_bytes / 10,
+	       (clock() - start) * 1e5 / CLOCKS_PER_SEC);
+}
+
 static size_t
 resize_allocations(int history)
 {
@@ -323,6 +352,7 @@ resize_allocations(int history)
 		feed(engine, i % 2 ? "0123456789abcdefghijklmnopqrstuvwxyz0123456789\r\n"
 		                   : "\033[32mcolored output\033[0m\r\n", 1);
 	assert(engine->term.histlen == history);
+	snapshot_size(engine);
 	allocation_calls = requested_bytes = 0;
 	assert(worminal_engine_resize(engine, 120, 40) == WORMINAL_OK);
 	size_t calls = allocation_calls;
@@ -646,6 +676,7 @@ main(void)
 	compact_scrollback();
 	resize_scrollback();
 	reflow_full_ring();
+	sparse_reflow();
 	size_t short_history = resize_allocations(10);
 	assert(resize_allocations(te_history_size) == short_history);
 	clear_scrollback();
