@@ -899,8 +899,7 @@ class RustApplicationTest(unittest.TestCase):
             time.sleep(1)
             xdo('key', '--clearmodifiers', 'ctrl+shift+d')
             wait_for(lambda: f'directory: {work}' in bookmarked(), 'the ordinary tab was not bookmarked')
-            # Back on the ssh tab the same keys must leave that bookmark alone, not remove it.
-            xdo('key', '--clearmodifiers', 'alt+1')
+            xdo('key', '--clearmodifiers', 'ctrl+Tab')
             time.sleep(1)
             xdo('key', '--clearmodifiers', 'ctrl+shift+d')
             time.sleep(1.5)
