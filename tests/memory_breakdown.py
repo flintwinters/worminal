@@ -1,4 +1,4 @@
-"""Compare quiet owners with a separate GTK reference process on private Xvfb."""
+"""Compare quiet owners with GTK and direct X11 text on private Xvfb."""
 import json
 import select
 import subprocess
@@ -31,35 +31,39 @@ def breakdown(pid):
                 resident_by_mapping_kib=dict((+resident).most_common()))
 
 
-def reference(env, log):
+def reference(env, log, program, stages):
     samples = {}
-    with subprocess.Popen([ROOT / "build/gtk_memory"], env=env, stdin=subprocess.PIPE,
+    with subprocess.Popen([ROOT / "build" / program], env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=log) as probe:
         try:
-            for stage in ("gtk_init", "window_created", "empty_window", "label_window"):
+            for stage in stages:
                 if not select.select([probe.stdout], [], [], 10)[0] or \
                         probe.stdout.readline().decode().strip() != stage:
-                    raise RuntimeError(f"Missing GTK reference stage {stage}")
+                    raise RuntimeError(f"Missing {program} stage {stage}")
                 samples[stage] = memory({probe.pid})["anonymous_kib"]
                 probe.stdin.write(b"\n")
                 probe.stdin.flush()
             if probe.wait(timeout=5):
-                raise RuntimeError("GTK reference failed")
+                raise RuntimeError(f"{program} failed")
         finally:
             stop(probe)
     return samples
 
 
-def measure(tabs, disable_gl):
-    name = "memory-no-gl" if disable_gl else "memory-default"
+def measure(tabs, allow_gl):
+    name = "memory-gl" if allow_gl else "memory-default"
     with isolated_display() as env, (CHECKS / f"{name}.log").open("wb") as log:
         env = private_session(env, "memory-breakdown")
         env.update(XDG_STATE_HOME=str(CHECKS / "memory-breakdown/state"), GDK_BACKEND="x11",
                    WORMINAL_TRACE_TIMING="1")
         env.pop("GDK_GL", None)
-        if disable_gl:
-            env["GDK_GL"] = "disable"
-        result = {"gtk_reference_anonymous_kib": reference(env, log), "tabs": {}}
+        if allow_gl:
+            env["GDK_GL"] = ""
+        gtk_env = dict(env, GDK_GL=env.get("GDK_GL", "disable"))
+        stages = ("gtk_init", "settings", "window_created", "empty_window", "label_window", "after_startup")
+        result = {"gtk_reference_anonymous_kib": reference(gtk_env, log, "gtk_memory", stages), "tabs": {}}
+        if not allow_gl:
+            result["x11_reference_anonymous_kib"] = reference(env, log, "x11_memory", ("label_window",))
         connection = display.Display(env["DISPLAY"])
         owner = None
         try:
@@ -77,7 +81,7 @@ def measure(tabs, disable_gl):
 
 
 if __name__ == "__main__":
-    report = {mode: measure(int(sys.argv[1]), mode == "disable") for mode in ("default", "disable")}
+    report = {mode: measure(int(sys.argv[1]), mode == "gtk_default") for mode in ("default", "gtk_default")}
     path = CHECKS / "memory-breakdown.json"
     path.write_text(json.dumps(report, indent=2) + "\n")
     print(path.relative_to(ROOT))

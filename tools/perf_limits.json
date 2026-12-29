@@ -6,7 +6,8 @@
     "CPU full-frame ceiling tightened to 15000 ns; other CPU maxima retain initial headroom.",
     "Frame count is informational: fewer frames may mean better coalescing or dropped delivery.",
     "Frame age and byte budgets enforce network performance; correctness checks validate the final viewport.",
-    "Idle measured on f54aad9 with thirteen quiet tabs on 2026-12-29."
+    "Idle measured on f54aad9 with thirteen quiet tabs on 2026-12-29.",
+    "GUI anonymous ceilings tightened after f3da2f2 avoided X11 GL startup and trimmed free GTK heap pages."
   ],
   "suites": {
     "daemon": {
@@ -106,7 +107,7 @@
         },
         "gui_anonymous_kib": {
           "baseline": 12528,
-          "maximum": 16384
+          "maximum": 10240
         },
         "daemon_anonymous_kib": {
           "baseline": 1044,
@@ -157,7 +158,7 @@
         },
         "gui_anonymous_kib": {
           "baseline": 12528,
-          "maximum": 16384
+          "maximum": 10240
         },
         "daemon_anonymous_kib": {
           "baseline": 1536,

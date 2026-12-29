@@ -811,8 +811,8 @@ def idle_perf(tabs: int = typer.Option(IDLE_TABS, min=1), seconds: int = typer.O
 
 @measure.command("memory")
 def memory_breakdown(tabs: int = typer.Option(IDLE_TABS, min=1)):
-    """Compare GTK and quiet tabs with and without GDK GL on private Xvfb."""
-    native_build.build_targets("worminal", "worminald", "build/latency_echo", "build/gtk_memory")
+    """Compare quiet tabs, GTK and direct X11 text rendering on private Xvfb."""
+    native_build.build_targets("worminal", "worminald", "build/latency_echo", "build/gtk_memory", "build/x11_memory")
     raise typer.Exit(run([sys.executable, "tests/memory_breakdown.py", str(tabs)]))
 
 
