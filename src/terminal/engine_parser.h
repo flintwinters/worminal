@@ -6,7 +6,7 @@ void te_selinit(TermEngine *session);
 void te_selstart(TermEngine *session, int col, int row, int snap);
 void te_selextend(TermEngine *session, int col, int row, int type, int done);
 int te_selected(TermEngine *session, int x, int y);
-char * te_getsel(TermEngine *session);
+size_t te_getsel(TermEngine *session, uint8_t *output, size_t capacity, int trim);
 void te_selclear(TermEngine *session);
 void te_tsetdirt(TermEngine *session, int top, int bot);
 void te_tfulldirt(TermEngine *session);

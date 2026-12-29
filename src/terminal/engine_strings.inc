@@ -244,11 +244,12 @@ te_printscreen(TermEngine *session, const Arg *arg)
 static void
 te_tdumpsel(TermEngine *session)
 {
-	char *ptr;
-
-	if ((ptr = te_getsel(session))) {
-		te_tprinter(session, ptr, strlen(ptr));
-		free(ptr);
+	size_t bytes = te_getsel(session, NULL, 0, 0);
+	if (bytes) {
+		uint8_t *text = te_alloc(bytes);
+		te_getsel(session, text, bytes, 0);
+		te_tprinter(session, (char *)text, bytes);
+		free(text);
 	}
 }
 

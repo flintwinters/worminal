@@ -29,8 +29,10 @@ te_selinit(TermEngine *session)
 static int
 te_tlinelen(TermEngine *session, int y)
 {
-	int i = term.col;
-	if (selection_cell(session, i - 1, y).mode & ATTR_WRAP)
+	int i = session->selection_only ? term.col : te_tline(session, y).len;
+	if (!i)
+		return 0;
+	if (i == term.col && selection_cell(session, i - 1, y).mode & ATTR_WRAP)
 		return i;
 
 	while (i > 0 && selection_cell(session, i - 1, y).u == ' ')
@@ -202,24 +204,17 @@ te_selsnap(TermEngine *session, int *x, int *y, int direction)
 	}
 }
 
-char *
-te_getsel(TermEngine *session)
+size_t
+te_getsel(TermEngine *session, uint8_t *output, size_t capacity, int trim)
 {
-	char *str, *ptr;
-	int y, bufsize, lastx, linelen, first, last;
+	size_t used = 0, content = 0;
+	int y, lastx, linelen, first, last;
 
 	if (sel.ob.x == -1)
-		return NULL;
+		return 0;
 
-	bufsize = (term.col+1) * (sel.ne.y-sel.nb.y+1) * UTF_SIZ;
-	ptr = str = te_alloc(bufsize);
-
-	/* append every set & selected glyph to the selection */
 	for (y = sel.nb.y; y <= sel.ne.y; y++) {
-		if ((linelen = te_tlinelen(session, y)) == 0) {
-			*ptr++ = '\n';
-			continue;
-		}
+		linelen = te_tlinelen(session, y);
 
 		if (sel.type == SEL_RECTANGULAR) {
 			first = sel.nb.x;
@@ -237,7 +232,12 @@ te_getsel(TermEngine *session)
 			if (cell.mode & ATTR_WDUMMY)
 				continue;
 
-			ptr += utf8encode(cell.u, ptr);
+			char encoded[UTF_SIZ];
+			size_t bytes = utf8encode(cell.u, encoded);
+			if (used + bytes <= capacity)
+				memcpy(output + used, encoded, bytes);
+			used += bytes;
+			content = used;
 		}
 
 		/* Clipboard text uses LF for hard line breaks and joins soft wraps.
@@ -246,11 +246,19 @@ te_getsel(TermEngine *session)
 		/* Trimming an all-space selected prefix can leave last == -1. No glyph
 		 * exists there; treating it as a hard break also avoids a read before row 0. */
 		if ((y < sel.ne.y || lastx >= linelen) &&
-		    (last < 0 || !(selection_cell(session, last, y).mode & ATTR_WRAP) || sel.type == SEL_RECTANGULAR))
-			*ptr++ = '\n';
+		    (last < 0 || !(selection_cell(session, last, y).mode & ATTR_WRAP) || sel.type == SEL_RECTANGULAR)) {
+			if (used < capacity)
+				output[used] = '\n';
+			used++;
+		}
 	}
-	*ptr = 0;
-	return str;
+	if (!trim)
+		return used;
+	if (!content)
+		return 0;
+	if (content == used && used < capacity)
+		output[used] = '\n';
+	return content + 1;
 }
 
 void

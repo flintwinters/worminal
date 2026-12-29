@@ -192,16 +192,10 @@ static int
 copy_selection(WorminalEngine *engine, uint8_t *output, size_t capacity, size_t *bytes, int trim)
 {
 	if (!engine || !bytes || (!output && capacity)) return WORMINAL_INVALID;
-	char *text = te_getsel(engine);
-	*bytes = text ? strlen(text) : 0;
-	if (trim) {
-		while (*bytes && text[*bytes - 1] == '\n') --*bytes;
-		if (*bytes) ++*bytes;
-	}
-	int result = *bytes > capacity ? WORMINAL_CAPACITY : WORMINAL_OK;
-	if (*bytes && result == WORMINAL_OK) memcpy(output, text, *bytes);
-	free(text);
-	return result;
+	*bytes = te_getsel(engine, NULL, 0, trim);
+	if (*bytes > capacity) return WORMINAL_CAPACITY;
+	if (*bytes) te_getsel(engine, output, *bytes, trim);
+	return WORMINAL_OK;
 }
 
 int

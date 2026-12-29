@@ -328,7 +328,12 @@ resize_scrollback(void)
 	feed(engine, "tail", 1);
 	uint8_t before[2048], after[2048];
 	size_t bytes, used;
-	assert(worminal_engine_all_text(engine, before, sizeof(before), &bytes) == WORMINAL_OK);
+	allocation_calls = 0;
+	assert(worminal_engine_all_text(engine, NULL, 0, &used) == WORMINAL_CAPACITY);
+	assert(used <= sizeof(before));
+	assert(worminal_engine_all_text(engine, before, used, &bytes) == WORMINAL_OK);
+	assert(!allocation_calls && used == bytes);
+
 	assert(worminal_engine_scroll(engine, 1, 10) == WORMINAL_OK);
 	for (int i = 0; i < 10; i++) {
 		assert(worminal_engine_resize(engine, 6, 2) == WORMINAL_OK);
