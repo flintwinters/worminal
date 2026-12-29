@@ -1,5 +1,20 @@
 /* See LICENSE. Shared parser; every stateful operation receives its terminal explicitly. */
 
+static Line *
+te_resize_rows(Line *lines, int previous, int slide, int row, int col)
+{
+	for (int i = 0; i < slide; i++)
+		free(lines[i]);
+	if (slide)
+		memmove(lines, lines + slide, row * sizeof(Line));
+	for (int i = slide + row; i < previous; i++)
+		free(lines[i]);
+	lines = te_realloc(lines, row * sizeof(Line));
+	for (int i = 0; i < row; i++)
+		lines[i] = te_realloc(i < previous ? lines[i] : NULL, col * sizeof(Glyph));
+	return lines;
+}
+
 static void
 te_tresizeplain(TermEngine *session, int col, int row)
 {
@@ -19,25 +34,13 @@ te_tresizeplain(TermEngine *session, int col, int row)
 	if (term.scr)
 		te_selclear(session);
 	/* Slide the screen to keep the cursor visible; retain displaced main rows. */
-	for (i = 0; i <= term.c.y - row; i++) {
-		if (col == term.col && te_history_size && !IS_SET(MODE_ALTSCREEN))
+	int slide = MAX(0, term.c.y - row + 1);
+	if (col == term.col && te_history_size && !IS_SET(MODE_ALTSCREEN))
+		for (i = 0; i < slide; i++)
 			te_thistorypush(session, term.line[i]);
-		free(term.line[i]);
-		free(term.alt[i]);
-	}
-	/* ensure that both src and dst are not NULL */
-	if (i > 0) {
-		memmove(term.line, term.line + i, row * sizeof(Line));
-		memmove(term.alt, term.alt + i, row * sizeof(Line));
-	}
-	for (i += row; i < term.row; i++) {
-		free(term.line[i]);
-		free(term.alt[i]);
-	}
-
-	/* resize to new height */
-	term.line = te_realloc(term.line, row * sizeof(Line));
-	term.alt  = te_realloc(term.alt,  row * sizeof(Line));
+	term.line = te_resize_rows(term.line, term.row, slide, row, col);
+	if (term.alt)
+		term.alt = te_resize_rows(term.alt, term.row, slide, row, col);
 	term.dirty = te_realloc(term.dirty, row * sizeof(*term.dirty));
 	term.tabs = te_realloc(term.tabs, col * sizeof(*term.tabs));
 
@@ -50,16 +53,6 @@ te_tresizeplain(TermEngine *session, int col, int row)
 				term.hist[i] = te_realloc(line, te_line_bytes(col, line->plain));
 			}
 		}
-	}
-	for (i = 0; i < minrow; i++) {
-		term.line[i] = te_realloc(term.line[i], col * sizeof(Glyph));
-		term.alt[i]  = te_realloc(term.alt[i],  col * sizeof(Glyph));
-	}
-
-	/* allocate any new rows */
-	for (/* i = minrow */; i < row; i++) {
-		term.line[i] = te_alloc(col * sizeof(Glyph));
-		term.alt[i] = te_alloc(col * sizeof(Glyph));
 	}
 	if (col > term.col) {
 		bp = term.tabs + term.col;
@@ -78,7 +71,6 @@ te_tresizeplain(TermEngine *session, int col, int row)
 	/* make use of the LIMIT in tmoveto */
 	te_tmoveto(session, term.c.x, term.c.y);
 	term.c.state |= wrapnext;
-	/* Clearing both screens (it makes dirty all lines) */
 	c = term.c;
 	scr = term.scr;
 	for (i = 0; i < 2; i++) {
@@ -87,6 +79,10 @@ te_tresizeplain(TermEngine *session, int col, int row)
 		}
 		if (0 < col && minrow < row) {
 			te_tclearregion(session, 0, minrow, col - 1, row - 1);
+		}
+		if (!term.alt) {
+			te_tfulldirt(session);
+			break;
 		}
 		te_tswapscreen(session);
 		te_tcursor(session, CURSOR_LOAD);

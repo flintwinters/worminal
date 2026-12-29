@@ -328,12 +328,12 @@ te_treset(TermEngine *session)
 	memset(term.trantbl, CS_USA, sizeof(term.trantbl));
 	term.charset = 0;
 
-	for (i = 0; i < 2; i++) {
-		te_tmoveto(session, 0, 0);
-		te_tcursor(session, CURSOR_SAVE);
-		te_tclearregion(session, 0, 0, term.col-1, term.row-1);
-		te_tswapscreen(session);
-	}
+	te_selclear(session);
+	term.scr = 0;
+	te_free_rows(term.alt, term.row);
+	term.alt = NULL;
+	session->saved[0] = session->saved[1] = term.c;
+	te_tclearregion(session, 0, 0, term.col-1, term.row-1);
 }
 
 void
@@ -385,12 +385,20 @@ te_tline(TermEngine *session, int y)
 	return te_line_at(&term, y - (IS_SET(MODE_ALTSCREEN) ? 0 : term.scr));
 }
 
-HistoryLine *
-te_store_line(HistoryLine *previous, Line cells, int len)
+int
+te_content_length(Line cells, int len)
 {
 	Glyph blank = te_blank();
 	while (len && !memcmp(&cells[len - 1], &blank, sizeof(blank)))
 		len--;
+	return len;
+}
+
+HistoryLine *
+te_store_line(HistoryLine *previous, Line cells, int len)
+{
+	Glyph blank = te_blank();
+	len = te_content_length(cells, len);
 	int plain = 1;
 	for (int x = 0; x < len; x++) {
 		Glyph cell = cells[x];
@@ -469,9 +477,28 @@ te_kscrolldown(TermEngine *session, const Arg *arg)
 	}
 }
 
+Line
+te_blank_row(int col)
+{
+	Line row = te_alloc(col * sizeof(Glyph));
+	for (int x = 0; x < col; x++)
+		row[x] = te_blank();
+	return row;
+}
+
+void
+te_allocate_alt(Term *grid)
+{
+	grid->alt = te_alloc(grid->row * sizeof(Line));
+	for (int y = 0; y < grid->row; y++)
+		grid->alt[y] = te_blank_row(grid->col);
+}
+
 void
 te_tswapscreen(TermEngine *session)
 {
+	if (!term.alt)
+		te_allocate_alt(&term);
 	session->output_epoch++;
 	Line *tmp = term.line;
 

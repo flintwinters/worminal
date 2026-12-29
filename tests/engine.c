@@ -165,6 +165,36 @@ bounded_strings(void)
 }
 
 static void
+lazy_alternate_screen(void)
+{
+	WorminalEngine *engine, *copy;
+	assert(worminal_engine_create(80, 24, &engine) == WORMINAL_OK);
+	assert(!engine->term.alt);
+	feed(engine, "main", 1);
+	assert(worminal_engine_resize(engine, 100, 40) == WORMINAL_OK);
+	assert(!engine->term.alt);
+	feed(engine, "\033[?1049h\033[Halt", 2);
+	assert(engine->term.alt && engine->term.alt[0][0].u == 'm');
+	assert(engine->term.line[0][0].u == 'a');
+	assert(engine->term.line[39][99].u == ' ');
+	assert(worminal_engine_resize(engine, 90, 30) == WORMINAL_OK);
+	WorminalTransportState transport = {0};
+	size_t bytes;
+	assert(worminal_engine_export(engine, &transport, NULL, 0, &bytes) == WORMINAL_CAPACITY);
+	uint8_t *data = malloc(bytes);
+	assert(data && worminal_engine_export(engine, &transport, data, bytes, &bytes) == WORMINAL_OK);
+	assert(worminal_engine_import(data, bytes, &copy, &transport) == WORMINAL_OK);
+	free(data);
+	assert(copy->term.line[0][0].u == 'a');
+	feed(copy, "\033[?1049l", 3);
+	assert(copy->term.line[0][0].u == 'm');
+	feed(copy, "\033c", 4);
+	assert(!copy->term.alt && copy->term.line[0][0].u == ' ');
+	worminal_engine_destroy(copy);
+	worminal_engine_destroy(engine);
+}
+
+static void
 snapshot_validation(void)
 {
 	WorminalEngine *engine, *copy;
@@ -179,6 +209,7 @@ snapshot_validation(void)
 	WorminalTransportState imported;
 	assert(worminal_engine_import(data, bytes, &copy, &imported) == WORMINAL_OK);
 	assert(!memcmp(&transport, &imported, sizeof(transport)));
+	assert(!engine->term.alt && !copy->term.alt);
 	assert(copy->term.histcap < te_history_size);
 	assert(copy->term.histlen == 1 && copy->term.hist[0]->len == 3 && copy->term.hist[0]->plain);
 	feed(engine, "mX", 2); feed(copy, "mX", 2);
@@ -610,6 +641,7 @@ main(void)
 	input_modes();
 	malformed_input();
 	bounded_strings();
+	lazy_alternate_screen();
 	snapshot_validation();
 	compact_scrollback();
 	resize_scrollback();
