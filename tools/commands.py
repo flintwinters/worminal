@@ -801,6 +801,13 @@ def catalog_perf(trials: int = typer.Option(3, min=1),
     print(json.dumps(measure_catalog(trials, pty_only), indent=2))
 
 
+@measure.command("idle")
+def idle_perf(tabs: int = typer.Option(13, min=1), seconds: int = typer.Option(5, min=1)):
+    """Measure quiet GUI and daemon CPU, paints and memory with retained terminal tabs."""
+    native_build.build_targets("worminal", "worminald", "build/latency_echo")
+    raise typer.Exit(run([sys.executable, "tests/idle_perf.py", str(tabs), str(seconds)]))
+
+
 @measure.command("resize")
 def resize_memory(cycles: int = typer.Option(10, min=1),
                   history: int = typer.Option(10000, min=0, max=100000)):

@@ -277,8 +277,8 @@ def summarize(samples):
     return summaries
 
 
-def seed_tabs(env, connection, count, log, master=None, labels=None):
-    """Leave real service-owned tabs behind without a running GTK owner."""
+def seed_tabs(env, connection, count, log, master=None, labels=None, *, existing_tabs=0):
+    """Launch service-owned tabs and close only windows opened here."""
     owner = None
     try:
         for index in range(count):
@@ -288,7 +288,7 @@ def seed_tabs(env, connection, count, log, master=None, labels=None):
                 cwd = labels / f"project-{index:05d}"
                 cwd.mkdir(exist_ok=True)
             process, _, _ = launch(env, connection, title, log, color=0x100000 + index, master=master, cwd=cwd)
-            if owner is None:
+            if owner is None and not existing_tabs:
                 owner = process
             else:
                 close_window(env, title)
@@ -302,7 +302,7 @@ def seed_tabs(env, connection, count, log, master=None, labels=None):
             peer.connect(f"\0worminal-workspace-v2-{os.getuid()}-{env['WORMINAL_SHARED_SOCKET_SCOPE']}")
             send(peer, 19, version=2)
             _, catalog = wait_kind(peer, 7, version=2)
-            if len(catalog) < 12 or int.from_bytes(catalog[:4], "big") != count:
+            if len(catalog) < 12 or int.from_bytes(catalog[:4], "big") != count + existing_tabs:
                 raise RuntimeError("Saved-tab fixture did not retain the requested number of PTYs")
 
 
