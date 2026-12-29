@@ -172,6 +172,7 @@ class CommandTest(unittest.TestCase):
         self.ssh = self.root/'ssh'
         self.ssh.write_text('#!/usr/bin/python3\nimport json,os,sys\n'
             'assert sys.argv[1:5]==["-T","-oBatchMode=yes","-oConnectTimeout=10","fixture-host"]\n'
+            'assert isinstance(json.loads(sys.stdin.buffer.readline()), str)\n'
             'mode=os.environ.get("UPGRADE_SCENARIO", "success")\n'
             'machine="wrong" if mode=="architecture" else '+repr(platform.machine())+'\n'
             'print(json.dumps({"ready":True,"system":"Linux","machine":machine}),flush=True)\n'
@@ -224,8 +225,8 @@ class EmbeddedAgentTest(unittest.TestCase):
                             f'runpy.run_path({str(ROOT/"tests/remote_upgrade_ssh.py")!r},run_name="__main__")\n')
         sudo = self.root/'sudo'
         sudo.write_text('#!/usr/bin/python3\nimport os,sys\n'
-                        'if sys.argv[1:]==["-n","true"]:sys.exit(0)\n'
-                        'assert sys.argv[1]=="-n"\nos.execv(sys.argv[2],sys.argv[2:])\n')
+                        'if sys.argv[1:]==["-n","true"]:sys.stdin.buffer.read();sys.exit(0)\n'
+                        'assert sys.argv[1]=="-n" and max(map(len,sys.argv[3:])) < 128\nos.execv(sys.argv[2],sys.argv[2:])\n')
         sudo.chmod(0o700)
         os.environ.update(UPGRADE_TARGET_PREFIX=str(self.target), XDG_CACHE_HOME=str(self.root/'cache'))
 
