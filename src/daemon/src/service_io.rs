@@ -222,6 +222,10 @@ impl Service {
         if resized {
             core(terminal.engine.resize(columns as i32, rows as i32))?;
             terminal.pty.resize(columns as u16, rows as u16)?;
+            #[cfg(target_env = "gnu")]
+            if frame.columns != columns as i32 || self.trim_after_resize.is_some() {
+                self.trim_after_resize = Some(now + 150_000_000);
+            }
         }
         Ok(resized)
     }

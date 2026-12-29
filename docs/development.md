@@ -99,6 +99,7 @@ Use `./manage.py --help` as the command index. The main routes are:
 | `build` | Current launcher, daemon and graphics modules, or the daemon alone on headless hosts |
 | `check` | Current engine, Rust and private-display regression suites |
 | `check engine` | Sanitized C engine boundaries and Rust wrapper ownership |
+| `measure resize` | Frontend and workspace memory after repeated private window resizes |
 | `check perf` | Enforce reviewed daemon CPU and deterministic network ceilings (also part of `check`) |
 | `check frontend` | Viewport import and frame publication |
 | `check app` | Terminal GUI, keyboard input, module loading and reattachment |

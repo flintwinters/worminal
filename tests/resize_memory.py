@@ -27,7 +27,7 @@ def main(cycles, history):
                         window.configure(width=1000 + step * 96, height=600 + step * 45)
                         connection.sync()
                         time.sleep(.02)
-                time.sleep(.25)
+                time.sleep(.6)
                 with open(log.name, "rb") as trace:
                     trace.seek(offset)
                     frames = trace.read().count(b"worminal-timing frame ")
