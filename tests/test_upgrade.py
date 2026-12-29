@@ -104,16 +104,16 @@ class UpgradeTest(HandoffFixture, unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("WORMINAL_HEAP_PROFILE") == "1", "requires heap profiling")
     def test_live_heap_profile(self):
-        from tools.heap_profile import capture, symbolize
+        from tools.heap_profile import report
         peer, env, parent = self.start(2, self.binary)
         _, shell = self.launch(peer, 2, 'profile')
         self.replace()
         pid = service_pid(self.completed(parent, env))
         for _ in range(2):
-            profile = capture(pid)
-            report = symbolize(pid, profile)
-            self.assertGreater(report["estimated_bytes"], 0)
-            self.assertIn("worminal_daemon::", str(report["stacks"]))
+            profile = report(pid)
+            self.assertGreater(profile["allocator_bytes"]["allocated"], 0)
+            self.assertGreater(profile["estimated_bytes"], 0)
+            self.assertIn("worminal_daemon::", str(profile["stacks"]))
         self.assertEqual(os.getsid(shell), shell)
 
     def test_upgrade_and_reverse_rollback_preserve_shell_identity_and_order(self):

@@ -121,7 +121,8 @@ def run_rust_lint():
         return 1
     # engine-sys links the C engine archive, so it must exist before Rust code is checked.
     native_build.Builder().target("build/libworminal_engine.a")
-    return run(["cargo", "clippy", "--locked", "--quiet", "--workspace", "--all-targets", "--", "-D", "warnings"])
+    return run(["cargo", "clippy", "--locked", "--quiet", "--workspace", "--all-targets",
+                "--all-features", "--", "-D", "warnings"])
 
 
 @checks.command("rust-lint")
@@ -451,9 +452,9 @@ def inventory():
 @inspect.command("heap")
 def heap(pid: int = typer.Argument(..., min=1, help="Local profiling daemon or master helper PID.")):
     """Save a live jemalloc profile and report estimated bytes by allocation stack."""
-    from tools.heap_profile import capture, symbolize
+    from tools.heap_profile import report
     try:
-        typer.echo(json.dumps(symbolize(pid, capture(pid))))
+        typer.echo(json.dumps(report(pid)))
     except (OSError, RuntimeError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
