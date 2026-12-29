@@ -196,9 +196,38 @@ compact_history(void)
 	for (int i = 0; i < te_history_size; i++)
 		cells += engine->term.hist[i].count;
 	assert(cells == (size_t)te_history_size * 41);
-	/* A full row displacing a compact row must recycle a full-width screen buffer. */
+	Line first = engine->term.line[0], second = engine->term.line[1];
 	feed(engine, "\033[180GX\r\n\r\n", 1);
+	assert(engine->term.line[0] == first && engine->term.line[1] == second);
 	assert(engine->term.hist[(engine->term.histi + te_history_size - 1) % te_history_size].count == 180);
+	assert(worminal_engine_resize(engine, 20, 2) == WORMINAL_OK);
+	assert(engine->term.histlen == te_history_size);
+	assert(worminal_engine_resize(engine, 180, 2) == WORMINAL_OK);
+	assert(engine->term.histlen > 0 && engine->term.hist[engine->term.histlen - 1].count == 180);
+	assert(engine->term.hist[engine->term.histlen - 1].cells[179].u == 'X');
+	worminal_engine_destroy(engine);
+}
+
+static void
+resize_screens(void)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(8, 3, &engine) == WORMINAL_OK);
+	feed(engine, "history\r\none\r\ntwo\r\nthree", 1);
+	assert(worminal_engine_resize(engine, 8, 2) == WORMINAL_OK);
+	assert(engine->term.histlen == 2);
+	assert(engine->term.line[0][0].u == 't' && engine->term.line[1][1].u == 'h');
+	feed(engine, "\033[?1049h\033[Halt", 2);
+	assert(worminal_engine_resize(engine, 12, 4) == WORMINAL_OK);
+	assert(engine->term.line[0][0].u == 'a' && engine->term.line[0][11].u == ' ');
+	assert(worminal_engine_resize(engine, 6, 3) == WORMINAL_OK);
+	feed(engine, "\033[?1049l", 3);
+	assert(engine->term.line[0][0].u == 't' && engine->term.line[1][1].u == 'h');
+	assert(engine->term.histlen == 2 && engine->term.hist[0].count == 6);
+	assert(engine->term.hist[0].cells[5].u == 'r');
+	assert(worminal_engine_resize(engine, 16, 3) == WORMINAL_OK);
+	assert(engine->term.histlen == 2 && engine->term.hist[1].count == 4);
+	assert(engine->term.line[1][4].u == 'e' && engine->term.line[2][15].u == ' ');
 	worminal_engine_destroy(engine);
 }
 
@@ -465,6 +494,7 @@ main(void)
 	malformed_input();
 	snapshot_validation();
 	compact_history();
+	resize_screens();
 	clear_scrollback();
 	borrowed_selection();
 	hyperlinks();

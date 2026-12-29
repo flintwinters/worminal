@@ -29,15 +29,19 @@ te_packrow(Line line, int columns)
 	return (HistoryRow){line, count};
 }
 
-/* Streaming readers must not permanently inflate history on export or resize. */
+void
+te_copyrow(HistoryRow row, int columns, Line destination)
+{
+	memcpy(destination, row.cells, MIN(row.count, columns) * sizeof(Glyph));
+	for (int i = row.count; i < columns; i++)
+		destination[i] = row.cells[row.count - 1];
+}
+
 Line
 te_readrow(HistoryRow row, int columns, Line scratch)
 {
 	if (row.count == columns) return row.cells;
-	if (scratch != row.cells)
-		memcpy(scratch, row.cells, row.count * sizeof(Glyph));
-	for (int i = row.count; i < columns; i++)
-		scratch[i] = row.cells[row.count - 1];
+	te_copyrow(row, columns, scratch);
 	return scratch;
 }
 
@@ -75,10 +79,6 @@ void
 te_freegrid(TermEngine *engine)
 {
 	Term *grid = &engine->term;
-	for (int y = 0; y < grid->row; y++) {
-		free(grid->line[y]);
-		if (grid->alt) free(grid->alt[y]);
-	}
 	free(grid->line); free(grid->alt);
 	if (grid->hist)
 		for (int y = 0; y < te_history_size; y++) free(grid->hist[y].cells);

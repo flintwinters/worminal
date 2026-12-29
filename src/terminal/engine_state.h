@@ -43,6 +43,7 @@ typedef struct {
 
 int te_rowcount(Line line, int columns);
 HistoryRow te_packrow(Line line, int columns);
+void te_copyrow(HistoryRow row, int columns, Line destination);
 Line te_readrow(HistoryRow row, int columns, Line scratch);
 static inline Glyph
 te_rowcell(HistoryRow row, int x)
@@ -82,7 +83,6 @@ typedef struct {
 } STREscape;
 
 
-typedef struct { Line *lines; size_t cap, count; int col, x; } Reflow;
 typedef struct EngineEventNode EngineEventNode;
 struct WorminalEngine {
 	Term term;

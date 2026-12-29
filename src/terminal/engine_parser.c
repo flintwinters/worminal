@@ -12,7 +12,6 @@
 static int te_tlinelen(TermEngine *session, int y);
 static void te_selnormalize(TermEngine *session);
 static void te_selsnap(TermEngine *session, int *x, int *y, int direction);
-static Line te_thistorypush(TermEngine *session, Line line);
 static void te_tscrolldown(TermEngine *session, int orig, int n);
 static void te_selscroll(TermEngine *session, int orig, int n);
 static void te_tnewline(TermEngine *session, int first_col);
@@ -47,10 +46,6 @@ static void te_tstrsequence(TermEngine *session, uchar c);
 static void te_tcontrolcode(TermEngine *session, uchar ascii);
 static int te_eschandle(TermEngine *session, uchar ascii);
 static void te_tputc(TermEngine *session, Rune u);
-static void te_tresizeplain(TermEngine *session, int col, int row);
-static Line te_treflowline(TermEngine *session, Reflow *out);
-static void te_treflownew(TermEngine *session, Reflow *out);
-static void te_treflow(TermEngine *session, int col, int row);
 static size_t utf8decode(const char *, Rune *, size_t);
 static Rune utf8decodebyte(char, size_t *);
 static char utf8encodebyte(Rune, size_t);

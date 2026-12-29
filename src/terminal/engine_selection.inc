@@ -352,40 +352,39 @@ te_tline(TermEngine *session, int y)
 	return (HistoryRow){term.line[y - scroll], term.col};
 }
 
-static Line
+static void
+te_storerow(HistoryRow *slot, Line line, int columns)
+{
+	int count = te_rowcount(line, columns);
+	if (slot->count != count)
+		slot->cells = te_realloc(slot->cells, count * sizeof(Glyph));
+	memcpy(slot->cells, line, count * sizeof(Glyph));
+	slot->count = count;
+}
+
+static HistoryRow *
+te_historyrows(size_t capacity)
+{
+	HistoryRow *rows = calloc(capacity, sizeof(*rows));
+	if (!rows)
+		te_fail("history allocation failed\n");
+	return rows;
+}
+
+static void
 te_thistorypush(TermEngine *session, Line line)
 {
-	Line recycled;
-
 	if (te_history_size <= 0)
 		te_fail("history is disabled\n");
-	if (!term.hist) {
-		term.hist = te_alloc(te_history_size * sizeof(*term.hist));
-		memset(term.hist, 0, te_history_size * sizeof(*term.hist));
-	}
-	HistoryRow *slot = &term.hist[term.histi];
-	int count = te_rowcount(line, term.col);
-	if (count < term.col) {
-		/* Reuse the short history allocation and keep the full row on screen.
-		 * Shrinking and growing the same two buffers on every scroll fragments the heap. */
-		if (slot->count != count)
-			slot->cells = te_realloc(slot->cells, count * sizeof(Glyph));
-		memcpy(slot->cells, line, count * sizeof(Glyph));
-		recycled = line;
-	} else {
-		recycled = slot->cells;
-		if (recycled && slot->count < term.col)
-			recycled = te_realloc(recycled, term.col * sizeof(Glyph));
-		slot->cells = line;
-	}
-	slot->count = count;
+	if (!term.hist)
+		term.hist = te_historyrows(te_history_size);
+	te_storerow(&term.hist[term.histi], line, term.col);
 	term.histi = (term.histi + 1) % te_history_size;
 	session->output_base++;
 	if (term.histlen < te_history_size)
 		term.histlen++;
 	if (term.scr)
 		term.scr = MIN(term.scr + 1, term.histlen);
-	return recycled;
 }
 
 void
@@ -480,10 +479,8 @@ te_tscrollup(TermEngine *session, int orig, int n)
 	    term.top == 0 && term.bot == term.row - 1 && te_history_size) {
 		if (term.scr)
 			te_selclear(session);
-		for (j = 0; j < n; j++) {
-			temp = te_thistorypush(session, term.line[j]);
-			term.line[j] = temp ? temp : te_alloc(term.col * sizeof(Glyph));
-		}
+		for (j = 0; j < n; j++)
+			te_thistorypush(session, term.line[j]);
 		if (term.scr) {
 			te_tfulldirt(session);
 		}
