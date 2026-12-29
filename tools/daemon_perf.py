@@ -129,14 +129,13 @@ def measure(label, trials, compare=None, *, network=False, changed=False):
     return report
 
 
-def measure_heap():
-    build.Builder().target("build/libworminal_engine.a")
+def heap_trials(modes):
     with tempfile.TemporaryDirectory(prefix="heap-", dir=CHECKS) as directory:
         env = os.environ | {"XDG_CONFIG_HOME": directory, "XDG_STATE_HOME": directory}
         for key in ("MALLOC_CONF", "MALLOC_ARENA_MAX"):
             env.pop(key, None)
         rows = {}
-        for mode in ("glibc", "fixed", "no_history", "jemalloc", "sampled"):
+        for mode in modes:
             options = ("--features", "heap-profile") if mode in ("jemalloc", "sampled") else ()
             args = workload_command("heap_perf::lifecycle", *options)
             result = subprocess.check_output(args, env=env | {"WORMINAL_HEAP_TRIAL": mode}, text=True)
@@ -144,4 +143,9 @@ def measure_heap():
                           if line.startswith("HEAP ")]
             if not rows[mode]:
                 raise RuntimeError(f"No heap measurements for {mode}")
-    print(json.dumps(rows))
+    return rows
+
+
+def measure_heap():
+    build.Builder().target("build/libworminal_engine.a")
+    print(json.dumps(heap_trials(("glibc", "fixed", "no_history", "jemalloc", "sampled"))))

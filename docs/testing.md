@@ -5,6 +5,10 @@ Build, test, install and runtime preparation are indexed in [development.md](dev
 
 ## Terminal heap retention
 
+On glibc 2.33 and newer, `./manage.py check engine` compares anonymous PSS after ten resize cycles with a
+fixed-size control before trimming. It permits at most 2 MiB of extra resident memory across six terminals.
+The raw samples are saved in `build/checks/resize-retention.json`.
+
 Run `./manage.py measure heap` on glibc with the [profiling dependencies](development.md#live-heap-profiles).
 Separate release test processes exercise six terminal engines and one frame output queue. The glibc controls
 keep the dimensions fixed or omit history. Two jemalloc runs isolate the cost of sampling. Only the private

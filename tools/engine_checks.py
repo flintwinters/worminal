@@ -1,8 +1,26 @@
 """Sanitized public C engine boundaries, ownership separation and Rust wrappers."""
+import json
 import os
+import platform
 import subprocess
 
-from tools import build
+from tools import build, daemon_perf
+from tools.paths import CHECKS
+
+
+def check_resize_retention():
+    libc, version = platform.libc_ver()
+    if libc != "glibc" or tuple(map(int, version.split(".")[:2])) < (2, 33):
+        return
+    rows = daemon_perf.heap_trials(("glibc", "fixed"))
+    (CHECKS / "resize-retention.json").write_text(json.dumps(rows, indent=2) + "\n")
+    settled = {mode: {row["phase"]: row["anonymous"] for row in samples}["cycle_10"]
+               for mode, samples in rows.items()}
+    growth = settled["glibc"] - settled["fixed"]
+    limit = 2 * 1024 * 1024
+    print(json.dumps({"resize_growth_bytes": growth, "limit_bytes": limit}))
+    if growth > limit:
+        raise RuntimeError("Resize retention exceeded the fixed-size control by more than 2 MiB.")
 
 
 def check():
@@ -25,5 +43,6 @@ def check():
                    env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1"}, check=True)
     build.invoke(["cargo", "test", "--locked", "--quiet", "-p", "worminal-engine-sys",
                   "-p", "worminal-engine"])
+    check_resize_retention()
     print("Engine: sanitizer boundaries and Rust wrapper OK")
     return 0
