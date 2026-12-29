@@ -33,6 +33,9 @@ To enroll that route in a shared registry, use the normal explicit operation:
 worminald api --master user@authority enroll new-device felix@new-device
 ```
 
+SSH runs a fixed Python reader. The bootstrap travels as one JSON string on stdin before the installer
+exchange. This keeps source and installation metadata out of command lines and sudo logs.
+
 This bootstrap uses SSH because a new host has no Worp service yet. Once started, its normal agent interface is
 Worp. Run `worminald install-on-remote --help`; general daemon help and API help also point to this command.
 

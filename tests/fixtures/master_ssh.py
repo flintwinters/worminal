@@ -7,7 +7,10 @@ import sys
 def run(daemon):
     arguments = shlex.split(' '.join(sys.argv[5:]))
     assert arguments[:2] == ['python3', '-c'], arguments[:2]
-    prefix, suffix = arguments[2].split('exec(SOURCE)', 1)
+    programs = []
+    exec(arguments[2], {'exec': programs.append})
+    code, = programs
+    prefix, suffix = code.split('exec(SOURCE)', 1)
     namespace = {'__name__': '__main__'}
     exec(prefix, namespace)
     source = namespace['SOURCE']

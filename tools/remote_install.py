@@ -236,9 +236,15 @@ def publish(layout, stream, replace=False):
         raise
 
 
-def root_command(layout, source, replace):
-    code = f'LAYOUT={layout!r}\nMODE={"upgrade" if replace else "install"!r}\nSOURCE={source!r}\n' + source
-    command = [sys.executable, '-c', code, '--publish']
+PYTHON_LOADER = 'import json,sys;exec(json.loads(sys.stdin.buffer.readline()))'
+
+
+def program_frame(code):
+    return (json.dumps(code) + '\n').encode()
+
+
+def publisher_command():
+    command = [sys.executable, '-c', PYTHON_LOADER, '--publish']
     return command if os.geteuid() == 0 else ['sudo', '-n', *command]
 
 
@@ -326,10 +332,12 @@ def stage(layout, source, stream, first, replace, accept=lambda: None):
         if not replace:
             refuse_existing(layout)
         # The privileged publisher consumes bytes from stdin, never user-controlled source paths.
-        process = subprocess.Popen(root_command(layout, source, replace), stdin=subprocess.PIPE,
+        process = subprocess.Popen(publisher_command(), stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
             try:
+                mode = 'upgrade' if replace else 'install'
+                process.stdin.write(program_frame(f'LAYOUT={layout!r}\nMODE={mode!r}\nSOURCE={source!r}\nexec(SOURCE)'))
                 process.stdin.write((json.dumps({'files': records})+'\n').encode())
                 for path in paths:
                     with path.open('rb') as input_file:

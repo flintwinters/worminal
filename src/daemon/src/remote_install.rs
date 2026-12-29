@@ -2,16 +2,19 @@
 use serde_json::{json, Value};
 use std::{
     cmp::Ordering,
-    ffi::OsString,
+    ffi::{CString, OsString},
     fs::File,
     io::{self, BufReader, Read, Write},
     net::Shutdown,
-    os::{fd::OwnedFd, unix::net::UnixStream},
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::UnixStream,
+    },
     process::{Command, Stdio},
     time::Duration,
 };
 use worminal_protocol::worp::devices::validate_endpoint;
-use worminal_workspace::{cli_output, cli_schema::Api, ssh};
+use worminal_workspace::{cli_output, cli_schema::Api, spawn, ssh};
 
 const LAYOUT: &str = include_str!("../../../assets/headless-install.json");
 const BOOTSTRAP: &str = include_str!("../../../tools/remote_install.py");
@@ -152,9 +155,8 @@ fn compare(theirs: Option<&str>, ours: &str) -> io::Result<Ordering> {
 
 fn install(endpoint: &str) -> io::Result<Value> {
     validate_endpoint(endpoint)?;
-    let (mut stream, _child) = ssh::connect_python(endpoint.as_ref(), &code("install"))?;
-    stream.set_read_timeout(Some(Duration::from_secs(120)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(120)))?;
+    let (mut stream, _child) = ssh::connect_python(endpoint.as_ref(), None)?;
+    start(&mut stream, &code("install"))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let ready = receive(&mut reader)?;
     check_platform(&ready)?;
@@ -286,15 +288,18 @@ fn push(
     Ok(result)
 }
 
-fn timeouts(stream: &UnixStream) -> io::Result<()> {
+pub(super) fn start(stream: &mut UnixStream, program: &str) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(120)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(120)))
+    stream.set_write_timeout(Some(Duration::from_secs(120)))?;
+    let frame = serde_json::to_string(program)?;
+    writeln!(stream, "{frame}").map_err(|error| io::Error::new(io::ErrorKind::NotConnected, error))
 }
 
 /// Bring whichever of this node and `endpoint` runs the older daemon up to the newer one.
 fn upgrade(endpoint: &str) -> io::Result<Value> {
     validate_endpoint(endpoint)?;
-    let (mut stream, _child) = ssh::connect_python(endpoint.as_ref(), &code("upgrade"))?;
+    let (mut stream, _child) = ssh::connect_python(endpoint.as_ref(), None)?;
+    start(&mut stream, &code("upgrade"))?;
     let mut result = upgrade_stream(&mut stream)?;
     result["endpoint"] = json!(endpoint);
     Ok(result)
@@ -302,7 +307,6 @@ fn upgrade(endpoint: &str) -> io::Result<Value> {
 
 /// Version negotiation is shared by the explicit command and the authenticated view gate.
 pub(super) fn upgrade_stream(stream: &mut UnixStream) -> io::Result<Value> {
-    timeouts(stream)?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let ready = receive(&mut reader)?;
     check_platform(&ready)?;
@@ -337,14 +341,14 @@ fn pull(
     // A socket, unlike a pipe, takes the peer link's timeouts: a stalled local step (e.g. a sudo
     // probe that never answers) must fail this attempt, not hold the master connection forever.
     let (mut input, bootstrap) = UnixStream::pair()?;
-    timeouts(&input)?;
     let mut local = Command::new("python3")
-        .args(["-c", &code("upgrade")])
+        .args(["-c", ssh::PYTHON_LOADER])
         .stdin(OwnedFd::from(bootstrap.try_clone()?))
         .stdout(OwnedFd::from(bootstrap))
         .stderr(Stdio::null())
         .spawn()?;
     let result = (|| {
+        start(&mut input, &code("upgrade"))?;
         let mut output = BufReader::new(input.try_clone()?);
         let ours = receive(&mut output)?;
         if compare(ours.get("version").and_then(Value::as_str), theirs)? != Ordering::Less {
@@ -397,13 +401,18 @@ fn pull(
 /// The bootstrap downloads and publishes on this node; it reports one result line.
 /// Stdin stays the caller's so sudo can ask on a terminal.
 fn download_latest() -> io::Result<Value> {
-    let mut child = Command::new("python3")
-        .args(["-c", &code("update")])
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let output = child.stdout.take().ok_or_else(|| invalid("No updater."));
-    let result = output.and_then(|output| receive(&mut BufReader::new(output)));
-    child.wait()?;
+    let mut script = crate::handoff_io::memory_file(c"worminal-update")?;
+    script.write_all(code("update").as_bytes())?;
+    crate::handoff_io::seal(&mut script)?;
+    let (output, writer) = io::pipe()?;
+    let pid = spawn::start(
+        &[CString::new("python3")?, CString::new("/proc/self/fd/3")?],
+        &[(script.as_fd(), 3), (writer.as_fd(), 1)],
+        false,
+    )?;
+    drop(writer);
+    let result = receive(&mut BufReader::new(output));
+    spawn::wait(pid)?;
     result
 }
 

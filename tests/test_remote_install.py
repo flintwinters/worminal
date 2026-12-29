@@ -136,7 +136,7 @@ class RemoteCommandTest(unittest.TestCase):
         (self.root/'sudo').write_text('#!/usr/bin/python3\nimport os,sys\n'
                                      # A sudo that relays stdin through a pty can hold an inherited stdin until EOF; so does this probe.
                                      'if sys.argv[1:]==["-n","true"]: sys.stdin.buffer.read(); sys.exit(0)\n'
-                                     'assert sys.argv[1]=="-n"\n'
+                                     'assert sys.argv[1]=="-n" and max(map(len,sys.argv[3:])) < 128\n'
                                      'os.execv(sys.argv[2],sys.argv[2:])\n')
         (self.root/'sudo').chmod(0o700)
         (self.root/'ssh').write_text('#!/usr/bin/python3\nimport runpy\n'

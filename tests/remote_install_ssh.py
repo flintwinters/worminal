@@ -5,7 +5,8 @@ import shlex
 import sys
 from pathlib import Path
 
-if sys.argv[1:2] != ['-c'] and (trace := os.environ.get('WORMINAL_TEST_SSH_TRACE')):
+local = sys.argv[1] in ('-c', '/proc/self/fd/3')
+if not local and (trace := os.environ.get('WORMINAL_TEST_SSH_TRACE')):
     with Path(trace).open('a') as log:
         log.write('authenticated\n')
 
@@ -25,10 +26,17 @@ if scenario in ('os', 'cpu'):
                       'machine': 'wrong-cpu'}), flush=True)
     sys.stdin.buffer.read(1)
     raise SystemExit(0)
-arguments = ['python3'] + sys.argv[1:3] if sys.argv[1:2] == ['-c'] else shlex.split(' '.join(sys.argv[-3:]))
-assert arguments[:2] == ['python3', '-c']
-namespace = {}
-prefix, suffix = arguments[2].rsplit('exec(SOURCE)', 1)
+if sys.argv[1] == '/proc/self/fd/3':
+    code = Path(sys.argv[1]).read_text()
+else:
+    arguments = ['python3', *sys.argv[1:]] if local else shlex.split(' '.join(sys.argv[-3:]))
+    assert arguments[:2] == ['python3', '-c'] and len(arguments) == 3
+    assert len(arguments[2]) < 128
+    programs = []
+    exec(arguments[2], {'exec': programs.append})
+    code, = programs
+namespace = {'__name__': '__main__'}
+prefix, suffix = code.rsplit('exec(SOURCE)', 1)
 exec(prefix, namespace)
 source = namespace['SOURCE']
 source = source.replace("PREFIX = Path('/usr/local')",
@@ -59,5 +67,5 @@ if reply := os.environ.get('WORMINAL_TEST_MASTER_REPLY'):
     bridge = "os.execv(str(PREFIX/'bin/worminald'), ['worminald', bridge])"
     assert bridge in suffix
     suffix = suffix.replace(bridge, f'os.write(1, bytes.fromhex({reply!r}))')
-code = f'LAYOUT={namespace["LAYOUT"]!r}\nMODE={namespace.get("MODE", "install")!r}\nSOURCE={source!r}\nexec(SOURCE)\n{suffix}'
-os.execv('/usr/bin/python3', ['/usr/bin/python3', '-c', code])
+namespace['SOURCE'] = source
+exec('exec(SOURCE)' + suffix, namespace)

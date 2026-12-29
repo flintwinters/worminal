@@ -113,7 +113,8 @@ fn synchronized_bridge(
     bridge: &OsStr,
     executable: &OsStr,
 ) -> io::Result<(UnixStream, ssh::Child)> {
-    let (mut stream, child) = ssh::connect_python_guarded(endpoint.as_ref(), &code(), executable)?;
+    let (mut stream, child) = ssh::connect_python(endpoint.as_ref(), Some(executable))?;
+    remote_install::start(&mut stream, &code())?;
     let mut result = remote_install::upgrade_stream(&mut stream)?;
     result["endpoint"] = json!(endpoint);
     if result.get("current").is_none() {

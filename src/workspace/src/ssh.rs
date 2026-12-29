@@ -71,11 +71,6 @@ fn connect_command(master: &OsStr, command: &[&[u8]]) -> io::Result<(UnixStream,
     connect_program(master, WORKSPACE_DAEMON.to_bytes(), command)
 }
 
-/// Fixed bootstrap command; user data is sent on stdin, never interpolated into a remote shell.
-pub fn connect_python(master: &OsStr, code: &str) -> io::Result<(UnixStream, Child)> {
-    connect_python_with_guard(master, code, None)
-}
-
 /// Fall back to the installed daemon on a clean SSH stream after optional synchronization fails.
 pub fn connect_bridge_guarded(
     master: &OsStr,
@@ -90,22 +85,11 @@ pub fn connect_bridge_guarded(
     connect_program_with_guard(master, b"/usr/local/bin/worminald", &[bridge], Some(guard))
 }
 
-/// A proxy owns this SSH child; its death must also close the authenticated remote connection.
-pub fn connect_python_guarded(
-    master: &OsStr,
-    code: &str,
-    guard: &OsStr,
-) -> io::Result<(UnixStream, Child)> {
-    connect_python_with_guard(master, code, Some(guard))
-}
+pub const PYTHON_LOADER: &str = "import json,sys;exec(json.loads(sys.stdin.buffer.readline()))";
 
-fn connect_python_with_guard(
-    master: &OsStr,
-    code: &str,
-    guard: Option<&OsStr>,
-) -> io::Result<(UnixStream, Child)> {
-    let quoted = format!("'{}'", code.replace('\'', "'\\''"));
-    connect_program_with_guard(master, b"python3", &[b"-c", quoted.as_bytes()], guard)
+pub fn connect_python(master: &OsStr, guard: Option<&OsStr>) -> io::Result<(UnixStream, Child)> {
+    let loader = format!("'{PYTHON_LOADER}'");
+    connect_program_with_guard(master, b"python3", &[b"-c", loader.as_bytes()], guard)
 }
 
 /// `worminald --connect-master` writes a connection diagnostic to this descriptor, when present,
