@@ -4,6 +4,7 @@ from contextlib import ExitStack, contextmanager
 import os
 import select
 import shutil
+import signal
 import subprocess
 import time
 import tempfile
@@ -97,6 +98,11 @@ def isolated_display():
         env["WORMINAL_SHARED_SOCKET_SCOPE"] = f"test-{os.getpid()}-{uuid.uuid4().hex}"
         workspace_env = env
         env.pop("XAUTHORITY", None)
+        # A private display must not reach the desktop's input method: GTK would route every test key through
+        # the user's ibus-daemon, making results depend on that session. input_method() opts in privately.
+        for variable in ("IBUS_ADDRESS", "XMODIFIERS", "QT_IM_MODULE", "QT_IM_MODULES", "CLUTTER_IM_MODULE"):
+            env.pop(variable, None)
+        env["GTK_IM_MODULE"] = "gtk-im-context-simple"
         # -displayfd reports the chosen display before Xvfb accepts clients.
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -160,24 +166,92 @@ def keypress(connection, *symbols):
     connection.sync()
 
 
+def private_session(env, name):
+    """Environment for a desktop service run under `dbus-run-session`: a private session bus and private
+    configuration directories keep the user's desktop settings and services out of reach."""
+    home = CHECKS / name
+    environment = {key: value for key, value in env.items()
+                   if key not in ("DBUS_SESSION_BUS_ADDRESS", "IBUS_ADDRESS")}
+    for variable in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR"):
+        environment[variable] = str(home / variable.lower())
+        Path(environment[variable]).mkdir(parents=True, mode=0o700, exist_ok=True)
+    return environment
+
+
+@contextmanager
+def session_service(command, environment, log):
+    """Run `command` under its own `dbus-run-session` in a new process group and stop the whole group.
+
+    Terminating dbus-run-session alone orphans its bus daemon and every service that bus activated (gvfsd
+    mounts FUSE in the private runtime directory), so teardown signals the group and waits for it to empty."""
+    service = subprocess.Popen(["dbus-run-session", "--", *command], env=environment, stdout=log, stderr=log,
+                               start_new_session=True)
+    try:
+        yield service
+    finally:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            if group_stopped(service, sig):
+                break
+        service.wait(timeout=5)
+
+
+def group_stopped(leader, sig, grace=5):
+    """Send `sig` to `leader`'s process group; whether the group empties within `grace` seconds."""
+    deadline = time.monotonic() + grace
+    try:
+        os.killpg(leader.pid, sig)
+        while time.monotonic() < deadline:
+            leader.poll()  # reap the leader so the group can empty
+            os.killpg(leader.pid, 0)
+            time.sleep(.05)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+@contextmanager
+def input_method(env):
+    """Route GTK keys in `env` through a private ibus-daemon, as desktops with GTK_IM_MODULE=ibus do.
+
+    Settings stay in memory; the daemon's bus address is passed explicitly, so neither side can find the
+    user's ibus-daemon. The ibus GTK module still sends every key there, which is what this measures."""
+    if not (shutil.which("ibus-daemon") and shutil.which("dbus-run-session")):
+        raise RuntimeError("Install ibus and dbus to measure the input-method path")
+    environment = private_session(env, "ibus")
+    environment["GSETTINGS_BACKEND"] = "memory"
+    environment["GIO_USE_VFS"] = "local"
+    addresses = Path(environment["XDG_CONFIG_HOME"]) / "ibus/bus"
+    shutil.rmtree(addresses, ignore_errors=True)
+    with (CHECKS / "ibus.log").open("ab") as log, session_service(
+            ["ibus-daemon", "--panel=disable", "--emoji-extension=disable", "--cache=none"],
+            environment, log) as daemon:
+        deadline = time.monotonic() + 10
+        address = None
+        while address is None:
+            for path in addresses.glob("*"):
+                lines = path.read_text().splitlines()
+                address = next((line.split("=", 1)[1] for line in lines if line.startswith("IBUS_ADDRESS=")), None)
+            if address is None:
+                if time.monotonic() > deadline or daemon.poll() is not None:
+                    raise RuntimeError("The private ibus-daemon published no address")
+                time.sleep(.05)
+        env.update(GTK_IM_MODULE="ibus", IBUS_ADDRESS=address)
+        # The plain keyboard-layout engine most desktops select: it composes nothing, but still answers every key.
+        subprocess.run(["ibus", "engine", "xkb:us::eng"], env={**environment, "IBUS_ADDRESS": address},
+                       check=True, timeout=10, stdout=log, stderr=log)
+        yield daemon
+
+
 @contextmanager
 def window_manager(env, desktops=3):
     """Run xfwm4 on a private display with `desktops` virtual desktops; None when it is not installed."""
     if not (shutil.which("xfwm4") and shutil.which("dbus-run-session")):
         yield None
         return
-    # xfwm4 reads its settings through xfconf, which would persist them: a private session bus and private
-    # configuration directories keep the user's desktop settings out of reach.
-    home = CHECKS / "xfwm4"
-    environment = {key: value for key, value in env.items() if key != "DBUS_SESSION_BUS_ADDRESS"}
-    environment.update({name: str(home / name.lower()) for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME",
-                                                                     "XDG_DATA_HOME", "XDG_RUNTIME_DIR")})
-    for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR"):
-        Path(environment[name]).mkdir(parents=True, mode=0o700, exist_ok=True)
-    with (CHECKS / "xfwm4.log").open("ab") as log:
-        manager = subprocess.Popen(["dbus-run-session", "--", "xfwm4", "--compositor=off", "--sm-client-disable"],
-                                   env=environment, stdout=log, stderr=log)
-    try:
+    # xfwm4 reads its settings through xfconf, which would persist them.
+    environment = private_session(env, "xfwm4")
+    with (CHECKS / "xfwm4.log").open("ab") as log, session_service(
+            ["xfwm4", "--compositor=off", "--sm-client-disable"], environment, log) as manager:
         deadline = time.monotonic() + 10
         while subprocess.run(["xdotool", "set_num_desktops", str(desktops)], env=env,
                              stderr=subprocess.DEVNULL).returncode != 0 or subprocess.run(
@@ -186,6 +260,3 @@ def window_manager(env, desktops=3):
                 raise RuntimeError("xfwm4 did not manage the private display")
             time.sleep(.05)
         yield manager
-    finally:
-        manager.terminate()
-        manager.wait(timeout=5)

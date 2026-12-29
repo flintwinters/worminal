@@ -22,5 +22,6 @@ pub mod ssh;
 mod statefile;
 pub mod tab_controls;
 pub mod tab_view;
+pub mod trace;
 mod yamlfile;
 pub use browser_target::{WORKSPACE_BROWSER_HOME, WORKSPACE_BROWSER_SCHEME};

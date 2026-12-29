@@ -1,5 +1,5 @@
 //! Detached helpers (the local daemon, link openers) start through the shared GUI-safe spawn
-//! boundary: own session, /dev/null stdio, and a reaper thread.
+//! boundary: own session, /dev/null stdio (stderr kept while tracing), and a reaper thread.
 use std::{
     ffi::CString,
     fs::OpenOptions,
@@ -35,9 +35,16 @@ fn detached(
         .read(true)
         .write(true)
         .open("/dev/null")?;
+    // A traced daemon writes its timing lines into the window's log, on the same clock.
+    let stderr = std::io::stderr();
+    let errors = if worminal_workspace::trace::enabled() {
+        stderr.as_fd()
+    } else {
+        null.as_fd()
+    };
     let pid = worminal_workspace::spawn::start_with_environment(
         arguments,
-        &[(null.as_fd(), 0), (null.as_fd(), 1), (null.as_fd(), 2)],
+        &[(null.as_fd(), 0), (null.as_fd(), 1), (errors, 2)],
         true,
         environment,
     )?;

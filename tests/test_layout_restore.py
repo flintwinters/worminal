@@ -184,7 +184,7 @@ class LayoutRestoreTest(unittest.TestCase):
             self.assertEqual(size(root), (900, 500))
 
     def test_a_new_window_opens_with_the_split_of_the_window_it_opened_from(self):
-        """Windows are views of one set of tabs: Ctrl+Shift+N once opened a single pane beside a split window,
+        """Windows are views of one set of tabs: a second window once opened a single pane beside a split window,
         because only the first window of a process takes a layout from the file."""
         from Xlib import X, display
         with isolated_display() as env, ExitStack() as stack:
@@ -201,7 +201,7 @@ class LayoutRestoreTest(unittest.TestCase):
             time.sleep(.5)
             xdo('key', '--clearmodifiers', 'alt+shift+Right')
             time.sleep(.5)
-            xdo('key', '--clearmodifiers', 'ctrl+shift+n')
+            subprocess.run([str(runtime_binary('worminal-rust')), '--attach'], env=env, check=True, timeout=10)
             deadline = time.monotonic() + 8
             while True:
                 found = subprocess.run(['xdotool', 'search', '--onlyvisible', '--pid', str(app.pid)],

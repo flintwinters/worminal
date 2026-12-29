@@ -143,6 +143,7 @@ impl App {
                 let Some(app) = weak.upgrade() else {
                     return glib::ControlFlow::Break;
                 };
+                crate::timing("link-read");
                 let link = app.primary.clone();
                 let packets = link.connection.borrow_mut().as_mut().map(Connection::read);
                 match packets {

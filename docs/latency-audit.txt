@@ -12,7 +12,7 @@ Do not remove these costs merely to improve a benchmark number.
 
 Measurement entry points
 ------------------------
-manage.py latency-visible: fresh/additional window mapping and visible readiness,
+manage.py measure latency: fresh/additional window mapping and visible readiness,
 plus real XTest key events through a PTY to observed pixels. Snapshot/compare
 alternates matched workloads. Private Xvfb excludes desktop compositor, physical
 keyboard, and monitor scanout; observation adds a polling/readback allowance.
@@ -29,6 +29,35 @@ painting, view/tab switching, scrolling, and fresh GTK/shell startup. Compare
 CPU/memory and validate visual/input/session invariants before accepting changes.
 
 Earlier checkpoint evidence is preserved in docs/latency-history.txt.
+
+Keypress to echoed character
+----------------------------
+measure latency --trace-startup now splits each typed key into frontend stages
+from GTK's key event: input sent, echo frame imported, paint, presented. The
+echo fixture writes at the real terminal centre, so sidebars cannot push the
+echo outside the sampled area. --input-method ibus runs a private ibus-daemon
+with the xkb engine, as on IBus desktops.
+
+The daemon now writes queued client output and PTY input before it sleeps,
+instead of waiting for POLLOUT. This saves two loop passes per keystroke, about
+0.01-0.02 ms; the visible median did not change (2.00/1.99 ms over 1000 keys).
+
+Measured in-process (3x100 keys, private Xvfb): key to input 0.01-0.02 ms, to
+frame 0.17-0.23, to paint 0.25-0.32, to presented 0.30-0.37 ms. IBus answers
+synchronously in about 20 us per key, so it is not a material cost. Visible
+typing medians of about 2 ms are mostly the 1 ms XGetImage polling observer.
+What remains is two process hops through the PTY and the socket, plus Cairo
+painting. On a desktop, compositor and display refresh dominate, and this audit
+does not measure them. Further cuts need structural changes, such as merging
+the window into the daemon, which would break pure-view windows.
+
+The daemon traces daemon-socket-read, -pty-write, -pty-read, -frame and
+-socket-write into the same log (300 keys, cumulative medians from the key):
+0.06, 0.08, 0.17, 0.18, 0.19 ms, then link-read 0.21 and frame 0.22 ms. Socket
+wakeups cost about 0.05 and 0.02 ms, tty echo 0.09 ms, and the daemon's own work
+about 0.01-0.02 ms per hop. Flushing after each dispatched poll source instead
+of once per loop gained nothing. What remains is kernel wakeups and tty
+echo; cutting them further would need busy polling.
 
 Cached tab presentation
 -----------------------

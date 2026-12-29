@@ -90,7 +90,7 @@ pub(crate) fn downloads(context: &WebContext) {
         // WebKit emits `finished` once per download, after `failed` when it fails.
         download.connect_finished(|download| {
             crate::download_finished();
-            if std::env::var_os("WORMINAL_TRACE_TIMING").is_some() {
+            if worminal_workspace::trace::enabled() {
                 eprintln!("worminal-download finished {:?}", download.destination());
             }
         });
@@ -122,7 +122,7 @@ pub(crate) fn downloads(context: &WebContext) {
             let keeper = Rc::new(std::cell::RefCell::new(Some(dialog.clone())));
             dialog.connect_response(
                 glib::clone!(@strong download, @strong keeper => move |dialog, response| {
-                    if std::env::var_os("WORMINAL_TRACE_TIMING").is_some() {
+                    if worminal_workspace::trace::enabled() {
                         eprintln!("worminal-download response {response:?} {:?}", dialog.uri());
                     }
                     if response == gtk::ResponseType::Accept {

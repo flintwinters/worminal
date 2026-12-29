@@ -51,6 +51,8 @@ pub(crate) struct Service {
     epoch: Instant,
     last_frame: i64,
     next_directory: i64,
+    #[cfg(target_env = "gnu")]
+    pub(crate) trim_after_resize: Option<i64>,
     pub upgrade_watch: Option<crate::upgrade_io::Watch>,
     /// Present while this daemon's `worminal.file_sidebar` is on.
     pub files: Option<crate::files::Files>,
@@ -578,6 +580,7 @@ impl Service {
     }
 
     fn wait(&mut self, signals: &Signals) -> io::Result<(Vec<Source>, Vec<reactor::Ready>)> {
+        self.flush_queued();
         let mut readable = vec![
             (self.listener.as_raw_fd(), Source::Listener),
             (signals.fd(), Source::Signals),
@@ -672,6 +675,12 @@ impl Service {
     fn maintain(&mut self) -> io::Result<()> {
         self.reaper.reap();
         let now = self.now();
+        #[cfg(target_env = "gnu")]
+        if self.trim_after_resize.is_some_and(|due| now >= due) {
+            self.trim_after_resize = None;
+            // Release unused heap pages after reflow. https://man7.org/linux/man-pages/man3/malloc_trim.3.html
+            unsafe { libc::malloc_trim(0) };
+        }
         if now >= self.next_directory {
             for tab in &mut self.tabs {
                 tab.refresh_directory(now);
@@ -829,6 +838,8 @@ fn create(scope: &[u8], listener: UnixListener) -> io::Result<(Service, io::Resu
         epoch: Instant::now(),
         last_frame: 0,
         next_directory: 0,
+        #[cfg(target_env = "gnu")]
+        trim_after_resize: None,
         upgrade_watch: None,
         files: None,
         masters: Vec::new(),
