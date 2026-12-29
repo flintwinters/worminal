@@ -326,7 +326,6 @@ impl Tab {
                 if let Ok(process) = crate::process::PinnedProcess::prepare(group) {
                     if process.live_pid() != 0 {
                         self.shortcut_process = Some(process);
-                        self.catalog_dirty = true;
                     }
                 }
             }
@@ -426,18 +425,9 @@ impl Tab {
             },
             url: self
                 .url
-                .clone()
-                .or_else(|| {
-                    (self.remote.is_some()
-                        || self.shortcut_process.is_some()
-                        || self
-                            .shortcut
-                            .as_deref()
-                            .and_then(worminal_protocol::worp::launch::shortcut_status)
-                            .is_some())
-                    .then(|| self.shortcut.clone())
-                    .flatten()
-                })
+                .as_ref()
+                .or(self.shortcut.as_ref())
+                .cloned()
                 .unwrap_or_default(),
             mode: self.mode,
             cursor: self.cursor,

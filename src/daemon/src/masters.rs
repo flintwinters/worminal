@@ -879,9 +879,6 @@ impl Service {
             if let Some(remote) = tab.remote.as_mut().filter(|r| r.master == serial) {
                 remote.sent = None;
                 remote.target = None;
-                if tab.shortcut.take().is_some() {
-                    tab.catalog_dirty = true;
-                }
             }
         }
         for (client, ..) in opens {
