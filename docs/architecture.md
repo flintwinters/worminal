@@ -133,7 +133,9 @@ An explicit empty value restores GTK's default. The temporary setting ends befor
 Wayland keeps GTK's policy. On glibc the first idle callback releases unused GTK startup heap pages.
 
 Painting preserves matching background runs, overlapping glyph/cursor damage, fractional-grid fallback and Unicode
-font fallback. Cache printable ASCII shaping only. Views defer unused buffers/layouts/input methods/timers. Dragging
+font fallback. Cache printable ASCII shaping only. Only mapped terminals hold painters, input methods and blink timers.
+Hidden views retain the last committed screen for incremental updates, packing runs of matching styles
+when that saves space. Dragging
 a tab onto a pane edge (or Alt+Shift+arrows) splits the window; Alt, Ctrl+Alt or Ctrl+Shift+arrows focus the neighboring pane (passed through to the application when there is no split) (`layout.rs` tree of pane ids and divider ratios, `app_split.rs` widgets; per window). The layout is
 remembered between runs by tab position in the daemon's order, never by tab id (`app_layout.rs`, `layout_state.rs`,
 `docs/layout-restore.md`). Each pane is its own Cairo strip over a notebook holding only its tabs; a one-pane window is the

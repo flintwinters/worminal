@@ -200,6 +200,9 @@ impl Terminal {
             if !clear_all && state.all_text.is_some() && damage.as_ref().is_some_and(|d| d.full) {
                 state.viewport.select_all()?;
             }
+            if damage.is_some() && !self.widget().is_mapped() {
+                state.viewport.compact();
+            }
             let selection = state.selection_pending
                 && frame.columns == state.columns as i32
                 && frame.rows == state.rows as i32;
