@@ -2,6 +2,7 @@
 
 Worp is Worminal's workspace protocol. Its maintained implementation is the public
 `worminal_protocol::worp` module, above the existing workspace framing.
+[Freestanding producers](embedded.md) share the underlying wire, tab and frame operations.
 
 Worp defines commands and events for every client, independently of delivery. `Command` covers tab
 lifecycle, terminal input, focus, resizing, scrolling, selection, browser operations and subscription.

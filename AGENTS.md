@@ -19,7 +19,8 @@ scrollback/reflow, selection and serialization; it never owns processes, descrip
 The frontend imports daemon viewports; it never parses output or recomputes history. Windows are pure views
 with one link to the local daemon; that daemon owns master links and lists their tabs, so every window shows them. `src/protocol` owns the
 screen and input vocabulary, so alternative frontends need no engine; the daemon encodes semantic input with
-live modes. `worminald attach [--master HOST]` exposes the Worp stream.
+live modes. [Freestanding master primitives](docs/embedded.md) live in the protocol crate.
+`worminald attach [--master HOST]` exposes the Worp stream.
 [`worminald terminal`](docs/terminal-view.md) presents the workspace in a local or SSH terminal. GTK and VT
 adapt the shared [character-cell presentation](docs/architecture.md) and palette.
 GTK 3, Pango/Cairo and WebKitGTK 4.1 support native Wayland and X11.
