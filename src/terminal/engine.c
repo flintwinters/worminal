@@ -271,9 +271,11 @@ worminal_engine_row(WorminalEngine *engine, int32_t row, WorminalCell *cells,
 	*required = engine->term.col;
 	*dirty = !!engine->term.dirty[row];
 	if (capacity < *required) return WORMINAL_CAPACITY;
-	Line source = te_tline(engine, row);
-	for (size_t x = 0; x < *required; x++)
-		cells[x] = (WorminalCell){source[x].u, source[x].mode, source[x].fg, source[x].bg};
+	LineView source = te_tline(engine, row);
+	for (int x = 0; x < engine->term.col; x++) {
+		Glyph cell = te_cell(source, x);
+		cells[x] = (WorminalCell){cell.u, cell.mode, cell.fg, cell.bg};
+	}
 	return WORMINAL_OK;
 }
 
@@ -285,8 +287,8 @@ worminal_engine_row_links(WorminalEngine *engine, int32_t row, uint16_t *ids, si
 		return WORMINAL_INVALID;
 	*required = engine->term.col;
 	if (capacity < *required) return WORMINAL_CAPACITY;
-	Line source = te_tline(engine, row);
-	for (size_t x = 0; x < *required; x++) ids[x] = source[x].link;
+	LineView source = te_tline(engine, row);
+	for (int x = 0; x < engine->term.col; x++) ids[x] = te_cell(source, x).link;
 	return WORMINAL_OK;
 }
 

@@ -44,7 +44,9 @@ worminal_engine_output(WorminalEngine *engine, WorminalOutputPosition start, Wor
         if (row == end.row && begin == limit) { *next = end; break; }
         if (rows == 1000 || capacity - *bytes < (size_t)t->col * 4 + 1) { *flags |= 2; break; }
         int y = (int)(row - first) - (int)history;
-        Line line = y >= 0 ? t->line[y] : t->hist[(t->histi + y + te_history_size) % te_history_size];
+        LineView view = te_line_at(t, y);
+        Line line = view.cells;
+        limit = MIN(limit, view.len);
         while (limit > begin && line[limit - 1].u == ' ') limit--;
         for (int x = begin; x < limit; x++) {
             if (line[x].mode & ATTR_WDUMMY) continue;

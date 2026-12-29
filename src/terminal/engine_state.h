@@ -36,8 +36,31 @@ typedef struct {
 } Selection;
 
 typedef struct {
+	int len;
+	Glyph cells[];
+} HistoryLine;
+
+typedef struct {
+	Line cells;
+	int len;
+} LineView;
+
+static inline Glyph
+te_blank(void)
+{
+	return (Glyph){ .u = ' ', .fg = defaultfg, .bg = defaultbg };
+}
+
+static inline Glyph
+te_cell(LineView line, int x)
+{
+	return x < line.len ? line.cells[x] : te_blank();
+}
+
+typedef struct {
 	int row, col;
-	Line *line, *alt, *hist;
+	Line *line, *alt;
+	HistoryLine **hist;
 	int histlen, histi, scr;
 	int *dirty;
 	TCursor c;
@@ -66,7 +89,7 @@ typedef struct {
 } STREscape;
 
 
-typedef struct { Line *lines; size_t cap, count; int col, x; } Reflow;
+typedef struct { HistoryLine **lines; Line current; size_t cap, count; int x; } Reflow;
 typedef struct EngineEventNode EngineEventNode;
 struct WorminalEngine {
 	Term term;

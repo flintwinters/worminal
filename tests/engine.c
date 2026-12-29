@@ -144,6 +144,7 @@ snapshot_validation(void)
 	WorminalTransportState imported;
 	assert(worminal_engine_import(data, bytes, &copy, &imported) == WORMINAL_OK);
 	assert(!memcmp(&transport, &imported, sizeof(transport)));
+	assert(copy->term.histlen == 1 && copy->term.hist[0]->len == 3);
 	feed(engine, "mX", 2); feed(copy, "mX", 2);
 	WorminalCell before[8], after[8];
 	int32_t dirty;
@@ -173,6 +174,29 @@ snapshot_validation(void)
 	header->selection = (Selection){.type = SEL_REGULAR, .ne = {.y = header->row + 1}};
 	assert(worminal_engine_import(data, bytes, &copy, &imported) == WORMINAL_INVALID && !copy);
 	free(data);
+	worminal_engine_destroy(engine);
+}
+
+static void
+compact_scrollback(void)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(160, 2, &engine) == WORMINAL_OK);
+	feed(engine, "x\033[41m \033[0m\033]8;;https://example.org\007 \033]8;;\007\r\n\r\nend\r\n", 1);
+	assert(engine->term.histlen == 2);
+	assert(engine->term.hist[0]->len == 3 && engine->term.hist[1]->len == 0);
+	assert(worminal_engine_scroll(engine, 1, 2) == WORMINAL_OK);
+	WorminalCell cells[160];
+	uint16_t links[160];
+	size_t used;
+	int32_t dirty;
+	assert(worminal_engine_row(engine, 0, cells, 160, &used, &dirty) == WORMINAL_OK);
+	assert(used == 160 && cells[1].background == 1 && cells[159].rune == ' ');
+	assert(cells[159].background == WORMINAL_DEFAULT_BACKGROUND);
+	assert(worminal_engine_row_links(engine, 0, links, 160, &used) == WORMINAL_OK);
+	assert(links[2] && !links[3] && !links[159]);
+	assert(worminal_engine_resize(engine, 320, 2) == WORMINAL_OK);
+	assert(engine->term.hist[1]->len == 0);
 	worminal_engine_destroy(engine);
 }
 
@@ -460,6 +484,7 @@ main(void)
 	input_modes();
 	malformed_input();
 	snapshot_validation();
+	compact_scrollback();
 	resize_scrollback();
 	clear_scrollback();
 	borrowed_selection();
