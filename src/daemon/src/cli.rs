@@ -194,7 +194,7 @@ fn terminal(scope: &[u8], arguments: &[OsString]) -> io::Result<i32> {
 }
 
 const ATTACH_HELP: &str = "\
-worminald attach [--master HOST] [--existing]
+worminald attach [--master HOST[:PORT]] [--existing]
 Speak framed Worp v2 on stdin/stdout to this node's daemon, starting it (and restoring its tabs)
 unless --existing. With --master, first authenticate over SSH and sync versions and configuration,
 exactly as `worminal --master` views do, then bridge to that node's daemon. The stream is the same
@@ -506,8 +506,8 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
         "{}",
         cli_output::error(
             "usage: worminald api COMMAND (run 'worminald api help' for commands)\n\
-               worminald attach [--master HOST] [--existing]\n       \
-               worminald terminal [--master HOST] | --serve | --bridge | --stop\n\
+               worminald attach [--master HOST[:PORT]] [--existing]\n       \
+               worminald terminal [--master HOST[:PORT]] | --serve | --bridge | --stop\n\
                worminald --handin NAME | --handoff NAME\n       \
                worminald --new-browser-tab [URL|FILE]\n       \
                worminald --detach-master [HOST] | --close-master HOST\n       \

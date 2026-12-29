@@ -23,6 +23,10 @@ The daemon is not started, so installation cannot silently restore saved shells.
 worminal --master felix@new-device
 ```
 
+Use `worminal --master felix@new-device:2222` to override the SSH port. For IPv6, use
+`worminal --master 'felix@[2001:db8::1]:2222'`. Omit the port to use SSH configuration.
+Each route keeps its port in master history. Use the same spelling to detach or close it.
+
 To enroll that route in a shared registry, use the normal explicit operation:
 
 ```sh

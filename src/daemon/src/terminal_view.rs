@@ -29,7 +29,7 @@ use worminal_workspace::{
     tab_view::Tab,
 };
 
-pub(crate) const HELP: &str = "worminald terminal [--master HOST]
+pub(crate) const HELP: &str = "worminald terminal [--master HOST[:PORT]]
 Open the workspace in a VT-compatible terminal: a tab bar above one shell pane. Browser and image tabs are skipped.
 With --master, first authenticate over SSH and sync versions and configuration, exactly as `worminal --master`
 views do, then show that node's workspace. Without a local install, ssh -t USER@HOST worminald terminal

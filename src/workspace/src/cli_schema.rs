@@ -66,7 +66,7 @@ commands! {
         Fixed ["-i"] "" => "Use fixed window geometry.";
         Execute ["-e", "--"] "PROGRAM ARG..." => "Run a program; remaining arguments are literal.";
         Browser ["--surf", "--browser"] "URL|FILE" => "Open a browser window.";
-        Master ["--master"] "HOST" => "Join this SSH master's tabs in the active window.";
+        Master ["--master"] "[user@]host[:port]" => "Join this SSH master's tabs in the active window.";
         Class ["-c"] "CLASS" => "Set the window class.";
         Name ["-n"] "NAME" => "Set the window instance name.";
         Title ["-T", "-t"] "TITLE" => "Set the window title.";
@@ -81,8 +81,8 @@ commands! {
         Help ["--help", "-h"] "" => "Show native command discovery without starting a daemon.";
         Version ["--version", "-v"] "" => "Print the installed version.";
         Api ["api"] "COMMAND" => "Headless workspace commands; use api help for reference topics.";
-        Attach ["attach"] "[--master HOST] [--existing]" => "Frontend Worp session on stdin/stdout; see attach --help.";
-        Terminal ["terminal"] "[--master HOST]" => "Open a terminal-only workspace view, here or on an SSH node; see terminal --help.";
+        Attach ["attach"] "[--master HOST[:PORT]] [--existing]" => "Frontend Worp session on stdin/stdout; see attach --help.";
+        Terminal ["terminal"] "[--master HOST[:PORT]]" => "Open a terminal-only workspace view, here or on an SSH node; see terminal --help.";
         Config ["config"] "[OPTIONS]|sync SSH_ENDPOINT" => "Inspect, validate or synchronize runtime configuration.";
         InstallRemote ["install-on-remote"] "SSH_ENDPOINT" => "Bootstrap a new headless node over SSH.";
         UpgradeRemote ["upgrade-remote"] "SSH_ENDPOINT" => "Sync an older node with a newer peer.";
@@ -123,7 +123,7 @@ commands! {
         Forget ["forget"] "NAME" => "Remove enrollment without stopping the device or its sessions.";
     }
     ApiOption("worminald api help", "") {
-        Master ["--master"] "user@host" => "Target another node over SSH; precedes the API command.";
+        Master ["--master"] "[user@]host[:port]" => "Target another node over SSH; precedes the API command.";
         Guard ["--guard"] "TOKEN" => "Validate the foreground identity before type/key input.";
         Then ["--then"] "KEY" => "Follow type's paste atomically with a named key.";
         Stdin ["--stdin"] "" => "Read bounded UTF-8 paste from standard input for type.";
@@ -143,11 +143,11 @@ commands! {
         End ["--"] "" => "End options before literal text or a program's arguments.";
     }
     AttachOption("worminald attach --help", "worminald attach") {
-        Master ["--master"] "HOST" => "Attach to this SSH node after version and configuration sync.";
+        Master ["--master"] "[user@]host[:port]" => "Attach to this SSH node after version and configuration sync.";
         Existing ["--existing"] "" => "Never start a daemon; fail when none is running.";
     }
     TerminalOption("worminald terminal --help", "worminald terminal") {
-        Master ["--master"] "HOST" => "View this SSH node's workspace after version and configuration sync.";
+        Master ["--master"] "[user@]host[:port]" => "View this SSH node's workspace after version and configuration sync.";
     }
     Config("worminald config --help", "worminald config") {
         Sync ["sync"] "[--prefer local|remote] SSH_ENDPOINT" => "Merge configuration per key with an SSH peer.";
