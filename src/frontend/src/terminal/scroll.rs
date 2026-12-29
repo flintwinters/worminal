@@ -35,10 +35,11 @@ impl Inner {
             return;
         }
         self.state.borrow_mut().tab_scroll = 0.0;
-        self.prepare();
         let up = event.direction() == gdk::ScrollDirection::Up || smooth && event.delta().1 < 0.0;
         let (px, py) = event.position();
-        let (x, y) = self.pointer(px, py);
+        let Some((x, y)) = self.pointer(px, py) else {
+            return;
+        };
         let lines = worminal_config::get().scroll_multiplier as u32;
         self.scroll(up, 1, lines, (x, y), event.state());
     }

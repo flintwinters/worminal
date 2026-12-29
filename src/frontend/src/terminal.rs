@@ -18,6 +18,7 @@ use worminal_protocol::worp::{
 use worminal_protocol::{WORKSPACE_MAX_COLS, WORKSPACE_MAX_ROWS};
 
 mod file_drop;
+mod lifecycle;
 mod scroll;
 
 #[derive(Debug)]
@@ -125,60 +126,7 @@ impl Terminal {
                 | gdk::EventMask::SMOOTH_SCROLL_MASK
                 | gdk::EventMask::FOCUS_CHANGE_MASK,
         );
-        inner
-            .widget
-            .connect_map(glib::clone!(@weak inner => move |_| inner.prepare()));
-        inner.widget.connect_draw(
-            glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
-            move |_, cr| { inner.draw(cr); glib::Propagation::Proceed }),
-        );
-        inner
-            .widget
-            .connect_size_allocate(glib::clone!(@weak inner => move |_, allocation| {
-                inner.resize(allocation.width(), allocation.height());
-            }));
-        inner.widget.connect_key_press_event(
-            glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
-            move |_, event| inner.key(event).into()),
-        );
-        inner.widget.connect_key_release_event(
-            glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
-            move |_, event| inner.key(event).into()),
-        );
-        inner.widget.connect_button_press_event(
-            glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
-            move |_, event| { inner.button(event); glib::Propagation::Stop }),
-        );
-        inner.widget.connect_button_release_event(
-            glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
-            move |_, event| { inner.button(event); glib::Propagation::Stop }),
-        );
-        inner.widget.connect_motion_notify_event(
-            glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
-            move |_, event| { inner.motion(event); glib::Propagation::Stop }),
-        );
-        inner.widget.connect_leave_notify_event(
-            glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
-            move |_, _| { inner.state.borrow_mut().pointer = None; inner.hover(); glib::Propagation::Proceed }),
-        );
-        inner.connect_wheel();
-        inner.connect_file_drop();
-        inner.widget.connect_focus_in_event(
-            glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
-            move |_, _| { inner.focus(true); glib::Propagation::Proceed }),
-        );
-        inner.widget.connect_focus_out_event(
-            glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
-            move |_, _| { inner.focus(false); glib::Propagation::Proceed }),
-        );
-        inner.widget.connect_destroy(glib::clone!(@weak inner => move |_| {
-            inner.clear_all_selection();
-            inner.stop_autoscroll();
-            let (timer, im) = { let mut state = inner.state.borrow_mut(); state.destroyed = true;
-                (state.timer.take(), state.im.take()) };
-            if let Some(timer) = timer { timer.remove(); }
-            if let Some(im) = im { im.focus_out(); im.set_client_window(None); }
-        }));
+        Inner::connect_lifecycle(&inner);
         Ok(Self(inner))
     }
     pub fn widget(&self) -> &gtk::DrawingArea {
@@ -201,7 +149,9 @@ impl Terminal {
     }
     pub fn release(&self) {
         self.0.state.borrow_mut().viewport.release();
-        self.0.widget.queue_draw();
+        if self.widget().is_mapped() {
+            self.0.widget.queue_draw();
+        }
     }
     pub fn cursor_style(&self) -> u32 {
         self.0.state.borrow().cursor
@@ -270,7 +220,7 @@ impl Terminal {
         if clear_all {
             self.0.clear_all_selection();
         }
-        if let Some(damage) = damage {
+        if let Some(damage) = damage.filter(|_| self.widget().is_mapped()) {
             crate::timing("frame");
             self.0.damage(&damage);
             // Text can change under a still pointer.
@@ -361,7 +311,9 @@ impl Terminal {
         self.0.paste(atom);
     }
     pub fn zoom(&self) {
-        self.0.prepare();
+        if !self.widget().is_mapped() {
+            return;
+        }
         let layout = self.0.widget.create_pango_layout(None);
         let font = self.0.fonts.borrow_mut().resolve(&layout);
         if let Some(painter) = &mut self.0.state.borrow_mut().painter {
@@ -398,43 +350,6 @@ impl Inner {
     fn send(&self, kind: CommandKind) {
         self.emit(Action::Send(kind));
     }
-    fn prepare(self: &Rc<Self>) {
-        if self.state.borrow().painter.is_some() || self.state.borrow().destroyed {
-            return;
-        }
-        let layout = self.widget.create_pango_layout(None);
-        let font = self.fonts.borrow_mut().resolve(&layout);
-        let im = gtk::IMMulticontext::new();
-        im.connect_commit(
-            glib::clone!(@weak self as inner => move |_, text| inner.input(text.as_bytes())),
-        );
-        im.connect_preedit_changed(glib::clone!(@weak self as inner => move |im| {
-            let (text, _, _) = im.preedit_string();
-            inner.state.borrow_mut().preedit = text.to_string(); inner.widget.queue_draw();
-        }));
-        {
-            let mut state = self.state.borrow_mut();
-            state.painter = Some(Painter::new(layout, font));
-            state.im = Some(im);
-        }
-        let weak = Rc::downgrade(self);
-        let timer = glib::timeout_add_local(Duration::from_millis(800), move || {
-            if let Some(inner) = weak.upgrade() {
-                inner.tick();
-                glib::ControlFlow::Continue
-            } else {
-                glib::ControlFlow::Break
-            }
-        });
-        self.state.borrow_mut().timer = Some(timer);
-        if self.widget.is_realized() {
-            self.resize(
-                self.widget.allocated_width(),
-                self.widget.allocated_height(),
-            );
-        }
-        crate::timing("font");
-    }
     fn resize(&self, width: i32, height: i32) {
         let size = {
             let mut state = self.state.borrow_mut();
@@ -453,6 +368,9 @@ impl Inner {
         self.emit(Action::Resized(size.0, size.1));
     }
     fn damage(&self, damage: &Damage) {
+        if !self.widget.is_mapped() {
+            return;
+        }
         if damage.full {
             self.widget.queue_draw();
             return;
@@ -467,7 +385,6 @@ impl Inner {
         }
     }
     fn draw(self: &Rc<Self>, cr: &cairo::Context) {
-        self.prepare();
         crate::timing("paint");
         let result = {
             let mut state = self.state.borrow_mut();
@@ -561,7 +478,6 @@ impl Inner {
             return;
         };
         if let Encoded::Input(bytes) = &encoded {
-            self.prepare();
             self.clear_all_selection();
             crate::timing("input");
             let (damage, claim) = {
@@ -581,7 +497,6 @@ impl Inner {
         self.emit(Action::Input(kind, encoded));
     }
     fn key(self: &Rc<Self>, event: &gdk::EventKey) -> bool {
-        self.prepare();
         let im = self.state.borrow().im.clone();
         if event.event_type() == gdk::EventType::KeyRelease {
             return im.is_some_and(|im| im.filter_keypress(event));
@@ -716,7 +631,6 @@ impl Inner {
         }
     }
     fn focus(self: &Rc<Self>, focused: bool) {
-        self.prepare();
         if !focused {
             self.stop_autoscroll();
         }
@@ -738,19 +652,19 @@ impl Inner {
             rows: vec![row],
         });
     }
-    fn pointer(&self, x: f64, y: f64) -> (i32, i32) {
+    fn pointer(&self, x: f64, y: f64) -> Option<(i32, i32)> {
         let state = self.state.borrow();
         let frame = state.viewport.frame();
-        let painter = state.painter.as_ref().unwrap();
+        let painter = state.painter.as_ref()?;
         let metrics = painter.font().metrics;
-        input::position(
+        Some(input::position(
             x,
             y - f64::from(painter.shift(frame.rows, self.widget.allocated_height())),
             metrics.width,
             metrics.height,
             frame.columns,
             frame.rows,
-        )
+        ))
     }
     fn selection_button(self: &Rc<Self>, event: &gdk::EventButton, x: i32, y: i32, release: bool) {
         if !release {
@@ -783,12 +697,13 @@ impl Inner {
     }
 
     fn button(self: &Rc<Self>, event: &gdk::EventButton) {
-        self.prepare();
         let release = event.event_type() == gdk::EventType::ButtonRelease;
         let was_scrolling = !release && self.stop_autoscroll();
         let shift = event.state().contains(gdk::ModifierType::SHIFT_MASK);
         let (px, py) = event.position();
-        let (x, y) = self.pointer(px, py);
+        let Some((x, y)) = self.pointer(px, py) else {
+            return;
+        };
         let link_modifier = event.state().contains(gdk::ModifierType::CONTROL_MASK) && !shift;
         let external_link = if event.button() == 1 && (release || link_modifier) {
             let state = self.state.borrow();
@@ -913,9 +828,10 @@ impl Inner {
         self.damage(&Damage { full: false, rows });
     }
     fn motion(self: &Rc<Self>, event: &gdk::EventMotion) {
-        self.prepare();
         let (px, py) = event.position();
-        let (x, y) = self.pointer(px, py);
+        let Some((x, y)) = self.pointer(px, py) else {
+            return;
+        };
         let moved = {
             let mut state = self.state.borrow_mut();
             if let Some((scroll, _)) = &mut state.autoscroll {
