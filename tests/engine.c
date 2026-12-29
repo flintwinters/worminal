@@ -326,6 +326,7 @@ sparse_reflow(void)
 		assert(worminal_engine_resize(engine, 81 - i % 2, 24) == WORMINAL_OK);
 	printf("empty resize requested_bytes=%zu cpu_us=%.2f\n", requested_bytes / 100,
 	       (clock() - start) * 1e4 / CLOCKS_PER_SEC);
+	assert(requested_bytes / 100 < 2 * 81 * 24 * sizeof(Glyph));
 	worminal_engine_destroy(engine);
 }
 

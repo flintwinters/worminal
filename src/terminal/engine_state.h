@@ -115,7 +115,7 @@ typedef struct {
 } STREscape;
 
 
-typedef struct { HistoryLine **lines; Line current; size_t cap, count; int x; } Reflow;
+typedef struct { HistoryLine **lines; Line current; size_t cap, limit, count; int x; } Reflow;
 typedef struct EngineEventNode EngineEventNode;
 struct WorminalEngine {
 	Term term;

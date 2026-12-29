@@ -107,6 +107,12 @@ te_reusable_history(LineView view, int col)
 static HistoryLine **
 te_next_line(Reflow *out)
 {
+	if (out->count == out->cap && out->cap < out->limit) {
+		out->cap = MIN(out->limit, out->cap * 2);
+		out->lines = te_realloc(out->lines, out->cap * sizeof(*out->lines));
+	}
+	if (out->count < out->cap)
+		out->lines[out->count] = NULL;
 	return &out->lines[out->count++ % out->cap];
 }
 
@@ -143,9 +149,9 @@ te_treflow(TermEngine *session, int col, int row)
 		last--;
 	}
 	/* Keep at most the bounded history plus the visible screen while streaming. */
-	out.cap = (size_t)te_history_size + row;
+	out.limit = (size_t)te_history_size + row;
+	out.cap = MIN(out.limit, (size_t)oldhistlen + last + 1);
 	out.lines = te_alloc(out.cap * sizeof(*out.lines));
-	memset(out.lines, 0, out.cap * sizeof(*out.lines));
 	out.current = te_alloc(col * sizeof(Glyph));
 	for (n = 0; n < oldhistlen + last + 1; n++) {
 		LineView view = te_line_at(&term, n - oldhistlen);
@@ -270,8 +276,8 @@ te_treflow(TermEngine *session, int col, int row)
 				term.line[i][x] = te_blank();
 		}
 	}
-	for (i = 0; i < out.cap; i++)
-		free(out.lines[i]);
+	for (size_t index = 0; index < MIN(out.count, out.cap); index++)
+		free(out.lines[index]);
 	free(out.lines);
 	term.c = cursor;
 	term.c.x = cursorx;
