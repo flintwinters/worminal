@@ -86,6 +86,16 @@ pub(super) fn synchronize(
 }
 
 pub fn run(arguments: &[OsString]) -> io::Result<i32> {
+    // The service blocks SIGTERM for signalfd. Its helpers inherit that mask across exec.
+    // https://man7.org/linux/man-pages/man7/signal.7.html
+    unsafe {
+        let mut signals: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut signals);
+        libc::sigaddset(&mut signals, libc::SIGTERM);
+        if libc::sigprocmask(libc::SIG_UNBLOCK, &signals, std::ptr::null_mut()) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
     let mut report = report_channel();
     let result = connect(arguments, &mut report);
     if let Err(error) = &result {

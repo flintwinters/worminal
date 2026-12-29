@@ -420,8 +420,12 @@ class RemoteCommandTest(unittest.TestCase):
         gate, pid_file = self.root/'update-gate', self.root/'ssh-pid'
         env = {**self.connect_environment(), 'WORMINAL_TEST_UPDATE_GATE': str(gate),
                'WORMINAL_TEST_SSH_PID': str(pid_file)}
-        process = subprocess.Popen([str(DAEMON), '--connect-master', 'fixture-host', '--bridge'],
-                                   env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            process = subprocess.Popen([str(DAEMON), '--connect-master', 'fixture-host', '--bridge'],
+                                       env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
         identity = None
         try:
             deadline = time.monotonic()+10
