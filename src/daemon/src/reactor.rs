@@ -46,6 +46,12 @@ impl PollSet {
         &mut self,
         timeout_ns: Option<i64>,
     ) -> io::Result<impl Iterator<Item = Ready> + '_> {
+        #[cfg(feature = "heap-profile")]
+        let profiler = crate::heap_profile::ACTIVE.get();
+        #[cfg(feature = "heap-profile")]
+        if let Some(profile) = profiler {
+            self.push(profile.fd(), true, false);
+        }
         let descriptors = &mut self.0;
         let timeout = timeout_ns.map(|ns| libc::timespec {
             tv_sec: ns.max(0) / 1_000_000_000,
@@ -59,6 +65,15 @@ impl PollSet {
                 ptr::null(),
             )
         };
+        #[cfg(feature = "heap-profile")]
+        if let Some(profile) = profiler {
+            let request = descriptors.pop().unwrap();
+            if status > 0 && request.revents != 0 {
+                if let Err(error) = profile.capture() {
+                    crate::process::error(&format!("Heap profile failed: {error}"));
+                }
+            }
+        }
         if status < 0 {
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {

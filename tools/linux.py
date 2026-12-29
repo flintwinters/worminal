@@ -44,3 +44,7 @@ def memfd(name):
 def seal(descriptor):
     """Permanently forbid writes, resizes and further seals."""
     fcntl.fcntl(descriptor, _F_ADD_SEALS, _SEAL_ALL)
+
+
+def sealed(descriptor):
+    return fcntl.fcntl(descriptor, 1034) & _SEAL_ALL == _SEAL_ALL

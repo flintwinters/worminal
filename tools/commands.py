@@ -163,9 +163,12 @@ def choose_daemon_linkage(portable):
 
 
 @builds.callback(invoke_without_command=True)
-def build(ctx: typer.Context, portable: bool = PORTABLE):
+def build(ctx: typer.Context, portable: bool = PORTABLE,
+          heap_profile: bool = typer.Option(False, "--heap-profile", help="Sample live daemon heaps with jemalloc.")):
     """Build the project or a selected target."""
     choose_daemon_linkage(portable)
+    if heap_profile:
+        os.environ["WORMINAL_HEAP_PROFILE"] = "1"
     if ctx.invoked_subcommand:
         return
     native_build.build_targets()
@@ -443,6 +446,17 @@ def inventory():
     """Record installed hashes, live owners, windows and PTYs without copies or process changes."""
     from tools.migration import inventory
     inventory()
+
+
+@inspect.command("heap")
+def heap(pid: int = typer.Argument(..., min=1, help="Local profiling daemon or master helper PID.")):
+    """Save a live jemalloc profile and report estimated bytes by allocation stack."""
+    from tools.heap_profile import capture, symbolize
+    try:
+        typer.echo(json.dumps(symbolize(pid, capture(pid))))
+    except (OSError, RuntimeError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
 
 
 @inspect.command("running")

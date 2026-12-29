@@ -102,6 +102,20 @@ class UpgradeTest(HandoffFixture, unittest.TestCase):
             time.sleep(.02)
         self.fail('replacement did not take ownership')
 
+    @unittest.skipUnless(os.environ.get("WORMINAL_HEAP_PROFILE") == "1", "requires heap profiling")
+    def test_live_heap_profile(self):
+        from tools.heap_profile import capture, symbolize
+        peer, env, parent = self.start(2, self.binary)
+        _, shell = self.launch(peer, 2, 'profile')
+        self.replace()
+        pid = service_pid(self.completed(parent, env))
+        for _ in range(2):
+            profile = capture(pid)
+            report = symbolize(pid, profile)
+            self.assertGreater(report["estimated_bytes"], 0)
+            self.assertIn("worminal_daemon::", str(report["stacks"]))
+        self.assertEqual(os.getsid(shell), shell)
+
     def test_upgrade_and_reverse_rollback_preserve_shell_identity_and_order(self):
         peer, env, parent = self.start(2, self.binary)
         removed, _ = self.launch(peer, 2, 'removed')

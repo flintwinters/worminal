@@ -436,6 +436,18 @@ pub fn run(arguments: &[OsString]) -> io::Result<i32> {
             return Ok(0);
         }
     }
+    #[cfg(feature = "heap-profile")]
+    if matches!(
+        command,
+        Some(
+            Daemon::Serve
+                | Daemon::UpgradeReceiver
+                | Daemon::HandoffReceiver
+                | Daemon::ConnectMaster
+        )
+    ) {
+        crate::heap_profile::enable()?;
+    }
     match command {
         Some(Daemon::SshChild) => return crate::remote_connect::ssh_child(&arguments[2..]),
         Some(Daemon::ConnectMaster) => return crate::remote_connect::run(&arguments[2..]),

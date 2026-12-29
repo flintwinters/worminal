@@ -14,6 +14,8 @@ mod files;
 mod frames;
 mod handoff;
 mod handoff_io;
+#[cfg(feature = "heap-profile")]
+mod heap_profile;
 mod inotify;
 mod jobs;
 mod manage_script;

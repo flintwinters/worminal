@@ -188,6 +188,9 @@ class Builder:
         self.cflags = compile_flags()
         self.libs = link_flags()
         self.daemon_triple = DAEMON_TARGET if portable() else None
+        self.heap_profile = os.environ.get("WORMINAL_HEAP_PROFILE") == "1"
+        if self.heap_profile and self.daemon_triple:
+            raise ValueError("Heap profiling needs native jemalloc.")
 
     def program(self, output, sources, *, variant="default", flags=(), libs=None, link_dependencies=()):
         objects = [f"build/obj/{variant}/{Path(source).with_suffix('.o')}" for source in sources]
@@ -200,6 +203,7 @@ class Builder:
         if package in ("worminal-daemon", "worminal-frontend"):
             self.target(engine_archive(triple))
         invoke(["cargo", "build", "--locked", "--release", "--quiet", "-p", package,
+                *(["--features", "heap-profile"] if self.heap_profile and package == "worminal-daemon" else []),
                 *(["--target", triple] if triple else []),
                 *(["--lib"] if library else ["--bin", binary] if binary else [])])
         artifact = f"lib{package.replace('-', '_')}.so" if library else binary or package
