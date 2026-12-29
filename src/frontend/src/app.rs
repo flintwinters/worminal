@@ -8,7 +8,6 @@ use gtk::{gdk, prelude::*};
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
-    ffi::OsString,
     io::{self, Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
@@ -20,7 +19,7 @@ use worminal_engine::input::Encoded;
 use worminal_protocol::cell::MODE_BUSY;
 use worminal_protocol::worp::{
     commands::CommandKind,
-    events::{Catalog, Event, EventKind, TabKind},
+    events::{Catalog, Event, EventKind},
 };
 use worminal_protocol::*;
 use worminal_workspace::socket;
@@ -29,6 +28,8 @@ use worminal_workspace::socket;
 mod bookmarks;
 #[path = "app_browser.rs"]
 mod browser_views;
+#[path = "app_catalog.rs"]
+mod catalog;
 #[path = "app_chrome.rs"]
 mod chrome;
 #[path = "app_layout.rs"]
@@ -205,7 +206,6 @@ struct Link {
     initial_claim: Cell<bool>,
     open_if_empty: Cell<bool>,
     update_fences: RefCell<update_fences::Fences>,
-    catalog_tabs: RefCell<Vec<u32>>,
     pending_tabs: Cell<u32>,
     requested: Cell<u32>,
     features: Cell<u32>,
@@ -221,7 +221,6 @@ impl Link {
             initial_claim: Cell::new(true),
             open_if_empty: Cell::new(false),
             update_fences: RefCell::new(update_fences::Fences::default()),
-            catalog_tabs: RefCell::new(Vec::new()),
             pending_tabs: Cell::new(0),
             requested: Cell::new(0),
             features: Cell::new(0),
@@ -296,7 +295,7 @@ struct App {
     config: Config,
     fonts: Rc<RefCell<Fonts>>,
     pages: RefCell<Vec<Page>>,
-    shortcuts: RefCell<Vec<(PathBuf, String, Option<String>, u32, Option<u8>)>>,
+    shortcuts: RefCell<std::collections::BTreeMap<u32, catalog::Shortcut>>,
     active: Cell<u32>,
     syncing: Cell<bool>,
     primary: Rc<Link>,
@@ -423,7 +422,7 @@ impl App {
             browser_hover_id: Cell::new(None),
             status_deadline: Cell::new(None),
             pages: RefCell::new(Vec::new()),
-            shortcuts: RefCell::new(Vec::new()),
+            shortcuts: RefCell::default(),
             active: Cell::new(0),
             syncing: Cell::new(false),
             primary: Link::new(),
@@ -737,55 +736,10 @@ impl App {
         reason = "catalog import applies tab, focus and title changes in one pass"
     )]
     fn catalog(self: &Rc<Self>, catalog: &Catalog) -> io::Result<()> {
-        use std::os::unix::ffi::OsStringExt;
-        *self.shortcuts.borrow_mut() = catalog
-            .tabs
-            .iter()
-            .filter_map(|tab| {
-                let bytes = tab
-                    .url
-                    .strip_prefix(worminal_protocol::worp::launch::SHORTCUT_PREFIX)?;
-                let separator = bytes.iter().position(|byte| *byte == 0)?;
-                let directory = &bytes[..separator];
-                let name_and_status = &bytes[separator + 1..];
-                let name = name_and_status.split(|byte| *byte == 0).next()?;
-                Some((
-                    PathBuf::from(OsString::from_vec(directory.to_vec())),
-                    String::from_utf8(name.to_vec()).ok()?,
-                    (!tab.host.is_empty()).then(|| text(&tab.host)),
-                    tab.id,
-                    worminal_protocol::worp::launch::shortcut_status(&tab.url),
-                ))
-            })
-            .collect();
         let link = self.primary.clone();
         let closed = catalog.closed;
         let fallback = catalog.fallback;
-        let mut records = Vec::new();
-        for tab in &catalog.tabs {
-            // A master's browser tabs belong to the windows on that master's display.
-            if !tab.host.is_empty() && tab.kind == TabKind::Browser {
-                continue;
-            }
-            // Paths preserve raw filename bytes; painted labels alone use lossy Unicode.
-            use std::os::unix::ffi::OsStringExt;
-            let (directory, ssh_user) =
-                worminal_protocol::worp::events::split_directory_field(&tab.directory);
-            let directory = directory.to_vec();
-            records.push(Record {
-                id: tab.id,
-                browser: tab.kind == TabKind::Browser,
-                url: text(&tab.url),
-                mode: tab.mode,
-                cursor: tab.cursor,
-                title: text(&tab.title),
-                directory: PathBuf::from(OsString::from_vec(directory)),
-                ssh_user: ssh_user.map(text),
-                host: (!tab.host.is_empty()).then(|| text(&tab.host)),
-                colors: tab.colors.iter().map(|color| text(color)).collect(),
-            });
-        }
-        *link.catalog_tabs.borrow_mut() = catalog.tabs.iter().map(|tab| tab.id).collect();
+        let records = self.visible_records(catalog);
         let reconnected = link.down();
         link.retry_delay.set(links::RETRY_INITIAL);
         let initial_claim = link.initial_claim.replace(false);
@@ -916,6 +870,11 @@ impl App {
         self.syncing.set(false);
         self.show_sidebar(&self.focused_pane());
         let requested = link.requested.replace(0);
+        let requested = if records.iter().any(|record| record.id == requested) {
+            requested
+        } else {
+            0
+        };
         let active = self.active.get();
         // Tabs that appear never move the selection unless the user asked for their master.
         let followed = self.follow_master(&records);

@@ -104,6 +104,7 @@ impl App {
             ),
             Action::Browse(path) => self.send(tab, CommandKind::BrowseDirectory(bytes(path))),
             Action::Terminal(path) => self.open_terminal(tab, Some(path), Vec::new()),
+            Action::Reveal(id) => self.reveal_shortcut(id),
             Action::Stop(shortcut) => self.send(
                 shortcut,
                 CommandKind::Control(

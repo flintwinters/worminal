@@ -672,15 +672,22 @@ mod tests {
     fn tab(busy: bool) -> Tab {
         Tab {
             id: 1,
-            label: String::new(),
-            browser: false,
-            proxy: false,
-            remote: false,
-            ssh: false,
             busy,
-            background_job: false,
-            starrable: false,
-            starred: false,
+            ..Tab::default()
+        }
+    }
+    #[test]
+    fn shortcut_titles_stay_yellow_when_selected_or_alerting() {
+        let entry = Tab {
+            shortcut: true,
+            ..tab(false)
+        };
+        for selected in [false, true] {
+            for severity in [0, ATTENTION_HELP, ATTENTION_DONE] {
+                let style = entry.style(selected, severity);
+                assert_eq!(style.foreground, 3);
+                assert_ne!(style.background, Some(style.foreground));
+            }
         }
     }
     #[test]
