@@ -23,7 +23,8 @@ def selection(window):
         if value:
             if window.get_wm_name() != "worminal":
                 raise AssertionError("Worminal window title changed")
-            cursor, title = value.value.decode().split(" ", 1)
+            text = value.value if isinstance(value.value, str) else value.value.decode()
+            cursor, title = text.split(" ", 1)
             return int(cursor), title
     except error.BadWindow:
         pass
