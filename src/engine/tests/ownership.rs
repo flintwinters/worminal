@@ -15,10 +15,7 @@ fn feed(engine: &mut Engine, mut bytes: &[u8], now: i64) -> Vec<Vec<u8>> {
 fn independent_instances_and_owned_rows() {
     let mut first = Engine::new(12, 3).unwrap();
     let mut second = Engine::new(8, 2).unwrap();
-    assert_eq!(
-        feed(&mut first, b"A\x1b]2;title\x07B", 1),
-        vec![b"title".to_vec()]
-    );
+    assert!(feed(&mut first, b"A\x1b]2;title\x07B", 1).is_empty());
     feed(&mut second, b"xyz", 1);
     let (_, retained) = first.changed_rows(1).unwrap();
     assert_eq!(retained[0].1[0].rune, u32::from('A'));

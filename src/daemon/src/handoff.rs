@@ -103,7 +103,7 @@ fn decode_tab(
     }
     let title = string(&mut payload)?;
     let mut tab = Tab::record(id, &title);
-    tab.initial_title = string(&mut payload)?;
+    let _legacy_initial_title = payload.string()?;
     tab.directory = string(&mut payload)?;
     tab.clipboard = string(&mut payload)?;
     let url = payload.string()?.to_vec();
@@ -171,7 +171,7 @@ fn encode_tab(tab: &mut Tab, file: &mut File) -> io::Result<()> {
     )?;
     for field in [
         &tab.title[..],
-        &tab.initial_title,
+        &tab.title,
         &tab.directory,
         &tab.clipboard,
         tab.url

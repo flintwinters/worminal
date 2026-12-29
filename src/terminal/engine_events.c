@@ -73,8 +73,6 @@ string_event(TermEngine *engine, uint32_t type, int32_t argument, const char *te
 	te_emit(engine, type, argument, !text, text, text ? strlen(text) : 0);
 }
 
-void te_xsettitle(TermEngine *engine, char *title) { string_event(engine, WORMINAL_TITLE, 0, title); }
-void te_xseticontitle(TermEngine *engine, char *title) { string_event(engine, WORMINAL_ICON_TITLE, 0, title); }
 void te_xsetmode(TermEngine *engine, int set, unsigned int flags)
 {
 	te_emit(engine, WORMINAL_MODE, set, flags, NULL, 0);

@@ -25,9 +25,9 @@ events_and_isolation(void)
 	assert(worminal_engine_create(8, 3, &first) == WORMINAL_OK);
 	assert(worminal_engine_create(5, 2, &second) == WORMINAL_OK);
 	size_t used = 0;
-	const uint8_t input[] = "A\033]2;first\007B";
+	const uint8_t input[] = "A\033]99;first\007B";
 	assert(worminal_engine_feed(first, input, sizeof(input) - 1, 1, &used) == WORMINAL_OK);
-	assert(used == sizeof(input) - 2); /* Title is applied before the following B is parsed. */
+	assert(used == sizeof(input) - 2);
 	size_t ignored;
 	assert(worminal_engine_feed(first, (const uint8_t *)"B", 1, 1, &ignored) == WORMINAL_PENDING);
 	WorminalTransportState transport = {0};
@@ -35,7 +35,7 @@ events_and_isolation(void)
 	WorminalEvent event;
 	uint8_t payload[16];
 	assert(worminal_engine_event(first, &event, payload, 1) == WORMINAL_CAPACITY);
-	assert(event.type == WORMINAL_TITLE && event.bytes == 5);
+	assert(event.type == WORMINAL_NOTIFICATION && event.bytes == 5);
 	assert(worminal_engine_event(first, &event, payload, sizeof(payload)) == WORMINAL_OK);
 	assert(!memcmp(payload, "first", 5));
 	assert(worminal_engine_event(first, &event, payload, sizeof(payload)) == WORMINAL_EMPTY);
@@ -137,7 +137,10 @@ bounded_strings(void)
 	char block[4097];
 	memset(block, 'x', sizeof(block) - 1);
 	block[sizeof(block) - 1] = 0;
-	feed(engine, "\033]2;", 1);
+	feed(engine, "\033]0;ab\a\033]1;cd\033\\\033kef\033\\\033]2;", 1);
+	feed(engine, block, 1);
+	assert(!engine->events && !engine->strescseq.len && engine->strescseq.siz == STR_BUF_SIZ);
+	feed(engine, "\a\033Pstart", 1);
 	for (size_t i = 0; i < STR_MAX_BYTES / 4096; i++)
 		feed(engine, block, 1);
 	assert(!engine->strescseq.len && engine->strescseq.siz == STR_BUF_SIZ);

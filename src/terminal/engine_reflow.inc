@@ -304,9 +304,3 @@ te_tresize(TermEngine *session, int col, int row)
 		te_tresizeplain(session, col, row);
 	}
 }
-
-void
-te_resettitle(TermEngine *session)
-{
-	te_xsettitle(session, NULL);
-}

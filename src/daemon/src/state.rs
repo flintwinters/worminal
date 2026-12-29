@@ -147,7 +147,6 @@ pub(crate) struct Tab {
     pub output: crate::api_output::History,
     pub terminal: Option<Terminal>,
     pub title: Vec<u8>,
-    pub initial_title: Vec<u8>,
     pub directory: Vec<u8>,
     /// Remote user of the SSH client in the terminal's foreground; refreshed with `directory`.
     pub ssh_user: Option<Vec<u8>>,
@@ -254,7 +253,6 @@ impl Tab {
             shell: ShellState::default(),
             output: crate::api_output::History::default(),
             title: title.to_vec(),
-            initial_title: title.to_vec(),
             directory: Vec::new(),
             ssh_user: None,
             next_output_directory: 0,
@@ -571,17 +569,6 @@ impl Tab {
                             ));
                         }
                         terminal.pty.stop();
-                    }
-                }
-                terminal::WORMINAL_TITLE => {
-                    let title = if event.data.is_empty() {
-                        self.initial_title.clone()
-                    } else {
-                        event.data
-                    };
-                    if self.title != title {
-                        self.title = title;
-                        self.catalog_dirty = true;
                     }
                 }
                 terminal::WORMINAL_MODE => {

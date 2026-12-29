@@ -66,7 +66,7 @@ fn arbitrary_chunks_keep_utf8_effects_and_terminal_replies_in_order() {
         "\x1b]4;1;#123456\x07",
         "\x1b]4;1;?\x07",
         "\x1b[1;1H\x1b[6n",
-        "\x1b]2;\x07",
+        "\x1b]0;ignored\x1b\\",
         "end"
     )
     .as_bytes();

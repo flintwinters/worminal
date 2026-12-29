@@ -32,18 +32,8 @@ te_strdispatch(TermEngine *session)
 	case ']': /* OSC -- Operating System Command */
 		switch (par) {
 		case 0:
-			if (narg > 1) {
-				te_xsettitle(session, strescseq.args[1]);
-				te_xseticontitle(session, strescseq.args[1]);
-			}
-			return;
 		case 1:
-			if (narg > 1)
-				te_xseticontitle(session, strescseq.args[1]);
-			return;
 		case 2:
-			if (narg > 1)
-				te_xsettitle(session, strescseq.args[1]);
 			return;
 		case 9: /* OSC 9 ; 4 ; state ; value -- task progress (ConEmu); plain OSC 9 text is not supported */
 			if (narg > 2 && !strcmp(strescseq.args[1], "4")) {
@@ -149,9 +139,6 @@ te_strdispatch(TermEngine *session)
 			return;
 		}
 		break;
-	case 'k': /* old title set compatibility */
-		te_xsettitle(session, strescseq.args[0]);
-		return;
 	case 'P': /* DCS -- Device Control String */
 	case '_': /* APC -- Application Program Command */
 	case '^': /* PM -- Privacy Message */
@@ -348,7 +335,7 @@ te_tstrsequence(TermEngine *session, uchar c)
 		break;
 	}
 	te_strreset(session);
-	strescseq.type = c;
+	strescseq.type = c == 'k' ? 0 : c;
 	term.esc |= ESC_STR;
 }
 
@@ -505,7 +492,6 @@ te_eschandle(TermEngine *session, uchar ascii)
 		break;
 	case 'c': /* RIS -- Reset to initial state */
 		te_treset(session);
-		te_resettitle(session);
 		te_xloadcols(session);
 		te_xsetmode(session, 0, MODE_HIDE);
 		te_xsetmode(session, 0, MODE_BRCKTPASTE);
@@ -575,6 +561,12 @@ te_tputc(TermEngine *session, Rune u)
 
 		if (!strescseq.type)
 			return;
+		if (u == ';' && strescseq.type == ']' && strescseq.len == 1 &&
+		    BETWEEN(strescseq.buf[0], '0', '2')) {
+			strescseq.type = 0;
+			strescseq.len = 0;
+			return;
+		}
 		if (strescseq.len + len > STR_MAX_BYTES) {
 			te_strreset(session);
 			return;

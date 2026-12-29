@@ -283,13 +283,11 @@ class PreviewWorkspaceTest(unittest.TestCase):
         self.assertNotIn(b"Open worminal", output)
 
     def test_input_reply_frame_precedes_its_mode_catalog(self):
-        # Catalog titles are also frontend readiness barriers. A client must not
-        # see a new input mode while its imported alternate screen is stale.
         code = ("import os\nos.write(1,b'READY')\n"
                 "for i in range(12):\n"
                 " os.read(0,1)\n"
                 " mode = 'h' if i%2==0 else 'l'\n"
-                " os.write(1,f'\\x1b[?1049{mode}\\x1b]2;mode-{i}\\a'.encode())\n"
+                " os.write(1,f'\\x1b[?1049{mode}\\x1b[{3+i%2} q'.encode())\n"
                 "os.read(0,1)\n")
         tab = self.launch("stty raw -echo; exec python3 -u -c " + shlex.quote(code))
         alternate = 0
@@ -299,7 +297,7 @@ class PreviewWorkspaceTest(unittest.TestCase):
                 kind, identity, payload = wire_packet(self.peer, version=2)
                 if identity == tab and kind == 8:
                     alternate = struct.unpack("!6I", payload)[5]
-                if kind == 7 and records(payload)[0][5] == f"mode-{index}":
+                if kind == 7 and records(payload)[0][4] == 3 + index % 2:
                     self.assertEqual(alternate, int(index % 2 == 0),
                                      "mode catalog preceded its corresponding frame")
                     break
@@ -410,11 +408,11 @@ class PreviewWorkspaceTest(unittest.TestCase):
                 "rows=[r.encode() for r in rows]\n"
                 "def render():\n"
                 " os.write(1,b'\\x1b[H'+b'\\r\\n'.join(b'\\x1b[2K'+r for r in rows))\n"
-                "render(); os.write(1,b'\\x1b]2;paint-ready\\a')\n"
+                "render(); os.write(1,b'\\x1b[3 q')\n"
                 "for i in range(3):\n"
                 " os.read(0,1)\n"
                 " if i==1: rows[1]=b'\\x1b[31m'+rows[1]+b'\\x1b[0m'\n"
-                " render(); os.write(1,f'\\x1b]2;paint-{i}\\a'.encode())\n"
+                " render(); os.write(1,f'\\x1b[{4+i} q'.encode())\n"
                 "os.read(0,1)\n")
         tab = self.launch("stty raw -echo; exec python3 -u -c " + shlex.quote(code))
         wait_kind(self.peer, 7)
@@ -426,7 +424,7 @@ class PreviewWorkspaceTest(unittest.TestCase):
                 kind, identity, payload = wire_packet(self.peer, version=2)
                 if identity == tab and kind == 9:
                     rows.append(payload)
-                if kind == 7 and records(payload)[0][5] == f"paint-{index}":
+                if kind == 7 and records(payload)[0][4] == 4 + index:
                     break  # Catalogs follow their corresponding complete frame.
             counts.append(len(rows))
             if index == 1 and len(rows) == 1:
@@ -468,14 +466,14 @@ class PreviewWorkspaceTest(unittest.TestCase):
         if negotiated:
             send(self.peer, 28, payload=number(1))
         code = ("import os\nos.write(1,'READY\\r\\none界\\r\\ntwo\\r\\nthree'.encode())\n"
-                "os.write(1,b'\\x1b]2;copy-ready\\a')\n"
-                "os.read(0,1); os.write(1,b'\\r\\nNEW-UP\\x1b]2;copy-up\\a')\n"
-                "os.read(0,1); os.write(1,b'\\x1b[H\\x1b[LNEW-DOWN\\x1b]2;copy-down\\a')\n"
+                "os.write(1,b'\\x1b[3 q')\n"
+                "os.read(0,1); os.write(1,b'\\r\\nNEW-UP\\x1b[4 q')\n"
+                "os.read(0,1); os.write(1,b'\\x1b[H\\x1b[LNEW-DOWN\\x1b[5 q')\n"
                 "os.read(0,1)\n")
         tab = self.launch("stty raw -echo; exec python3 -u -c " + shlex.quote(code))
         screen = [None] * 4
 
-        def frame_until(title):
+        def frame_until(cursor):
             moves, rows = [], []
             while True:
                 kind, identity, payload = wire_packet(self.peer, version=2)
@@ -489,19 +487,19 @@ class PreviewWorkspaceTest(unittest.TestCase):
                     self.assertTrue(0 < count <= 4 and source <= 4 - count and destination <= 4 - count)
                     screen[destination:destination + count] = [r[:] for r in screen[source:source + count]]
                     moves.append((source, destination, count))
-                if kind == 7 and records(payload)[0][5] == title:
+                if kind == 7 and records(payload)[0][4] == cursor:
                     return moves, rows
 
-        frame_until("copy-ready")
+        frame_until(3)
         original = [r[:] for r in screen]
         send(self.peer, 3, tab, b"x")
-        moves, rows = frame_until("copy-up")
+        moves, rows = frame_until(4)
         self.assertEqual(screen[:3], original[1:], "scroll-up lost Unicode cells or attributes")
         self.assertEqual(moves, [(1, 0, 3)] if negotiated else [])
         self.assertEqual(rows, [3] if negotiated else [0, 1, 2, 3])
         previous = [r[:] for r in screen]
         send(self.peer, 3, tab, b"x")
-        moves, rows = frame_until("copy-down")
+        moves, rows = frame_until(5)
         self.assertEqual(screen[1:], previous[:3], "overlapping downward move corrupted cells")
         self.assertEqual(moves, [(0, 1, 3)] if negotiated else [])
         self.assertEqual(rows, [0] if negotiated else [0, 1, 2, 3])
@@ -513,20 +511,20 @@ class PreviewWorkspaceTest(unittest.TestCase):
         self.check_scrolling_row_moves(False)
 
     def test_synchronized_redraw_freezes_its_metadata_without_blocking_other_tabs(self):
-        code = ("import os\nos.write(1,b'READY\\x1b]2;stable\\a')\n"
+        code = ("import os\nos.write(1,b'READY\\x1b[3 q')\n"
                 "os.read(0,1)\n"
-                "os.write(1,b'\\x1b[?2026h\\x1b[?25l\\x1b[Hpartial\\x1b]2;partial\\a')\n"
+                "os.write(1,b'\\x1b[?2026h\\x1b[?25l\\x1b[Hpartial\\x1b[4 q')\n"
                 "os.read(0,1)\n"
-                "os.write(1,b'\\x1b[H\\x1b[2KCOMPLETE\\x1b[?25h\\x1b]2;complete\\a\\x1b[?2026l')\n"
+                "os.write(1,b'\\x1b[H\\x1b[2KCOMPLETE\\x1b[?25h\\x1b[5 q\\x1b[?2026l')\n"
                 "os.read(0,1)\n")
         tab = self.launch('stty raw -echo; exec python3 -u -c ' + shlex.quote(code))
         wait_kind(self.peer, 7)
         other = self.launch("stty raw -echo; printf READY; dd bs=1 count=1 >/dev/null 2>&1; "
-                            "printf '\\033]2;other-changed\\a'; exec cat")
+                            "printf '\\033[3 q'; exec cat")
         wait_kind(self.peer, 10, other)
         send(self.peer, 3, tab, b'x')
         printed = b''
-        while b'\x1b]2;partial\a' not in printed:
+        while b'\x1b[4 q' not in printed:
             _, chunk = wait_kind(self.peer, 14, tab)
             printed += chunk
         send(self.peer, 3, other, b'x')
@@ -534,15 +532,15 @@ class PreviewWorkspaceTest(unittest.TestCase):
             kind, identity, payload = wire_packet(self.peer, version=2)
             self.assertFalse(identity == tab and kind in (8, 9, 10), 'partial redraw escaped its gate')
             if kind == 7:
-                titles = {record[0]: record[5] for record in records(payload)}
-                self.assertEqual(titles[tab], 'stable', 'transient redraw metadata was published')
-                if titles[other] == 'other-changed':
+                cursors = {record[0]: record[4] for record in records(payload)}
+                self.assertEqual(cursors[tab], 3, 'transient redraw metadata was published')
+                if cursors[other] == 3:
                     break
         # Explicit snapshots and catalog queries also respect the same gate.
         with self.connect() as peer:
             send(peer, 19)
             _, payload = wait_kind(peer, 7)
-            self.assertEqual(records(payload)[0][5], 'stable')
+            self.assertEqual(records(payload)[0][4], 3)
             send(peer, 4, tab, number(40) + number(4))
             send(peer, 3, tab, b'y')
             rows = []
@@ -555,14 +553,14 @@ class PreviewWorkspaceTest(unittest.TestCase):
                     if not row:
                         first = ''.join(chr(struct.unpack_from('!I', payload, offset)[0])
                                         for offset in range(4, len(payload), 16))
-                if kind == 7 and records(payload)[0][5] == 'complete':
+                if kind == 7 and records(payload)[0][4] == 5:
                     break
             self.assertEqual(rows, [0, 1, 2, 3], 'deferred ownership claim lost its full snapshot')
             self.assertTrue(first.startswith('COMPLETE'))
 
     def test_synchronized_redraw_timeout_publishes_without_pty_activity_or_busy_wait(self):
         code = ("import os\nos.write(1,b'READY')\nos.read(0,1)\n"
-                "os.write(1,b'\\x1b[?2026h\\x1b[HRECOVERED\\x1b]2;held\\a')\n"
+                "os.write(1,b'\\x1b[?2026h\\x1b[HRECOVERED\\x1b[3 q')\n"
                 "os.read(0,1)\n")
         tab = self.launch('stty raw -echo; exec python3 -u -c ' + shlex.quote(code))
         wait_kind(self.peer, 10, tab)
@@ -583,7 +581,7 @@ class PreviewWorkspaceTest(unittest.TestCase):
         self.assertLess(elapsed, .75, 'a missing end marker froze the view')
         self.assertLess(cpu_time(self.daemon.pid) - before_cpu, .08, 'render gate busy-waited')
         _, payload = wait_kind(self.peer, 7)
-        self.assertEqual(records(payload)[0][5], 'held')
+        self.assertEqual(records(payload)[0][4], 3)
 
     def test_input_without_local_echo_does_not_send_an_empty_frame(self):
         tab = self.launch('stty raw -echo; printf READY; exec sleep 30')
@@ -613,7 +611,7 @@ class PreviewWorkspaceTest(unittest.TestCase):
         code = ("import os\nos.write(1,b'READY')\nos.read(0,1)\n"
                 "os.write(1,b'\\x1b[?2026h\\x1b[6n')\n"
                 "reply=b''\nwhile not reply.endswith(b'R'): reply+=os.read(0,32)\n"
-                "os.write(1,b'\\x1b[HREPLIED\\x1b[?2026l\\x1b]2;replied\\a')\n"
+                "os.write(1,b'\\x1b[HREPLIED\\x1b[?2026l\\x1b[3 q')\n"
                 "os.read(0,1)\n")
         tab = self.launch('stty raw -echo; exec python3 -u -c ' + shlex.quote(code))
         wait_kind(self.peer, 10, tab)
@@ -624,7 +622,7 @@ class PreviewWorkspaceTest(unittest.TestCase):
             if identity == tab and kind == 9 and struct.unpack_from('!I', payload)[0] == 0:
                 visible = ''.join(chr(struct.unpack_from('!I', payload, offset)[0])
                                   for offset in range(4, len(payload), 16)).startswith('REPLIED')
-            if kind == 7 and records(payload)[0][5] == 'replied':
+            if kind == 7 and records(payload)[0][4] == 3:
                 break
         self.assertTrue(visible, 'render deferral blocked the parser reply or its final frame')
 
@@ -635,7 +633,7 @@ class PreviewWorkspaceTest(unittest.TestCase):
             marker = Path(directory) / 'raw-ready'
             code = ("import os,tty\nfrom pathlib import Path\ntty.setraw(0)\n"
                     f"Path({str(marker)!r}).touch()\n"
-                    "os.read(0,1); os.write(1,b'\\x1b]2;finished\\a'); os.read(0,1)\n")
+                    "os.read(0,1); os.write(1,b'\\x1b[3 q'); os.read(0,1)\n")
             args = ['python3', '-u', '-c', code]
             payload = b''.join((number(400), number(200), number(1), number(len(args)), number(0),
                                 string('queue'), string(str(ROOT)), string(''), string(''), string(''),
@@ -662,7 +660,7 @@ class PreviewWorkspaceTest(unittest.TestCase):
                 while True:
                     send(observer, 19)
                     _, catalog = wait_kind(observer, 7)
-                    if records(catalog)[0][5] == 'finished':
+                    if records(catalog)[0][4] == 3:
                         break
                     if time.monotonic() > deadline:
                         self.fail('blocked display output prevented the no-op update')
@@ -673,7 +671,7 @@ class PreviewWorkspaceTest(unittest.TestCase):
                     frames += kind == 8
                     rows += kind == 9
                     finished += kind == 10
-                if kind == 7 and records(payload)[0][5] == 'finished':
+                if kind == 7 and records(payload)[0][4] == 3:
                     break
             self.assertEqual((frames, rows, finished), (1, 200, 1),
                              'unchanged frame corrupted queued bytes or added a redundant frame')
