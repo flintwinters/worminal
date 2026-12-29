@@ -37,7 +37,7 @@ ENGINE = ("terminal/engine.c", ENGINE_DEFAULTS, "terminal/engine_parser.c",
 CPPFLAGS = ("-I.", "-Isrc", "-Isrc/terminal", "-Isrc/workspace",
             f'-DVERSION="{VERSION}"', "-D_XOPEN_SOURCE=600")
 PACKAGES = ()
-PROBES = {"latency_echo": ()}
+PROBES = {"latency_echo": (), "gtk_memory": ("gtk+-3.0",)}
 # Version sync copies the installed daemon between devices (docs/remote-install.md), so it must run on any
 # Linux with the same CPU. A dynamically linked daemon built against a newer glibc fails to load on an older
 # peer (Ubuntu glibc 2.44 -> Debian 2.36 did), so portable builds link the daemon statically against musl. GUI

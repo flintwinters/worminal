@@ -809,6 +809,13 @@ def idle_perf(tabs: int = typer.Option(IDLE_TABS, min=1), seconds: int = typer.O
     print(json.dumps(measure_gui("idle", trials, str(tabs), str(seconds)), indent=2))
 
 
+@measure.command("memory")
+def memory_breakdown(tabs: int = typer.Option(IDLE_TABS, min=1)):
+    """Compare GTK and quiet tabs with and without GDK GL on private Xvfb."""
+    native_build.build_targets("worminal", "worminald", "build/latency_echo", "build/gtk_memory")
+    raise typer.Exit(run([sys.executable, "tests/memory_breakdown.py", str(tabs)]))
+
+
 @measure.command("resize")
 def resize_memory(cycles: int = typer.Option(10, min=1),
                   history: int = typer.Option(10000, min=0, max=100000)):

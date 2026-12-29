@@ -27,6 +27,15 @@ Raw gate samples remain under `build/checks/` in `daemon-perf-check.json`, `netw
 Review raw samples and explain any deliberate policy changes in the commit. Historical baselines can
 exceed tightened limits. Use `check perf --limits PATH` for a machine-specific policy.
 
+## Memory attribution
+
+`./manage.py measure memory` compares one and 13 quiet tabs on private Xvfb with GTK defaults and
+with `GDK_GL=disable` scoped to the second experiment. A separate GTK process measures cumulative
+anonymous memory through initialization, window creation, presentation and a label. Its difference
+from the GUI is a comparison, not a count of application allocations. `build/checks/memory-breakdown.json`
+includes resident and anonymous KiB by mapping. Anonymous pages are already included in RSS.
+The experiment excludes shells and browser content and does not change the performance gate.
+
 ## Atomic GUI updates
 
 `./manage.py check window-updates` owns the private-display handoff regressions; `--match PATTERN` selects
