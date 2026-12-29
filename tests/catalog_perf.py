@@ -5,15 +5,15 @@ import time
 
 from runtime import CHECKS
 from Xlib import X, XK, display
-from interaction_perf import painted_since
-from perf_metrics import main_cpu_time, memory, workspace_processes
-from visible_latency import launch, pixels, stop, wait_for
-from x11 import isolated_display, keypress
+from perf_metrics import main_cpu_time, memory, workspace_pid
+from visible_latency import launch, painted_since, pixels, stop, wait_for
+from x11 import isolated_display, keypress, private_session
 
 
 def measure(trials):
     with isolated_display() as env, (CHECKS / "catalog-perf.log").open("wb") as log:
-        env.update(GDK_BACKEND="x11", WORMINAL_TRACE_TIMING="1",
+        env = private_session(env, "catalog-perf")
+        env.update(XDG_STATE_HOME=str(CHECKS / "catalog-perf/state"), GDK_BACKEND="x11", WORMINAL_TRACE_TIMING="1",
                    WORMINAL_TEST_RESIZE_LINES="10000", WORMINAL_TEST_TITLES="1")
         connection = display.Display(env["DISPLAY"])
         owner = None
@@ -21,7 +21,7 @@ def measure(trials):
             owner, window, _ = launch(env, connection, "Catalog", log)
             window.set_input_focus(X.RevertToParent, X.CurrentTime)
             connection.sync()
-            workspace = workspace_processes(env)
+            daemon = workspace_pid(env)
             sequence = 0
 
             def change_title():
@@ -32,28 +32,32 @@ def measure(trials):
                 time.sleep(.025)
 
             time.sleep(.25)
-            blank = pixels(window)
+            blank = wait_for(lambda: pixels(window))
             for _ in range(5):
                 change_title()
             canvas = wait_for(lambda: pixels(window))
             if blank == canvas or not painted_since(log, 0):
                 raise RuntimeError("Missing terminal text or paint trace")
-            initial = memory({owner.pid})["pss_kib"]
+            owners = {"gui": owner.pid, "daemon": daemon}
+            initial = {name: memory({pid})["anonymous_kib"] for name, pid in owners.items()}
             for _ in range(trials):
                 offset = log.tell()
-                started = main_cpu_time(owner.pid)
+                started = {name: main_cpu_time(pid) for name, pid in owners.items()}
                 for _ in range(40):
                     change_title()
-                cpu_ms = 1000 * (main_cpu_time(owner.pid) - started)
+                sample = {f"{name}_cpu_ms": 1000 * (main_cpu_time(pid) - started[name])
+                          for name, pid in owners.items()}
                 if pixels(window) != canvas:
                     raise RuntimeError("Title changes modified the terminal canvas")
-                frontend = memory({owner.pid})["pss_kib"]
-                daemon = memory(workspace)["pss_kib_by_name"]["worminald"]
-                if min(cpu_ms, frontend, daemon) <= 0:
-                    raise RuntimeError("Missing CPU or memory measurements")
-                yield dict(gui_cpu_ms=cpu_ms, terminal_paints=painted_since(log, offset),
-                           gui_pss_kib=frontend, daemon_pss_kib=daemon,
-                           gui_growth_kib=max(0, frontend - initial))
+                for name, pid in owners.items():
+                    usage = memory({pid})
+                    anonymous = usage["anonymous_kib"]
+                    if min(sample[f"{name}_cpu_ms"], initial[name], anonymous, usage["pss_kib"]) <= 0:
+                        raise RuntimeError(f"Missing {name} CPU or memory measurements")
+                    sample[f"{name}_pss_kib"] = usage["pss_kib"]
+                    sample[f"{name}_anonymous_kib"] = anonymous
+                    sample[f"{name}_growth_kib"] = max(0, anonymous - initial[name])
+                yield dict(sample, terminal_paints=painted_since(log, offset))
         finally:
             if owner:
                 stop(owner)

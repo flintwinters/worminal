@@ -1,13 +1,17 @@
 """Fixed performance ceilings for existing release workloads; never ratchet limits automatically."""
+import hashlib
 import json
 import math
+import statistics
 import subprocess
+import sys
 from pathlib import Path
 
-from tools import daemon_perf, timing
+from tools import build, daemon_perf, timing
 from tools.paths import ROOT, CHECKS
 
 LIMITS = ROOT / "tools/perf_limits.json"
+SUITES = ("daemon", "network", "catalog")
 
 
 def number(value):
@@ -43,23 +47,30 @@ def evaluate(report, policy):
 
 def check(limits=LIMITS):
     policy = json.loads(Path(limits).read_text())
-    if policy.get("schema_version") != 1 or set(policy["suites"]) != {"daemon", "network"}:
-        raise ValueError("Expected performance limit schema 1 with daemon and network suites")
+    if policy.get("schema_version") != 1 or set(policy["suites"]) != set(SUITES):
+        raise ValueError("Expected performance limit schema 1 with daemon, network and catalog suites")
     results = {}
     destination = CHECKS / "perf-check.json"
-    for name in ("daemon", "network"):
+    suites = list(SUITES)
+    if build.headless():
+        suites.remove("catalog")
+        print(json.dumps({"suite": "catalog", "skipped": "headless build"}), flush=True)
+    for name in suites:
         budget = policy["suites"][name]
         if type(budget["trials"]) is not int or budget["trials"] < 3 or not budget["metrics"]:
             raise ValueError(f"Invalid trial count or empty performance budget: {name}")
         try:
             with timing.span(f"performance ceiling: {name}", "benchmark"):
-                report = daemon_perf.measure("check", budget["trials"], network=name == "network")
+                if name == "catalog":
+                    report = measure_catalog(budget["trials"])
+                else:
+                    report = daemon_perf.measure("check", budget["trials"], network=name == "network")
             results[name] = evaluate(report, budget)
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
             results[name] = {"passed": False, "errors": [str(error)]}
         # Preserve partial results if a later benchmark is interrupted or fails.
         destination.write_text(json.dumps({"limits": policy, "suites": results,
-                                          "passed": len(results) == 2 and
+                                          "passed": len(results) == len(suites) and
                                           all(item["passed"] for item in results.values())}, indent=2) + "\n")
         print(json.dumps({"suite": name, **results[name]}), flush=True)
     print(f"Saved {destination.relative_to(ROOT)}")
@@ -67,14 +78,12 @@ def check(limits=LIMITS):
 
 
 def measure_catalog(trials):
-    import hashlib
-    import statistics
-    import sys
-    from tools import build
     build.build_targets("worminal", "worminald", "build/latency_echo")
     script = ROOT / "tests/catalog_perf.py"
     digest = hashlib.sha256(script.read_bytes() + (ROOT / "tests/latency_echo.c").read_bytes())
     rows = json.loads(subprocess.check_output([sys.executable, script, str(trials)], cwd=ROOT))
+    if len(rows) != trials or any(row.keys() != rows[0].keys() for row in rows):
+        raise RuntimeError("Incomplete catalog measurements")
     samples = {key: [row[key] for row in rows] for key in rows[0]}
     report = {"workload_sha256": digest.hexdigest(), "unit": "metric suffix (ms, paints, KiB)",
               "trials": trials, "samples": {"current": samples},

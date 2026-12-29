@@ -85,6 +85,45 @@
       "informational_metrics": [
         "congested_frames"
       ]
+    },
+    "catalog": {
+      "workload_sha256": "f61cb87dd278efd715e178fc4366d77e98ac48cb962ab20e296272cab5c8d88c",
+      "unit": "metric suffix (ms, paints, KiB)",
+      "trials": 3,
+      "metrics": {
+        "gui_cpu_ms": {
+          "baseline": 14.741,
+          "maximum": 45
+        },
+        "daemon_cpu_ms": {
+          "baseline": 3.776,
+          "maximum": 15
+        },
+        "terminal_paints": {
+          "baseline": 0,
+          "maximum": 0
+        },
+        "gui_anonymous_kib": {
+          "baseline": 12528,
+          "maximum": 16384
+        },
+        "daemon_anonymous_kib": {
+          "baseline": 1004,
+          "maximum": 2048
+        },
+        "gui_growth_kib": {
+          "baseline": 0,
+          "maximum": 512
+        },
+        "daemon_growth_kib": {
+          "baseline": 0,
+          "maximum": 256
+        }
+      },
+      "informational_metrics": [
+        "gui_pss_kib",
+        "daemon_pss_kib"
+      ]
     }
   }
 }

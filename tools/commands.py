@@ -2,8 +2,8 @@
 
 from contextlib import chdir
 from enum import Enum
-import os
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -241,8 +241,8 @@ def run_perf_check(limits=ROOT / "tools/perf_limits.json"):
 
 @checks.command("perf")
 def check_perf(limits: Path = typer.Option(ROOT / "tools/perf_limits.json",
-                                          help="Reviewed CPU/network ceilings JSON; never updated by checks.")):
-    """Fail when warmed release daemon CPU or deterministic network measurements exceed fixed ceilings."""
+                                          help="Reviewed CPU, memory and network limits; never updated by checks.")):
+    """Enforce CPU, memory, repaint and network ceilings on release builds."""
     raise typer.Exit(run_perf_check(limits))
 
 

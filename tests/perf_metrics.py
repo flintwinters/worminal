@@ -7,11 +7,15 @@ from pathlib import Path
 
 def workspace_processes(env):
     """Include the private workspace independently of how its launcher parents the daemon."""
+    return descendants(workspace_pid(env))
+
+
+def workspace_pid(env):
     from workspace_protocol import service_pid
     with socket.socket(socket.AF_UNIX) as peer:
         peer.settimeout(3)
         peer.connect(f"\0worminal-workspace-v2-{os.getuid()}-{env['WORMINAL_SHARED_SOCKET_SCOPE']}")
-        return descendants(service_pid(peer))
+        return service_pid(peer)
 
 
 def descendants(pid):
@@ -28,8 +32,8 @@ def descendants(pid):
 
 
 def memory(pids):
-    """Summed RSS/PSS, plus PSS per process name to show which process owns a change."""
-    values = {"rss_kib": 0, "pss_kib": 0, "processes": 0, "pss_kib_by_name": {}}
+    """Sum resident, proportional and anonymous memory, with proportional totals by process name."""
+    values = {"rss_kib": 0, "pss_kib": 0, "anonymous_kib": 0, "processes": 0, "pss_kib_by_name": {}}
     for pid in sorted(pids):
         try:
             lines = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
@@ -41,6 +45,8 @@ def memory(pids):
             key, *parts = line.split()
             if key == "Rss:":
                 values["rss_kib"] += int(parts[0])
+            elif key == "Anonymous:":
+                values["anonymous_kib"] += int(parts[0])
             elif key == "Pss:":
                 values["pss_kib"] += int(parts[0])
                 by_name = values["pss_kib_by_name"]

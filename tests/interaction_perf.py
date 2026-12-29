@@ -20,7 +20,7 @@ from rich.console import Console
 from rich.table import Table
 
 from perf_metrics import cpu_time, descendants, main_cpu_time, memory
-from visible_latency import capture_failure, launch, ready, stop, summarize, wait_for
+from visible_latency import capture_failure, launch, painted_since, ready, stop, summarize, wait_for
 from x11 import close_window, isolated_display, keypress
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,11 +43,6 @@ def measure(action, visible, window):
         capture_failure(window)
         raise
     return (time.monotonic_ns() - started) / 1e6
-
-
-def painted_since(log, offset):
-    return sum(line.startswith(b"worminal-timing paint ")
-               for line in Path(log.name).read_bytes()[offset:].splitlines())
 
 
 def sample(executable, samples, log, pace_ms, tabs):

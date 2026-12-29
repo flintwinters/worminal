@@ -62,6 +62,11 @@ def image_bytes(image):
     return data.encode("utf-8") if isinstance(data, str) else data
 
 
+def painted_since(log, offset):
+    return sum(line.startswith(b"worminal-timing paint ")
+               for line in Path(log.name).read_bytes()[offset:].splitlines())
+
+
 def pixels(window):
     """The central quarter of the window's on-screen part, or None while a resize races the capture."""
     size = window.get_geometry()

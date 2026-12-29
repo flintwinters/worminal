@@ -5,26 +5,22 @@ Build, test, install and runtime preparation are indexed in [development.md](dev
 
 ## Performance ceilings
 
-`./manage.py check perf` runs the existing warmed release daemon CPU and deterministic network workloads,
-then fails if any median exceeds its fixed maximum in `tools/perf_limits.json`. It also runs in the native
-phase of full `check` and `check headless`, and before every `check python` run, including filtered selections.
-Each entrypoint runs the gate once before Python workers start. Reports and raw samples remain in
-`build/checks/daemon-perf-check.json`,
-`network-perf-check.json` and `perf-check.json`, including failed budget results. These fixed filenames are
-replaced on the next run; preserve them before another run when investigating a regression.
+`./manage.py check perf` enforces the reviewed medians in `tools/perf_limits.json`. Full checks and
+`check python` run the gate before Python workers start. Headless builds run the daemon and network
+workloads only. The combined result is in `build/checks/perf-check.json`. Preserve reports before rerunning.
 
-CPU ceilings use thread CPU time per operation, not build/test wall time. The queue and catalog ceilings retain
-initial machine-variation headroom; the full-frame ceiling has been tightened through measured optimizations.
-Historical baseline observations may exceed a newly tightened ceiling; they are evidence, not acceptance limits. Network
-ceilings equal the three-trial deterministic baseline: traffic, peak queue size, modeled frame age and tail drain
-time. Frame count is informational because fewer frames alone does not prove better performance. Neither suite
-measures GUI, real SSH latency or physical presentation.
+- `measure daemon --label NAME --trials 7` measures CPU time per operation for queues, catalogs and frames.
+- `measure network --label NAME --trials 3` models traffic, queue size, frame age and drain time.
+  Frame counts are informational because fewer frames can also mean dropped delivery.
+- `measure catalog` drives 40 acknowledged title changes per trial through a private PTY and GTK on Xvfb
+  with 10,000 lines of output. It verifies stable terminal pixels, counts paints and measures each owner's
+  main-thread CPU time, anonymous resident memory and growth since warmup. PSS is reported separately
+  because it varies with other processes sharing libraries. This measures software rendering only.
 
-Limits never update automatically. Investigate failures before changing a ceiling. To review a deliberate change,
-run `measure daemon --label NAME --trials 7` and `measure network --label NAME --trials 3`, inspect their retained samples,
-then explicitly edit the baseline values, maxima and workload hashes with an explanation in the commit. Workload
-hash or unit changes, missing/invalid samples and new metrics without a budget decision fail closed. Use
-`check perf --limits PATH` for a reviewed machine-specific policy; ordinary checks always use the checked-in file.
+Raw gate samples remain under `build/checks/` in `daemon-perf-check.json`, `network-perf-check.json`
+and `catalog-perf.json`. Workload or unit changes, invalid samples and unreviewed metrics fail the gate.
+Review raw samples and explain any deliberate policy changes in the commit. Historical baselines can
+exceed tightened limits. Use `check perf --limits PATH` for a machine-specific policy.
 
 ## Atomic GUI updates
 

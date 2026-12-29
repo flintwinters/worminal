@@ -51,7 +51,8 @@ versions never upgrade. `worminald update` installs a newer GitHub release (publ
 `manage.py release`) through the same bootstrap. Release daemons build `--portable`, linking musl statically so sync works across
 distributions; default native builds link glibc. Sync failures notify the desktop. Tests target the current Rust app
 and C engine, without historical application builds.
-Full checks enforce reviewed daemon CPU and network performance ceilings; never raise them automatically.
+Full checks enforce reviewed [CPU, memory, repaint and network ceilings](docs/testing.md#performance-ceilings).
+Never raise them automatically.
 
 Read [development.md](docs/development.md) for build/test/install workflows and [testing.md](docs/testing.md) for
 private test workers. Use only project-local test runtimes and private displays; never inject into the desktop or

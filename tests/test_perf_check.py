@@ -15,6 +15,7 @@ from runtime import CHECKS
 
 class PerfCheckTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(perf_check.build, "headless", return_value=False))
         self.policy = {"workload_sha256": "fixture", "unit": "ns", "trials": 3,
                        "metrics": {"cost": {"baseline": 8, "maximum": 10}}, "informational_metrics": []}
         self.report = {"workload_sha256": "fixture", "unit": "ns", "trials": 3,
@@ -55,8 +56,9 @@ class PerfCheckTests(unittest.TestCase):
             directory = Path(directory)
             limits = directory / "limits.json"
             limits.write_text(json.dumps({"schema_version": 1,
-                              "suites": {name: self.policy for name in ("daemon", "network")}}))
+                              "suites": {name: self.policy for name in perf_check.SUITES}}))
             with patch.object(perf_check, "CHECKS", directory), patch.object(
+                    perf_check, "measure_catalog", return_value=self.report), patch.object(
                     perf_check.daemon_perf, "measure", side_effect=[
                         subprocess.CalledProcessError(1, ["benchmark"]), self.report]) as measure:
                 self.assertEqual(perf_check.check(limits), 1)
@@ -64,11 +66,12 @@ class PerfCheckTests(unittest.TestCase):
             saved = json.loads((directory / "perf-check.json").read_text())
             self.assertFalse(saved["passed"])
             self.assertTrue(saved["suites"]["network"]["passed"])
+            self.assertTrue(saved["suites"]["catalog"]["passed"])
             self.assertEqual(json.loads(limits.read_text()), saved["limits"])
 
     def test_checked_in_policy_has_nonempty_reviewed_limits(self):
         policy = json.loads(perf_check.LIMITS.read_text())
-        self.assertEqual(set(policy["suites"]), {"daemon", "network"})
+        self.assertEqual(set(policy["suites"]), {"daemon", "network", "catalog"})
         for suite in policy["suites"].values():
             self.assertTrue(suite["metrics"])
             for budget in suite["metrics"].values():
@@ -81,10 +84,11 @@ class PerfCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="perf-cli-", dir=CHECKS) as directory:
             directory = Path(directory)
             limits = directory / "limits.json"
-            policy = {"schema_version": 1, "suites": {name: self.policy for name in ("daemon", "network")}}
+            policy = {"schema_version": 1, "suites": {name: self.policy for name in perf_check.SUITES}}
             limits.write_text(json.dumps(policy))
             self.report["medians"]["current"]["cost"] = 11
             with patch.object(perf_check, "CHECKS", directory), patch.object(
+                    perf_check, "measure_catalog", return_value=self.report), patch.object(
                     perf_check.daemon_perf, "measure", return_value=self.report):
                 result = CliRunner().invoke(manage.app, ["check", "perf", "--limits", str(limits)])
             self.assertEqual(result.exit_code, 1, result.output)
@@ -92,6 +96,20 @@ class PerfCheckTests(unittest.TestCase):
             self.assertFalse(saved["passed"])
             self.assertEqual(saved["suites"]["daemon"]["metrics"]["cost"]["observed"], 11)
             self.assertEqual(json.loads(limits.read_text()), policy)
+
+    def test_catalog_cpu_paints_and_memory_each_block_regressions(self):
+        budget = json.loads(perf_check.LIMITS.read_text())["suites"]["catalog"]
+        baseline = {key: item["baseline"] for key, item in budget["metrics"].items()}
+        for key in ("gui_cpu_ms", "daemon_cpu_ms", "terminal_paints", "gui_anonymous_kib",
+                    "daemon_anonymous_kib", "gui_growth_kib", "daemon_growth_kib"):
+            with self.subTest(metric=key):
+                values = baseline | {key: budget["metrics"][key]["maximum"] + 1}
+                samples = {name: [value] * budget["trials"] for name, value in values.items()}
+                report = budget | {"medians": {"current": values}, "samples": {"current": samples}}
+                result = perf_check.evaluate(report, budget)
+                self.assertFalse(result["passed"])
+                self.assertEqual(len(result["errors"]), 1)
+                self.assertFalse(result["metrics"][key]["passed"])
 
     def test_native_phase_propagates_performance_failure(self):
         import manage
