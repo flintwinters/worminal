@@ -607,15 +607,7 @@ impl Service {
             return self.merge_catalog(serial, catalog, now);
         }
         let position = self.master_position(serial).unwrap();
-        let index = (packet.tab != 0)
-            .then(|| {
-                self.tabs.iter().position(|tab| {
-                    tab.remote
-                        .as_ref()
-                        .is_some_and(|remote| remote.master == serial && remote.id == packet.tab)
-                })
-            })
-            .flatten();
+        let index = self.remote_index(serial, packet.tab);
         match packet.kind {
             WIRE_WORP => {
                 if let Some((client, tab)) = self.masters[position].detached_opens.pop_front() {
@@ -741,13 +733,20 @@ impl Service {
         }
     }
 
-    /// The local record of master `serial`'s tab `id`, appended when new (the `bool`).
-    fn remote_record(&mut self, serial: u64, id: u32, title: &[u8]) -> io::Result<(usize, bool)> {
-        if let Some(index) = self.tabs.iter().position(|tab| {
+    fn remote_index(&self, serial: u64, id: u32) -> Option<usize> {
+        if id == 0 {
+            return None;
+        }
+        self.tabs.iter().position(|tab| {
             tab.remote
                 .as_ref()
                 .is_some_and(|remote| remote.master == serial && remote.id == id)
-        }) {
+        })
+    }
+
+    /// The local record of master `serial`'s tab `id`, appended when new (the `bool`).
+    fn remote_record(&mut self, serial: u64, id: u32, title: &[u8]) -> io::Result<(usize, bool)> {
+        if let Some(index) = self.remote_index(serial, id) {
             return Ok((index, false));
         }
         let host = self.masters[self.master_position(serial).unwrap()]
