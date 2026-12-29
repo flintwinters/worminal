@@ -333,6 +333,8 @@ class LayoutRestoreTest(unittest.TestCase):
                'GDK_BACKEND': 'x11', 'GIO_USE_VFS': 'local', 'SHELL': str(script)}
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         env.pop('WAYLAND_DISPLAY', None)
+        env['XDG_CONFIG_HOME'] = str(base / 'config')
+        stack.enter_context(service(env))
         state = Path(env['XDG_STATE_HOME']) / 'worminal'
         xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
         log = stack.enter_context((base / 'owner.log').open('wb'))
@@ -346,7 +348,7 @@ class LayoutRestoreTest(unittest.TestCase):
     def test_a_window_update_keeps_the_split_and_the_new_windows_keep_saving(self):
         """The update swaps each window for one in a new process; the split must survive the swap."""
         from Xlib import X, display
-        with (isolated_display() as shown, profile(shown) as env, service(env),
+        with (isolated_display() as shown, profile(shown) as env,
               tempfile.TemporaryDirectory(prefix='layout-update-', dir=CHECKS) as directory,
               ExitStack() as stack):
             base, env, state, xdo = self.update_owner(stack, directory, env)
@@ -405,7 +407,7 @@ class LayoutRestoreTest(unittest.TestCase):
         """A real update restarts the daemon as the new window opens, before that window has saved anything: the
         window must still rebuild its layout when the daemon is back, not stay one pane."""
         from Xlib import X, display
-        with (isolated_display() as shown, profile(shown) as env, service(env),
+        with (isolated_display() as shown, profile(shown) as env,
               tempfile.TemporaryDirectory(prefix='layout-update-', dir=CHECKS) as directory,
               ExitStack() as stack):
             base, env, state, xdo = self.update_owner(stack, directory, env)
