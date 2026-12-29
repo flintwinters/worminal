@@ -2,6 +2,7 @@
 
 import os
 import socket
+import time
 from pathlib import Path
 
 
@@ -54,9 +55,37 @@ def memory(pids):
     return values
 
 
+def _process_stat(pid):
+    fields = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()
+    cpu = (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    return cpu, int(fields[19]), int(fields[17]), int(fields[20]) // 1024
+
+
 def cpu_time(pid):
-    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    return _process_stat(pid)[0]
+
+
+def sample_resources(pids, seconds):
+    """Count each surviving process once, including CPU spent in its worker threads."""
+    initial = {}
+    for pid in sorted(set(pids)):
+        try:
+            initial[pid] = _process_stat(pid), time.monotonic()
+        except OSError:
+            continue
+    time.sleep(seconds)
+    samples = {}
+    for pid, ((before, start, _, _), when) in initial.items():
+        try:
+            usage = memory({pid})
+            cpu, identity, threads, virtual = _process_stat(pid)
+            elapsed = time.monotonic() - when
+        except OSError:
+            continue
+        if identity == start and usage["processes"]:
+            samples[pid] = dict(usage, cpu_percent=100 * (cpu - before) / elapsed,
+                                threads=threads, virtual_kib=virtual)
+    return samples
 
 
 def main_thread_times(pid):

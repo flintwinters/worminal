@@ -447,10 +447,22 @@ def heap(pid: int = typer.Argument(..., min=1, help="Local profiling daemon or m
 
 
 @inspect.command("running")
-def running(prefix: Path = typer.Option("/usr/local", help="Installation prefix whose live processes to classify.")):
+def running(prefix: Path = typer.Option("/usr/local", help="Installation prefix to inspect."),
+            seconds: float = typer.Option(0, min=0, help="Also sample CPU and memory for this many seconds.")):
     """Report which live Worminal processes run the installed files."""
     from tools import running as live
-    live.report(str(prefix))
+    records = live.report(str(prefix))
+    if seconds and records:
+        sys.path.insert(0, str(ROOT / "tests"))
+        from perf_metrics import sample_resources
+        samples = sample_resources([record["pid"] for record in records], seconds)
+        typer.echo("     PID   CPU%  VIRT MiB   RES MiB   PSS MiB  Threads")
+        for pid, sample in samples.items():
+            typer.echo(f"{pid:8} {sample['cpu_percent']:6.2f} {sample['virtual_kib']/1024:9.1f} "
+                       f"{sample['rss_kib']/1024:9.1f} {sample['pss_kib']/1024:9.1f} {sample['threads']:8}")
+        cpu = sum(sample["cpu_percent"] for sample in samples.values())
+        pss = sum(sample["pss_kib"] for sample in samples.values())
+        typer.echo(f"{len(samples)} sampled processes used {cpu:.2f}% of one CPU and {pss/1024:.1f} MiB PSS.")
 
 
 @setup.command("media")

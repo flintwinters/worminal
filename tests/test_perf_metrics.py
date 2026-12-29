@@ -10,11 +10,22 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from perf_metrics import descendants, memory, startup_usage
+from perf_metrics import descendants, memory, sample_resources, startup_usage
 from visible_latency import ready
 
 
 class PerfMetricsTests(unittest.TestCase):
+    def test_resource_sample_counts_each_live_process_once(self):
+        pid = os.getpid()
+        samples = sample_resources([pid, pid, -1], 0.01)
+        self.assertEqual(list(samples), [pid])
+        sample = samples[pid]
+        self.assertGreaterEqual(sample["cpu_percent"], 0)
+        self.assertGreaterEqual(sample["threads"], 1)
+        self.assertGreaterEqual(sample["virtual_kib"], sample["rss_kib"])
+        self.assertGreaterEqual(sample["rss_kib"], sample["pss_kib"])
+        self.assertGreater(sample["pss_kib"], 0)
+
     def test_binary_and_utf8_decoded_pixels_are_sampled_without_corruption(self):
         window = Mock()
         window.get_geometry.return_value = SimpleNamespace(width=400, height=300)

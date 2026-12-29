@@ -80,7 +80,10 @@ regular-user build with `sudo -n ./manage.py install --prefix /usr/local --skip-
 into ~/.local. `check install` validates a staged installation; `check install --installed` checks installed files,
 modes, SSH/browser operation and actual module paths on private displays. Running owners retain mapped code and
 hand off by themselves. `manage.py inspect running` classifies live processes against
-the installed files (`update` prints it); run it before claiming a change is active. `manage.py update` is the
+the installed files (`update` prints it); run it before claiming a change is active.
+Add `--seconds 5` to sample CPU and memory once per process. PSS divides shared pages among their users.
+Totals cover the listed Worminal processes and exclude SSH, shells and WebKit helpers.
+`manage.py update` is the
 one-command flow and needs no manual preparation: it takes a per-checkout lock, releases tmpfs left by aborted runs,
 and `setup` prepares audio and Weston under
 `build/dependencies`. If it still stops, fix the cause in that flow rather than around it. Inventory commands record

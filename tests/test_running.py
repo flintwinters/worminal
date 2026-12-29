@@ -19,14 +19,14 @@ class RunningTest(unittest.TestCase):
             prefix = Path(directory).resolve()
             (prefix / "bin").mkdir()
             installed = prefix / "bin/worminald"
-            shutil.copy2(os.path.realpath(sys.executable), installed)
-            child = subprocess.Popen([str(installed), "-c", "import time; time.sleep(60)"])
+            shutil.copy2(shutil.which("sleep"), installed)
+            child = subprocess.Popen([str(installed), "60"])
             try:
                 def mine():
                     return [r for r in running.processes(str(prefix)) if r["pid"] == child.pid]
                 self.assertTrue(mine()[0]["current"])
                 # Atomic replacement, exactly as the installer publishes: the child keeps the old inode.
-                shutil.copy2(os.path.realpath(sys.executable), prefix / "bin/new")
+                shutil.copy2(shutil.which("sleep"), prefix / "bin/new")
                 os.replace(prefix / "bin/new", installed)
                 record = mine()[0]
                 self.assertFalse(record["current"])
