@@ -38,7 +38,13 @@ impl Shortcut {
 }
 
 impl Page {
-    pub(super) fn update_metadata(&mut self, record: &Record) -> bool {
+    pub(super) fn location_changed(&self, record: &Record) -> bool {
+        self.directory != record.directory
+            || self.ssh_user != record.ssh_user
+            || self.host != record.host
+    }
+
+    pub(super) fn update_metadata(&mut self, record: &Record, location_changed: bool) -> bool {
         let busy = record.mode & MODE_BUSY != 0;
         let background_job = record.mode & MODE_BACKGROUND_JOB != 0;
         let title_changed =
@@ -51,9 +57,11 @@ impl Page {
             || (record.browser && title_changed);
         self.busy = busy;
         self.background_job = background_job;
-        self.directory.clone_from(&record.directory);
-        self.ssh_user.clone_from(&record.ssh_user);
-        self.host.clone_from(&record.host);
+        if location_changed {
+            self.directory.clone_from(&record.directory);
+            self.ssh_user.clone_from(&record.ssh_user);
+            self.host.clone_from(&record.host);
+        }
         strip_changed
     }
 }

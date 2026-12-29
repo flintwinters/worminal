@@ -207,6 +207,9 @@ impl Terminal {
         let damage = {
             let mut state = self.0.state.borrow_mut();
             let changed = state.mode ^ mode;
+            if changed == 0 && state.cursor == cursor && !palette_changed {
+                return;
+            }
             let cursor_changed = state.cursor != cursor || changed & MODE_HIDE != 0;
             state.mode = mode;
             state.cursor = cursor;

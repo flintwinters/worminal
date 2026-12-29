@@ -491,6 +491,9 @@ impl App {
     }
     fn message(&self, message: Option<&str>) {
         self.status_deadline.set(None);
+        if message.is_none() && !self.status.get_visible() {
+            return;
+        }
         self.status.set_text(message.unwrap_or(""));
         self.status.set_visible(message.is_some());
     }
@@ -678,7 +681,7 @@ impl App {
         browser: bool,
         url: &str,
         notebook: &gtk::Notebook,
-    ) -> io::Result<Page> {
+    ) -> io::Result<()> {
         let palette = Rc::new(RefCell::new(Palette::default()));
         let terminal = if browser {
             None
@@ -728,7 +731,7 @@ impl App {
         notebook.append_page(&page.widget, Some(&page.label));
         page.widget.show_all();
         page.label.show();
-        Ok(page)
+        Ok(())
     }
     #[expect(
         clippy::too_many_lines,
@@ -760,9 +763,10 @@ impl App {
             .borrow()
             .iter()
             .filter(|page| {
-                !records
-                    .iter()
-                    .any(|record| record.id == page.id && record.browser == page.browser)
+                order_changed
+                    && !records
+                        .iter()
+                        .any(|record| record.id == page.id && record.browser == page.browser)
             })
             .cloned()
             .collect();
@@ -782,19 +786,35 @@ impl App {
                 .retain(|current| current.id != page.id);
         }
         browser_views::release_unused_profile();
-        for record in &records {
-            let existing = self
-                .pages
-                .borrow()
-                .iter()
-                .find(|page| page.id == record.id)
-                .cloned();
-            // Catalog updates carry observed directory changes; do not re-record unchanged tabs on every update.
-            let changed = existing.as_ref().is_none_or(|page| {
-                page.directory != record.directory
-                    || page.ssh_user != record.ssh_user
-                    || page.host != record.host
-            });
+        for (index, record) in records.iter().enumerate() {
+            let mut pages = self.pages.borrow_mut();
+            let position = if pages.get(index).is_some_and(|page| page.id == record.id) {
+                Some(index)
+            } else {
+                pages.iter().position(|page| page.id == record.id)
+            };
+            let page = if let Some(position) = position {
+                &mut pages[position]
+            } else {
+                drop(pages);
+                let notebook = homes
+                    .of(record.id)
+                    .map_or_else(|| self.notebook(), |pane| pane.notebook.clone());
+                self.new_page(record.id, record.browser, &record.url, &notebook)?;
+                pages = self.pages.borrow_mut();
+                let Some(page) = pages.iter_mut().find(|page| page.id == record.id) else {
+                    continue;
+                };
+                page
+            };
+            let changed = position.is_none() || page.location_changed(record);
+            let palette_changed = page.palette.borrow_mut().apply(&record.colors);
+            refresh |= page.update_metadata(record, changed);
+            let url_changed = record.browser && (position.is_none() || page.url != record.url);
+            refresh |= changed || palette_changed || url_changed;
+            let terminal = page.terminal.clone();
+            let browser = (page.browser && (url_changed || palette_changed)).then(|| page.clone());
+            drop(pages);
             if changed && !record.browser {
                 if let Some(target) = worminal_workspace::bookmarks::Target::terminal(
                     &record.directory,
@@ -808,39 +828,19 @@ impl App {
                     }
                 }
             }
-            let page = if let Some(page) = existing {
-                page
-            } else {
-                let notebook = homes
-                    .of(record.id)
-                    .map_or_else(|| self.notebook(), |pane| pane.notebook.clone());
-                self.new_page(record.id, record.browser, &record.url, &notebook)?
-            };
-            let palette_changed = page.palette.borrow_mut().apply(&record.colors);
-            refresh |= changed || palette_changed || (record.browser && page.url != record.url);
-            if let Some(terminal) = &page.terminal {
+            if let Some(terminal) = terminal {
                 terminal.configure(record.mode, record.cursor, palette_changed);
             }
-            if record.browser {
+            if let Some(page) = browser {
                 if palette_changed {
                     if let Some(view) = page.view.borrow().as_ref() {
                         view.background(page.palette.borrow().color(259));
                     }
                 }
                 self.browser_metadata(record);
-            }
-            page.widget.set_tooltip_text(if record.browser {
-                Some(worminal_workspace::browser_target::display_url(&record.url))
-            } else {
-                None
-            });
-            if let Some(page) = self
-                .pages
-                .borrow_mut()
-                .iter_mut()
-                .find(|page| page.id == record.id)
-            {
-                refresh |= page.update_metadata(record);
+                page.widget.set_tooltip_text(Some(
+                    worminal_workspace::browser_target::display_url(&record.url),
+                ));
             }
         }
         if order_changed {
@@ -888,29 +888,32 @@ impl App {
         if chosen == 0 {
             chosen = self.pages.borrow().first().map_or(0, |page| page.id);
         }
-        let page = self
+        let selected = self
             .pages
             .borrow()
             .iter()
             .find(|page| page.id == chosen)
-            .cloned();
-        if let Some(page) = page {
+            .map(|page| {
+                (
+                    page.title.clone(),
+                    initial_claim && (!page.browser || page.view.borrow().is_some()),
+                )
+            });
+        if let Some((title, reclaim)) = selected {
             self.clear_message();
             // Reclaim terminal controllers after reconnect, but preserve the existing local browser owner.
             // A mirror must not pull its live DOM into another window just because its socket was replaced.
-            let changed = self.active.get() != chosen
-                || requested != 0
-                || replaced_active
-                || (initial_claim && (!page.browser || page.view.borrow().is_some()));
+            let changed =
+                self.active.get() != chosen || requested != 0 || replaced_active || reclaim;
             if order_changed || changed {
                 self.syncing.set(true);
-                self.show_page(page.id);
+                self.show_page(chosen);
                 self.syncing.set(false);
             }
             if changed {
                 self.activate(chosen);
-            } else {
-                self.window.set_title(&page.title);
+            } else if self.window.title().as_deref() != Some(title.as_str()) {
+                self.window.set_title(&title);
             }
         } else if closed != 0 && self.awaited.borrow().is_none() && link.pending_tabs.get() == 0 {
             // A window still waiting for a master's tabs keeps open while the other hosts' tabs close.
@@ -935,7 +938,9 @@ impl App {
         if refresh || initial_claim || reconnected {
             self.refresh_tabs();
         }
-        window_state::changed();
+        if refresh || initial_claim || reconnected || active != self.active.get() {
+            window_state::changed();
+        }
         Ok(())
     }
 }
