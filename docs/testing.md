@@ -3,6 +3,9 @@
 Build, test, install and runtime preparation are indexed in [development.md](development.md) and
 `./manage.py --help`. Tests exercise the current application; historical records live under [history](history/).
 
+Private X11 sessions expose the selected tab and cursor style through `tests/x11.py`. The window title
+stays `worminal` across terminal output, tab switches and browser navigation.
+
 ## Performance ceilings
 
 `./manage.py check perf` enforces the reviewed medians in `tools/perf_limits.json`. Full checks and
@@ -12,11 +15,10 @@ workloads only. The combined result is in `build/checks/perf-check.json`. Preser
 - `measure daemon --label NAME --trials 7` measures CPU time per operation for queues, catalogs and frames.
 - `measure network --label NAME --trials 3` models traffic, queue size, frame age and drain time.
   Frame counts are informational because fewer frames can also mean dropped delivery.
-- `measure catalog` drives 40 acknowledged title changes per trial through a private PTY and GTK on Xvfb
-  with 10,000 lines of output. It verifies stable terminal pixels, counts paints and measures each owner's
-  main-thread CPU time, anonymous resident memory and growth since warmup. PSS is reported separately
-  because it varies with other processes sharing libraries. Use `--pty-only` to isolate output from keyboard
-  handling. Both modes report CPU totals for 40 changes, separate from display latency.
+- `measure catalog` issues 40 title requests after 10,000 lines on private Xvfb, first through keyboard input
+  and then directly through the PTY. Each request must leave the window title and canvas unchanged. A terminal
+  status reply confirms processing. Reports include main-thread CPU totals and paints for both runs, plus
+  anonymous resident memory, growth and informational PSS. Use `--pty-only` to skip keyboard input.
 
 Raw gate samples remain under `build/checks/` in `daemon-perf-check.json`, `network-perf-check.json`
 and `catalog-perf.json`. Workload or unit changes, invalid samples and unreviewed metrics fail the gate.

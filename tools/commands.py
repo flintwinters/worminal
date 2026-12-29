@@ -796,7 +796,7 @@ def browser_perf(trials: int = typer.Option(5, min=1),
 @measure.command("catalog")
 def catalog_perf(trials: int = typer.Option(3, min=1),
                  pty_only: bool = typer.Option(False, "--pty-only", help="Trigger PTY output without keyboard events.")):
-    """Measure GUI redraws, CPU and memory during terminal title changes on private Xvfb."""
+    """Measure GUI redraws, CPU and memory during ignored title requests on private Xvfb."""
     from tools.perf_check import measure_catalog
     print(json.dumps(measure_catalog(trials, pty_only), indent=2))
 

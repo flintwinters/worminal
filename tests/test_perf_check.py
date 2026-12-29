@@ -100,8 +100,7 @@ class PerfCheckTests(unittest.TestCase):
     def test_catalog_cpu_paints_and_memory_each_block_regressions(self):
         budget = json.loads(perf_check.LIMITS.read_text())["suites"]["catalog"]
         baseline = {key: item["baseline"] for key, item in budget["metrics"].items()}
-        for key in ("gui_cpu_ms", "daemon_cpu_ms", "terminal_paints", "gui_anonymous_kib",
-                    "daemon_anonymous_kib", "gui_growth_kib", "daemon_growth_kib"):
+        for key in baseline:
             with self.subTest(metric=key):
                 values = baseline | {key: budget["metrics"][key]["maximum"] + 1}
                 samples = {name: [value] * budget["trials"] for name, value in values.items()}

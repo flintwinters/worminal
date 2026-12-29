@@ -87,16 +87,16 @@
       ]
     },
     "catalog": {
-      "workload_sha256": "19ea47fb4c17ab0fabe73ad9148741e21c3e82332b1e71a1ee523233d3ef154a",
+      "workload_sha256": "8dc91025a86fd55b4cb4c45b6b6529d55bde3a81b701f348dd0d0425a8482b55",
       "unit": "metric suffix (ms, paints, KiB)",
       "trials": 3,
       "metrics": {
         "gui_cpu_ms": {
-          "baseline": 14.741,
+          "baseline": 9.112,
           "maximum": 39
         },
         "daemon_cpu_ms": {
-          "baseline": 3.776,
+          "baseline": 3.688,
           "maximum": 15
         },
         "terminal_paints": {
@@ -108,7 +108,7 @@
           "maximum": 16384
         },
         "daemon_anonymous_kib": {
-          "baseline": 1004,
+          "baseline": 1044,
           "maximum": 2048
         },
         "gui_growth_kib": {
@@ -118,6 +118,18 @@
         "daemon_growth_kib": {
           "baseline": 0,
           "maximum": 256
+        },
+        "pty_gui_cpu_ms": {
+          "baseline": 0.0324,
+          "maximum": 0.99
+        },
+        "pty_daemon_cpu_ms": {
+          "baseline": 2.469,
+          "maximum": 10
+        },
+        "pty_terminal_paints": {
+          "baseline": 0,
+          "maximum": 0
         }
       },
       "informational_metrics": [

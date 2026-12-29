@@ -46,8 +46,10 @@ main(int argc, char **argv)
 	int echo_length = 9;
 	int initial = 1;
 	const char *titles = getenv("WORMINAL_TEST_TITLES");
-	int input = titles && *titles == '/' ? open(titles, O_RDONLY) : STDIN_FILENO;
-	if (input < 0 || input >= FD_SETSIZE) return 1;
+	const char *trigger = getenv("WORMINAL_TEST_TRIGGER");
+	int input = trigger ? open(trigger, O_RDONLY) : STDIN_FILENO;
+	int ack = titles ? open(titles, O_WRONLY) : -1;
+	if (input < 0 || input >= FD_SETSIZE || (titles && ack < 0)) return 1;
 	unsigned int sequence = 0;
 	struct sigaction action = {.sa_handler = resize};
 	sigset_t blocked, previous;
@@ -103,8 +105,14 @@ main(int argc, char **argv)
 				initial = 0;
 			}
 			char title[64];
-			int length = snprintf(title, sizeof(title), "\033]2;Catalog %u\007", ++sequence);
+			int length = snprintf(title, sizeof(title), "\033]2;Catalog %u\007\033[5n", ++sequence);
 			if (write(1, title, length) != length) return 1;
+			const char reply[] = "\033[0n";
+			for (size_t i = 0; i < sizeof(reply) - 1; i++) {
+				char byte;
+				if (read(STDIN_FILENO, &byte, 1) != 1 || byte != reply[i]) return 1;
+			}
+			if (write(ack, "x", 1) != 1) return 1;
 			continue;
 		}
 		initial = 0;
