@@ -158,6 +158,9 @@ impl Service {
 
     /// `Focus` makes a window display one tab (`Pane` adds to the shown ones): mark it shown and every other tab it controls hidden.
     pub fn show(&mut self, index: usize, client: ClientId) {
+        if let Some(view) = self.clients.get_mut(&client) {
+            view.focused_tab = Some(self.tabs[index].id);
+        }
         for (position, tab) in self.tabs.iter_mut().enumerate() {
             if tab.controller == Some(client) {
                 tab.shown = position == index;
@@ -179,31 +182,13 @@ impl Service {
         }
     }
 
-    /// Where a tab `client` opens goes: right after the tab its window shows, past that tab's title group, so
-    /// terminal and browser tabs opened from a view land beside it. Headless opens (`None`) append. A new
-    /// terminal inherits the shown tab's directory, so it joins that group rather than waiting at the end for a
-    /// title change that never comes (the label is already settled at creation).
-    pub(crate) fn beside_shown(&self, client: Option<ClientId>) -> usize {
-        let active = client.and_then(|client| {
-            self.tabs
-                .iter()
-                .position(|tab| tab.shown && tab.controller == Some(client))
-        });
-        active.map_or(self.tabs.len(), |index| {
-            let mut position = index + 1;
-            if worminal_config::get().group_tabs_by_title {
-                if let Some(group) = self.tabs[index].group() {
-                    while self
-                        .tabs
-                        .get(position)
-                        .is_some_and(|next| next.group().as_ref() == Some(&group))
-                    {
-                        position += 1;
-                    }
-                }
-            }
-            position
-        })
+    pub(crate) fn insert_tab(&mut self, tab: Tab, client: Option<ClientId>) -> usize {
+        let index = client
+            .and_then(|id| self.clients.get(&id)?.focused_tab)
+            .and_then(|id| self.index(id))
+            .map_or(self.tabs.len(), |index| index + 1);
+        self.tabs.insert(index, tab);
+        self.regroup_tab(index)
     }
 
     pub fn open_terminal(
@@ -218,16 +203,14 @@ impl Service {
                 "Program or working directory could not be opened.",
             ));
         }
-        let position = self.beside_shown(client);
-        self.tabs.insert(position, tab);
+        let position = self.insert_tab(tab, client);
         self.restored_launch = false;
         Ok(position)
     }
 
     pub fn open_browser(&mut self, url: Vec<u8>, client: Option<ClientId>) -> io::Result<u32> {
         let id = self.new_id()?;
-        let position = self.beside_shown(client);
-        self.tabs.insert(position, Tab::browser(id, url));
+        self.insert_tab(Tab::browser(id, url), client);
         self.restored_launch = false;
         Ok(id)
     }
@@ -289,7 +272,7 @@ impl Service {
     /// The tab takes `position` (clamped), shifting those between. Shown/controller state is per tab, not per slot.
     /// A position between two members of a title group the tab is not in is refused: drags never cross hosts,
     /// and never split a group unless `worminal.break_up_tab_groups` allows it.
-    pub fn reorder(&mut self, index: usize, position: usize) {
+    pub fn reorder(&mut self, index: usize, position: usize) -> usize {
         let tab = self.tabs.remove(index);
         let position = position.min(self.tabs.len());
         let group = |i: usize| self.tabs.get(i).and_then(Tab::group);
@@ -303,12 +286,21 @@ impl Service {
                 group(position).as_ref() == Some(&before)
                     && (before.0 != host || (!breaking && own.as_ref() != Some(&before)))
             });
-        self.tabs
-            .insert(if refused { index } else { position }, tab);
+        let position = if refused { index } else { position };
+        self.tabs.insert(position, tab);
+        position
     }
 
-    /// Where a tab whose label changed belongs: beside the nearest tab of its group, unless
-    /// a neighbour already is one. The position is for `reorder`.
+    fn regroup_tab(&mut self, index: usize) -> usize {
+        if !worminal_config::get().group_tabs_by_title {
+            return index;
+        }
+        match self.group_position(index) {
+            Some(position) => self.reorder(index, position),
+            None => index,
+        }
+    }
+
     fn group_position(&self, index: usize) -> Option<usize> {
         let group = self.tabs[index].group();
         let same = |i: &usize| *i != index && self.tabs[*i].group() == group;
@@ -328,7 +320,6 @@ impl Service {
             })
             .flatten();
         let Some(nearest) = nearest else {
-            // A renamed member can split its former group even when its new label has no match.
             let before = index.checked_sub(1).and_then(|i| self.tabs.get(i))?;
             let after = self.tabs.get(index + 1)?;
             let previous = before.group();
@@ -355,21 +346,14 @@ impl Service {
 
     /// Labels follow the working directory (or SSH user); tabs showing the same one stay together.
     pub fn group_by_title(&mut self) {
-        let grouping = worminal_config::get().group_tabs_by_title;
         let pending: Vec<u32> = self
             .tabs
             .iter_mut()
             .filter_map(|tab| std::mem::take(&mut tab.regroup).then_some(tab.id))
             .collect();
         for id in pending {
-            if !grouping {
-                continue;
-            }
-            let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
-                continue;
-            };
-            if let Some(position) = self.group_position(index) {
-                self.reorder(index, position);
+            if let Some(index) = self.index(id) {
+                self.regroup_tab(index);
             }
         }
     }
@@ -585,6 +569,7 @@ impl Service {
                     decoder: Decoder::default(),
                     output: Queue::new(CLIENT_QUEUE),
                     needs_resync: false,
+                    focused_tab: None,
                     selection: None,
                 },
             );

@@ -137,6 +137,7 @@ fn oversized_native_metadata_remains_state_while_transport_rejects_the_packet() 
         decoder: Decoder::default(),
         output: Queue::new(CLIENT_QUEUE),
         needs_resync: false,
+        focused_tab: None,
         selection: None,
     };
     client.output.append(b"previously-queued").unwrap();

@@ -60,6 +60,7 @@ impl Fixture {
                 decoder: Decoder::default(),
                 output: Queue::new(CLIENT_QUEUE),
                 needs_resync: false,
+                focused_tab: None,
                 selection: None,
             },
         );
@@ -449,6 +450,7 @@ fn attention_reaches_other_views_once_and_input_answers_it_everywhere() {
                 decoder: Decoder::default(),
                 output: Queue::new(CLIENT_QUEUE),
                 needs_resync: false,
+                focused_tab: None,
                 selection: None,
             },
         );
@@ -752,6 +754,7 @@ fn automation_reads_and_types_without_replacing_the_controller() {
             decoder: Decoder::default(),
             output: Queue::new(CLIENT_QUEUE),
             needs_resync: false,
+            focused_tab: None,
             selection: None,
         },
     );
@@ -885,7 +888,8 @@ fn a_new_tab_opens_beside_the_tab_its_window_shows() {
     for (tab, name) in fixture.service.tabs.iter_mut().zip(["one", "two", "three"]) {
         tab.directory = format!("/work/{name}").into();
     }
-    fixture.service.tabs[1].shown = true;
+    fixture.service.show(1, 1);
+    fixture.service.tabs[0].shown = true;
     let mut launch = Launch::restore(Vec::new());
     launch.arguments = vec!["/bin/cat".into()];
     let index = fixture.service.open_terminal(&launch, Some(1)).unwrap();
@@ -893,7 +897,9 @@ fn a_new_tab_opens_beside_the_tab_its_window_shows() {
     let others: Vec<u32> = fixture.service.tabs.iter().map(|t| t.id).collect();
     assert_eq!((others[0], others[1], others[3]), (1, 2, 3));
     let index = fixture.service.open_terminal(&launch, None).unwrap();
-    assert_eq!(index, 4, "headless opens still append");
+    assert_eq!(index, 3, "headless opens join a matching group");
+    launch.directory = env!("CARGO_MANIFEST_DIR").as_bytes().to_vec();
+    assert_eq!(fixture.service.open_terminal(&launch, None).unwrap(), 5);
 }
 
 #[test]
@@ -903,7 +909,8 @@ fn a_new_browser_tab_opens_beside_the_tab_its_window_shows() {
     for (tab, name) in fixture.service.tabs.iter_mut().zip(["one", "two", "three"]) {
         tab.directory = format!("/work/{name}").into();
     }
-    fixture.service.tabs[1].shown = true;
+    fixture.service.show(1, 1);
+    fixture.service.tabs[0].shown = true;
     fixture
         .service
         .open_browser(b"file:///a.png".to_vec(), Some(1))
@@ -924,22 +931,40 @@ fn a_new_browser_tab_opens_beside_the_tab_its_window_shows() {
         "inserted after the shown tab"
     );
     assert_eq!(
-        urls[4],
+        urls[3],
         Some(&b"file:///b.png"[..]),
-        "headless opens still append"
+        "headless browsers join the browser group"
     );
 }
 
 #[test]
-fn new_and_renamed_tabs_do_not_split_a_label_group() {
+fn opening_tabs_preserves_groups_and_focus_order() {
+    let mut fixture = Fixture::sized(9, 80, 24, 4);
+    let service = &mut fixture.service;
+    for tab in &mut service.tabs[..3] {
+        tab.directory = b"/work/src".to_vec();
+    }
+    service.tabs[3].directory = b"/work/docs".to_vec();
+    service.show(1, 1);
+    let directory =
+        |name: &str| format!("{}/../../{name}", env!("CARGO_MANIFEST_DIR")).into_bytes();
+    let mut launch = Launch::restore(directory("src"));
+    launch.arguments = vec!["/bin/cat".into()];
+    assert_eq!(service.open_terminal(&launch, Some(1)).unwrap(), 2);
+    launch.directory = directory("tools");
+    assert_eq!(service.open_terminal(&launch, Some(1)).unwrap(), 4);
+    launch.directory = directory("docs");
+    assert_eq!(service.open_terminal(&launch, Some(1)).unwrap(), 6);
+    let browser = service.open_browser(Vec::new(), Some(1)).unwrap();
+    assert_eq!(service.index(browser), Some(4));
+}
+
+#[test]
+fn renamed_tabs_do_not_split_a_label_group() {
     let mut fixture = Fixture::sized(9, 80, 24, 4);
     for tab in &mut fixture.service.tabs {
         tab.directory = b"/work/shared".to_vec();
     }
-    fixture.service.tabs[1].shown = true;
-    let mut launch = Launch::restore(Vec::new());
-    launch.arguments = vec!["/bin/cat".into()];
-    assert_eq!(fixture.service.open_terminal(&launch, Some(1)).unwrap(), 4);
     fixture.service.tabs[1].directory = b"/work/other".to_vec();
     fixture.service.tabs[1].regroup = true;
     fixture.service.group_by_title();
