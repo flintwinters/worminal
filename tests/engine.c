@@ -177,6 +177,28 @@ snapshot_validation(void)
 }
 
 static void
+resize_scrollback(void)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(12, 4, &engine) == WORMINAL_OK);
+	for (int i = 0; i < 100; i++)
+		feed(engine, "abcdefghij\r\n", 1);
+	feed(engine, "tail", 1);
+	uint8_t before[2048], after[2048];
+	size_t bytes, used;
+	assert(worminal_engine_all_text(engine, before, sizeof(before), &bytes) == WORMINAL_OK);
+	assert(worminal_engine_scroll(engine, 1, 10) == WORMINAL_OK);
+	for (int i = 0; i < 10; i++) {
+		assert(worminal_engine_resize(engine, 6, 2) == WORMINAL_OK);
+		assert(worminal_engine_resize(engine, 24, 8) == WORMINAL_OK);
+		assert(worminal_engine_resize(engine, 12, 4) == WORMINAL_OK);
+		assert(worminal_engine_all_text(engine, after, sizeof(after), &used) == WORMINAL_OK);
+		assert(used == bytes && !memcmp(after, before, bytes));
+	}
+	worminal_engine_destroy(engine);
+}
+
+static void
 clear_scrollback(void)
 {
 	WorminalEngine *engine;
@@ -438,6 +460,7 @@ main(void)
 	input_modes();
 	malformed_input();
 	snapshot_validation();
+	resize_scrollback();
 	clear_scrollback();
 	borrowed_selection();
 	hyperlinks();

@@ -20,7 +20,7 @@ te_tresizeplain(TermEngine *session, int col, int row)
 		te_selclear(session);
 	/* Slide the screen to keep the cursor visible; retain displaced main rows. */
 	for (i = 0; i <= term.c.y - row; i++) {
-		if (te_history_size && !IS_SET(MODE_ALTSCREEN))
+		if (col == term.col && te_history_size && !IS_SET(MODE_ALTSCREEN))
 			free(te_thistorypush(session, term.line[i]));
 		else
 			free(term.line[i]);
@@ -227,9 +227,14 @@ te_treflow(TermEngine *session, int col, int row)
 			savedx = MIN(out.x, col - 1);
 			savedfound = 1;
 		}
+		if (n < oldhistlen)
+			free(source);
 		if (!wrapped && n + 1 < oldhistlen + last + 1)
 			te_treflownew(session, &out);
 	}
+	free(term.hist);
+	term.hist = NULL;
+	term.histlen = term.histi = term.scr = 0;
 	if (!cursorfound) {
 		cursorrow = out.count - 1;
 		cursorx = MIN(out.x, col - 1);
@@ -247,15 +252,6 @@ te_treflow(TermEngine *session, int col, int row)
 
 	/* Reuse the ordinary resize for the alternate screen, tabs and margins. */
 	te_tresizeplain(session, col, row);
-	for (i = 0; i < term.row; i++)
-		free(term.line[i]);
-	free(term.line);
-	if (term.hist) {
-		for (i = 0; i < te_history_size; i++)
-			free(term.hist[i]);
-		free(term.hist);
-	}
-	term.line = te_alloc(row * sizeof(Line));
 	term.histlen = MIN((size_t)te_history_size, start - first);
 	term.hist = term.histlen ? te_alloc(te_history_size * sizeof(Line)) : NULL;
 	if (term.hist)
@@ -269,12 +265,13 @@ te_treflow(TermEngine *session, int col, int row)
 	for (i = 0; i < row; i++) {
 		size_t position = start + i;
 		if (position < out.count) {
+			free(term.line[i]);
 			term.line[i] = out.lines[position % out.cap];
 			out.lines[position % out.cap] = NULL;
 		} else {
-			te_treflownew(session, &out);
-			term.line[i] = out.lines[(out.count - 1) % out.cap];
-			out.lines[(out.count - 1) % out.cap] = NULL;
+			Glyph blank = { .u = ' ', .fg = defaultfg, .bg = defaultbg };
+			for (x = 0; x < col; x++)
+				term.line[i][x] = blank;
 		}
 	}
 	for (i = 0; i < out.cap; i++)
