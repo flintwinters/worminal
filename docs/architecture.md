@@ -134,7 +134,9 @@ a tab onto a pane edge (or Alt+Shift+arrows) splits the window; Alt, Ctrl+Alt or
 remembered between runs by tab position in the daemon's order, never by tab id (`app_layout.rs`, `layout_state.rs`,
 `docs/layout-restore.md`). Each pane is its own Cairo strip over a notebook holding only its tabs; a one-pane window is the
 ordinary case. The daemon only learns the shown set (each pane's selected tab): `Focus` shows one tab, `Pane`
-(feature `PANES`) adds one, and `Resize` never hides neighbours. New tabs open directly after the window’s focused tab, even inside a title group. With `PANES`, a focused browser receives `Focus` and visible terminals join with `Pane`. Ctrl+Shift+X gathers all tabs into the focused
+(feature `PANES`) adds one, and `Resize` never hides neighbours. New tabs open after the focused tab or append without focus.
+With grouping enabled, they join the nearest matching group. A different label opens past the focused group
+when there is no match. With `PANES`, a focused browser receives `Focus` and visible terminals join with `Pane`. Ctrl+Shift+X gathers all tabs into the focused
 pane. GTK and the SSH view draw the same character-cell tab model from `src/workspace/src/tab_view.rs` using
 the daemon's order, stably partitioned with pins first in each view. The model owns wrapping, text runs, colors, and hit regions. Dragging changes the daemon order within that constraint.
 `src/workspace/src/screen_view.rs` interprets terminal glyphs and shared color and cursor-visibility rules.

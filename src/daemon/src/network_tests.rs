@@ -897,7 +897,9 @@ fn a_new_tab_opens_beside_the_tab_its_window_shows() {
     let others: Vec<u32> = fixture.service.tabs.iter().map(|t| t.id).collect();
     assert_eq!((others[0], others[1], others[3]), (1, 2, 3));
     let index = fixture.service.open_terminal(&launch, None).unwrap();
-    assert_eq!(index, 4, "headless opens still append");
+    assert_eq!(index, 3, "headless opens join a matching group");
+    launch.directory = env!("CARGO_MANIFEST_DIR").as_bytes().to_vec();
+    assert_eq!(fixture.service.open_terminal(&launch, None).unwrap(), 5);
 }
 
 #[test]
@@ -929,22 +931,32 @@ fn a_new_browser_tab_opens_beside_the_tab_its_window_shows() {
         "inserted after the shown tab"
     );
     assert_eq!(
-        urls[4],
+        urls[3],
         Some(&b"file:///b.png"[..]),
-        "headless opens still append"
+        "headless browsers join the browser group"
     );
 }
 
 #[test]
-fn opening_inside_a_title_group_keeps_the_focused_position() {
+fn opening_tabs_preserves_groups_and_focus_order() {
     let mut fixture = Fixture::sized(9, 80, 24, 4);
-    for tab in &mut fixture.service.tabs {
-        tab.directory = b"/work/shared".to_vec();
+    let service = &mut fixture.service;
+    for tab in &mut service.tabs[..3] {
+        tab.directory = b"/work/src".to_vec();
     }
-    fixture.service.show(1, 1);
-    let mut launch = Launch::restore(Vec::new());
+    service.tabs[3].directory = b"/work/docs".to_vec();
+    service.show(1, 1);
+    let directory =
+        |name: &str| format!("{}/../../{name}", env!("CARGO_MANIFEST_DIR")).into_bytes();
+    let mut launch = Launch::restore(directory("src"));
     launch.arguments = vec!["/bin/cat".into()];
-    assert_eq!(fixture.service.open_terminal(&launch, Some(1)).unwrap(), 2);
+    assert_eq!(service.open_terminal(&launch, Some(1)).unwrap(), 2);
+    launch.directory = directory("tools");
+    assert_eq!(service.open_terminal(&launch, Some(1)).unwrap(), 4);
+    launch.directory = directory("docs");
+    assert_eq!(service.open_terminal(&launch, Some(1)).unwrap(), 6);
+    let browser = service.open_browser(Vec::new(), Some(1)).unwrap();
+    assert_eq!(service.index(browser), Some(4));
 }
 
 #[test]

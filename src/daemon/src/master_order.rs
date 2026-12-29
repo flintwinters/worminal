@@ -24,11 +24,8 @@ impl Service {
         if client.is_none() {
             return Ok(index);
         }
-        let at = self.beside_shown(client);
         let tab = self.tabs.remove(index);
-        let at = at.min(self.tabs.len());
-        self.tabs.insert(at, tab);
-        Ok(at)
+        Ok(self.insert_tab(tab, client))
     }
 
     /// A view moved master tab `id` here: ask the master for the same place among its tabs, as every view
