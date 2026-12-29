@@ -36,8 +36,28 @@ typedef struct {
 } Selection;
 
 typedef struct {
+	Line cells;
+	int len;
+} StoredRow;
+
+static inline Glyph
+te_blank(void)
+{
+	return (Glyph){ .u = ' ', .fg = defaultfg, .bg = defaultbg };
+}
+
+static inline Glyph
+te_cell(StoredRow row, int x)
+{
+	return x < row.len ? row.cells[x] : te_blank();
+}
+
+Line te_store_row(StoredRow *, Line, int);
+
+typedef struct {
 	int row, col;
-	Line *line, *alt, *hist;
+	Line *line, *alt;
+	StoredRow *hist;
 	int histlen, histi, scr;
 	int *dirty;
 	TCursor c;
@@ -47,6 +67,16 @@ typedef struct {
 	int *tabs;
 	Rune lastc;
 } Term;
+
+static inline StoredRow
+te_row(const Term *grid, int y)
+{
+	if (y >= 0)
+		return (StoredRow){grid->line[y], grid->col};
+	return grid->hist[(grid->histi + y + te_history_size) % te_history_size];
+}
+
+void te_clearhistory(Term *);
 
 typedef struct {
 	char buf[ESC_BUF_SIZ];
@@ -66,7 +96,7 @@ typedef struct {
 } STREscape;
 
 
-typedef struct { Line *lines; size_t cap, count; int col, x; } Reflow;
+typedef struct { StoredRow *lines; Line current; size_t cap, count; int col, x; } Reflow;
 typedef struct EngineEventNode EngineEventNode;
 struct WorminalEngine {
 	Term term;
