@@ -50,6 +50,15 @@ def reference(env, log, program, stages):
     return samples
 
 
+def sample(owner, daemon, log):
+    log.flush()
+    trace = Path(log.name).read_bytes()
+    live = trace.count(b"worminal-timing terminal-created ") - trace.count(b"worminal-timing terminal-dropped ")
+    if live != 1:
+        raise RuntimeError(f"Expected one terminal view in the single remaining pane, found {live}")
+    return dict(gui=dict(breakdown(owner.pid), terminal_views=live), daemon=breakdown(daemon))
+
+
 def measure(tabs, allow_gl):
     name = "memory-gl" if allow_gl else "memory-default"
     with isolated_display() as env, (CHECKS / f"{name}.log").open("wb") as log:
@@ -72,7 +81,7 @@ def measure(tabs, allow_gl):
             for count in dict.fromkeys((1, tabs)):
                 seed_tabs(env, connection, count - 1, log, existing_tabs=1)
                 time.sleep(1)
-                result["tabs"][str(count)] = dict(gui=breakdown(owner.pid), daemon=breakdown(daemon))
+                result["tabs"][str(count)] = sample(owner, daemon, log)
             if tabs > 1:
                 window.set_input_focus(X.RevertToParent, X.CurrentTime)
                 connection.sync()
@@ -81,7 +90,7 @@ def measure(tabs, allow_gl):
                     keypress(connection, XK.XK_Control_L, XK.XK_Tab)
                     wait_for(lambda color=color: ready(window, color))
                 time.sleep(1)
-                result["tabs"]["after_cycle"] = dict(gui=breakdown(owner.pid), daemon=breakdown(daemon))
+                result["tabs"]["after_cycle"] = sample(owner, daemon, log)
         finally:
             if owner:
                 stop(owner)

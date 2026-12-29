@@ -126,6 +126,7 @@ impl Terminal {
                 | gdk::EventMask::SMOOTH_SCROLL_MASK
                 | gdk::EventMask::FOCUS_CHANGE_MASK,
         );
+        crate::timing("terminal-created");
         Inner::connect_lifecycle(&inner);
         Ok(Self(inner))
     }
@@ -287,6 +288,7 @@ impl Terminal {
 }
 impl Drop for Inner {
     fn drop(&mut self) {
+        crate::timing("terminal-dropped");
         let state = self.state.get_mut();
         if let Some(timer) = state.timer.take() {
             timer.remove();
