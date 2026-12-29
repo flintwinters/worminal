@@ -23,12 +23,7 @@ pub enum SelectionOperation {
     Next,
     Cancel,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MouseAction {
-    Press,
-    Release,
-    Motion,
-}
+pub use crate::master::commands::MouseAction;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenMode {
     Detached,

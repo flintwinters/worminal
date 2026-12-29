@@ -518,8 +518,11 @@ fn clean_full_frame_reuses_baseline_without_owned_row_payloads() {
         panic!("full frame must be prepared");
     };
     assert_eq!(plan.bytes, expected);
-    assert_eq!(plan.updates.len(), 4);
-    assert!(plan.updates.iter().all(|update| update.bytes.is_none()));
+    assert_eq!(plan.updates.capacity(), 0);
+    let baseline = screen.bytes.clone();
+    screen.commit(plan, &mut output, &mut engine).unwrap();
+    assert_eq!(screen.bytes, baseline);
+    assert_eq!(output.pending(), expected.repeat(2));
 }
 
 #[test]

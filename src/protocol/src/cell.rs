@@ -52,3 +52,18 @@ pub const MODE_BUSY: u32 = 1 << 19;
 /// Daemon-owned catalog mode: a live shell job outside the foreground process group.
 pub const MODE_BACKGROUND_JOB: u32 = 1 << 20;
 pub const MODE_MOUSE: u32 = MODE_MOUSEBTN | MODE_MOUSEMOTION | MODE_MOUSEX10 | MODE_MOUSEMANY;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub rune: u32,
+    pub attributes: u32,
+    pub foreground: u32,
+    pub background: u32,
+}
+
+impl Cell {
+    #[inline]
+    pub fn wire(self) -> [[u8; 4]; 4] {
+        [self.rune, self.attributes, self.foreground, self.background].map(u32::to_be_bytes)
+    }
+}

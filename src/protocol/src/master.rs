@@ -1,3 +1,4 @@
+pub mod commands;
 pub mod delta;
 pub mod tabs;
 use super::*;
@@ -30,6 +31,24 @@ mod storage {
 }
 pub(crate) use storage::Storage;
 pub trait Output: Storage {
+    fn word(&mut self, value: u32) -> io::Result<()> {
+        self.reserve(4)?;
+        self.extend(&value.to_be_bytes());
+        Ok(())
+    }
+    fn string(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let length = u32::try_from(bytes.len()).map_err(|_| invalid("wire string too large"))?;
+        self.reserve(
+            bytes
+                .len()
+                .checked_add(4)
+                .ok_or_else(|| invalid("wire string too large"))?,
+        )?;
+        self.extend(&length.to_be_bytes());
+        self.extend(bytes);
+        Ok(())
+    }
+    #[inline]
     fn packet(&mut self, kind: u32, tab: u32, parts: &[&[u8]]) -> io::Result<()> {
         let length = parts.iter().try_fold(0usize, |length, part| {
             length
@@ -41,9 +60,8 @@ pub trait Output: Storage {
         }
         // Reserve the complete frame before publishing any header bytes to a transport queue.
         self.reserve(HEADER_BYTES + length)?;
-        for value in [WIRE_VERSION, kind, tab, length as u32] {
-            self.extend(&value.to_be_bytes());
-        }
+        let header = [WIRE_VERSION, kind, tab, length as u32].map(u32::to_be_bytes);
+        self.extend(header.as_flattened());
         for part in parts {
             self.extend(part);
         }
@@ -131,6 +149,7 @@ pub(crate) fn validate_copy(source: u32, destination: u32, count: u32) -> io::Re
     Ok(())
 }
 
+#[inline]
 pub fn append_frame(output: &mut impl Output, tab: u32, frame: FrameRef<'_>) -> io::Result<()> {
     match frame {
         FrameRef::Start(frame) => {

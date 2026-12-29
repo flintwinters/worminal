@@ -73,15 +73,10 @@ fn catalog(bytes: &[u8]) -> io::Result<Catalog> {
 }
 
 fn encode_catalog(catalog: &Catalog, output: &mut Buffer) -> io::Result<()> {
-    if catalog.tabs.len() > MAX_CATALOG_TABS {
-        return Err(invalid());
-    }
-    for value in [catalog.tabs.len() as u32, catalog.closed, catalog.fallback] {
-        output.put_u32(value)?;
-    }
+    master::tabs::catalog_header(output, catalog.tabs.len(), catalog.closed, catalog.fallback)?;
     let mut ids = std::collections::HashSet::new();
     for tab in &catalog.tabs {
-        if tab.id == 0 || !ids.insert(tab.id) || tab.colors.len() > MAX_CATALOG_COLORS {
+        if tab.id == 0 || !ids.insert(tab.id) {
             return Err(invalid());
         }
         encode_tab_record(tab, output)?;
@@ -96,18 +91,16 @@ fn encode_catalog(catalog: &Catalog, output: &mut Buffer) -> io::Result<()> {
 
 /// Serialize a cached catalog record; queue and packet bounds remain the delivery owner's concern.
 pub fn encode_tab_record(tab: &TabRecord, output: &mut Buffer) -> io::Result<()> {
-    output.put_u32(tab.id)?;
-    output.put_u32(u32::from(tab.kind == TabKind::Browser))?;
-    output.put_string(&tab.url)?;
-    output.put_u32(tab.mode)?;
-    output.put_u32(tab.cursor)?;
-    output.put_string(&tab.title)?;
-    output.put_string(&tab.directory)?;
-    output.put_u32(tab.colors.len() as u32)?;
-    for color in &tab.colors {
-        output.put_string(color)?;
+    master::tabs::Record {
+        id: tab.id,
+        browser: tab.kind == TabKind::Browser,
+        url: &tab.url,
+        mode: tab.mode,
+        cursor: tab.cursor,
+        title: &tab.title,
+        directory: &tab.directory,
     }
-    Ok(())
+    .encode(output, &tab.colors)
 }
 
 fn valid_file_list(list: &FileList) -> io::Result<()> {

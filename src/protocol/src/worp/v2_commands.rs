@@ -19,76 +19,54 @@ fn integer(bytes: &[u8]) -> io::Result<u32> {
     fields.finish()?;
     Ok(value)
 }
-fn boolean(value: u32) -> io::Result<bool> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(invalid()),
-    }
-}
-fn integers<const N: usize>(bytes: &[u8]) -> io::Result<[u32; N]> {
-    let mut fields = Payload::new(bytes);
-    let mut values = [0; N];
-    for value in &mut values {
-        *value = fields.u32()?;
-    }
-    fields.finish()?;
-    Ok(values)
-}
 fn input(packet: &Packet) -> io::Result<CommandKind> {
-    let kind = match packet.kind {
-        WIRE_KEY => {
-            let [keysym, modifiers, character, numlock] = integers(&packet.body)?;
-            CommandKind::Key {
-                keysym,
-                modifiers,
-                character: match character {
-                    0 => None,
-                    value => Some(char::from_u32(value).ok_or_else(invalid)?),
-                },
-                numlock: boolean(numlock)?,
-            }
-        }
-        WIRE_MOUSE => {
-            let [button, column, row, modifiers, action] = integers(&packet.body)?;
-            CommandKind::Mouse {
-                button,
-                column,
-                row,
-                modifiers,
-                action: match action {
-                    0 => MouseAction::Press,
-                    1 => MouseAction::Release,
-                    2 => MouseAction::Motion,
-                    _ => return Err(invalid()),
-                },
-            }
-        }
-        WIRE_PASTE => {
-            let mut fields = Payload::new(&packet.body);
-            let flags = fields.u32()?;
-            if flags > 3 {
-                return Err(invalid());
-            }
-            CommandKind::Paste {
-                bytes: packet.body[4..].to_vec(),
-                begin: flags & 1 != 0,
-                end: flags & 2 != 0,
-            }
-        }
-        _ => {
-            let [up, notches, lines, column, row, modifiers] = integers(&packet.body)?;
-            CommandKind::Wheel {
-                up: boolean(up)?,
-                notches,
-                lines,
-                column,
-                row,
-                modifiers,
-            }
-        }
-    };
-    Ok(kind)
+    use master::commands::Input;
+    Ok(match master::commands::input(packet.kind, &packet.body)? {
+        Input::Key {
+            keysym,
+            modifiers,
+            character,
+            numlock,
+        } => CommandKind::Key {
+            keysym,
+            modifiers,
+            character,
+            numlock,
+        },
+        Input::Mouse {
+            button,
+            column,
+            row,
+            modifiers,
+            action,
+        } => CommandKind::Mouse {
+            button,
+            column,
+            row,
+            modifiers,
+            action,
+        },
+        Input::Paste { bytes, begin, end } => CommandKind::Paste {
+            bytes: bytes.to_vec(),
+            begin,
+            end,
+        },
+        Input::Wheel {
+            up,
+            notches,
+            lines,
+            column,
+            row,
+            modifiers,
+        } => CommandKind::Wheel {
+            up,
+            notches,
+            lines,
+            column,
+            row,
+            modifiers,
+        },
+    })
 }
 fn string(bytes: &[u8]) -> io::Result<Vec<u8>> {
     let mut fields = Payload::new(bytes);

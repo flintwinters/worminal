@@ -1,6 +1,9 @@
 use super::*;
 use core::ops::Range;
 
+pub const FRAME_OVERHEAD: usize = 2 * HEADER_BYTES + 6 * size_of::<u32>();
+pub const ROW_OVERHEAD: usize = HEADER_BYTES + size_of::<u32>();
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Change {
     Unchanged,
@@ -30,6 +33,42 @@ pub fn compare(previous: &[u8], current: &[u8], features: u32) -> Change {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Viewport<'a> {
+    pub state: FrameState,
+    pub cells: &'a [u8],
+}
+
+impl Viewport<'_> {
+    pub fn append(
+        self,
+        output: &mut impl Output,
+        tab: u32,
+        previous: Option<Self>,
+        features: u32,
+    ) -> io::Result<()> {
+        self.state.validate()?;
+        let width = self.state.columns as usize * WIRE_CELL_BYTES as usize;
+        if self.cells.len() != width * self.state.rows as usize {
+            return Err(invalid("Invalid viewport size"));
+        }
+        let baseline = previous.filter(|old| {
+            old.state.columns == self.state.columns
+                && old.state.rows == self.state.rows
+                && old.cells.len() == self.cells.len()
+        });
+        if baseline.is_none() {
+            output.reserve(FRAME_OVERHEAD + self.state.rows as usize * (ROW_OVERHEAD + width))?;
+        }
+        append_frame(output, tab, FrameRef::Start(self.state))?;
+        for (row, current) in self.cells.chunks_exact(width).enumerate() {
+            let before = baseline.map(|old| &old.cells[row * width..(row + 1) * width]);
+            append_row(output, tab, row as u32, before, current, features)?;
+        }
+        append_frame(output, tab, FrameRef::Finish)
+    }
+}
+
 pub fn append_row(
     output: &mut impl Output,
     tab: u32,
@@ -38,14 +77,35 @@ pub fn append_row(
     current: &[u8],
     features: u32,
 ) -> io::Result<()> {
-    let (column, cells) = match previous.map_or(Change::Full, |old| compare(old, current, features))
-    {
+    let span = match previous.map_or(Change::Full, |old| compare(old, current, features)) {
         Change::Unchanged => return Ok(()),
-        Change::Span(range) => (
-            Some((range.start / WIRE_CELL_BYTES as usize) as u32),
-            &current[range],
+        Change::Span(range) => Some(range),
+        Change::Full => None,
+    };
+    append_span(output, tab, row, current, span)
+}
+
+#[inline]
+pub fn append_span(
+    output: &mut impl Output,
+    tab: u32,
+    row: u32,
+    current: &[u8],
+    span: Option<Range<usize>>,
+) -> io::Result<()> {
+    let cell = WIRE_CELL_BYTES as usize;
+    if current.len() > WORKSPACE_MAX_COLS as usize * cell || !current.len().is_multiple_of(cell) {
+        return Err(invalid("Invalid Worp row"));
+    }
+    let (column, cells) = match span {
+        Some(range) if range.start.is_multiple_of(cell) => (
+            Some((range.start / cell) as u32),
+            current
+                .get(range)
+                .ok_or_else(|| invalid("Invalid Worp span"))?,
         ),
-        Change::Full => (None, current),
+        Some(_) => return Err(invalid("Unaligned Worp span")),
+        None => (None, current),
     };
     append_frame(output, tab, FrameRef::Row { row, column, cells })
 }

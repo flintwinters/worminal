@@ -41,7 +41,9 @@ fn same_frame(a: Frame, b: Frame) -> bool {
 #[path = "frame_tests.rs"]
 mod tests;
 
-use worminal_protocol::master::delta::{best_move, compare, Change, Move};
+use worminal_protocol::master::delta::{
+    append_span, best_move, compare, Change, Move, Viewport, FRAME_OVERHEAD, ROW_OVERHEAD,
+};
 
 fn row_hash(bytes: &[u8]) -> u64 {
     use std::hash::{DefaultHasher, Hasher};
@@ -144,8 +146,13 @@ impl Screen {
                 encoded.clear();
                 encoded.try_reserve_exact(width).map_err(io::Error::other)?;
                 for cell in &cells {
-                    let fields = [cell.rune, cell.attributes, cell.foreground, cell.background]
-                        .map(u32::to_be_bytes);
+                    let fields = worminal_protocol::cell::Cell {
+                        rune: cell.rune,
+                        attributes: cell.attributes,
+                        foreground: cell.foreground,
+                        background: cell.background,
+                    }
+                    .wire();
                     encoded.extend_from_slice(fields.as_flattened());
                 }
                 let next = self.bytes.get((row + 1) * width..(row + 2) * width);
@@ -191,6 +198,30 @@ impl Screen {
             let changed = core(engine.row_dirty(row))?;
             dirty_count += usize::from(changed);
             dirty.push(changed);
+        }
+        let state = FrameState {
+            columns: frame.columns as u32,
+            rows: frame.rows as u32,
+            cursor_x: frame.cursor_x as u32,
+            cursor_y: frame.cursor_y as u32,
+            scroll: frame.scroll as u32,
+            alternate: frame.alternate != 0,
+        };
+        if full && reusable && dirty_count == 0 && !links {
+            let mut output = Buffer::default();
+            Viewport {
+                state,
+                cells: &self.bytes,
+            }
+            .append(&mut output, tab, None, features)?;
+            return Ok(Prepared::Changed(Plan {
+                frame,
+                full,
+                movement: None,
+                updates: Vec::new(),
+                links: None,
+                bytes: output.into_bytes(),
+            }));
         }
         let search_move = !full
             && features & WIRE_FEATURE_COPY_ROWS != 0
@@ -257,33 +288,19 @@ impl Screen {
         let mut output = Buffer::default();
         let row_bytes: usize = updates
             .iter()
-            .map(|update| {
-                HEADER_BYTES + 4 + update.span.as_ref().map_or(width, |span| 4 + span.len())
-            })
+            .map(|update| ROW_OVERHEAD + update.span.as_ref().map_or(width, |span| 4 + span.len()))
             .sum();
         let link_bytes: usize = link_updates
             .iter()
             .map(|(_, runs)| HEADER_BYTES + 4 + runs.len())
             .sum();
         output.reserve(
-            2 * HEADER_BYTES
-                + 24
+            FRAME_OVERHEAD
                 + row_bytes
                 + link_bytes
                 + movement.as_ref().map_or(0, |_| HEADER_BYTES + 12),
         )?;
-        v2_events::append_frame(
-            &mut output,
-            tab,
-            FrameRef::Start(FrameState {
-                columns: frame.columns as u32,
-                rows: frame.rows as u32,
-                cursor_x: frame.cursor_x as u32,
-                cursor_y: frame.cursor_y as u32,
-                scroll: frame.scroll as u32,
-                alternate: frame.alternate != 0,
-            }),
-        )?;
+        v2_events::append_frame(&mut output, tab, FrameRef::Start(state))?;
         if let Some(movement) = movement {
             v2_events::append_frame(
                 &mut output,
@@ -300,21 +317,12 @@ impl Screen {
                 .bytes
                 .as_deref()
                 .unwrap_or_else(|| &self.bytes[update.row * width..(update.row + 1) * width]);
-            let (column, cells) = match &update.span {
-                Some(span) => (
-                    Some(span.start as u32 / WIRE_CELL_BYTES),
-                    &bytes[span.clone()],
-                ),
-                None => (None, bytes),
-            };
-            v2_events::append_frame(
+            append_span(
                 &mut output,
                 tab,
-                FrameRef::Row {
-                    row: update.row as u32,
-                    column,
-                    cells,
-                },
+                update.row as u32,
+                bytes,
+                update.span.clone(),
             )?;
         }
         for (row, runs) in &link_updates {

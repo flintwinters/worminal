@@ -1,3 +1,5 @@
+use super::{invalid, io, Output};
+
 pub fn next_id(next: &mut u32) -> Option<u32> {
     let id = *next;
     if id == 0 {
@@ -79,6 +81,73 @@ pub fn group_position<'a, T, G: PartialEq>(
     } else {
         nearest
     })
+}
+
+pub const MAX_CATALOG_TABS: usize = 4096;
+pub const MAX_CATALOG_COLORS: usize = 270;
+
+pub fn catalog_header(
+    output: &mut impl Output,
+    count: usize,
+    closed: u32,
+    fallback: u32,
+) -> io::Result<()> {
+    if count > MAX_CATALOG_TABS {
+        return Err(invalid("Too many tabs"));
+    }
+    for value in [count as u32, closed, fallback] {
+        output.word(value)?
+    }
+    Ok(())
+}
+#[derive(Default)]
+pub struct Record<'a> {
+    pub id: u32,
+    pub browser: bool,
+    pub url: &'a [u8],
+    pub mode: u32,
+    pub cursor: u32,
+    pub title: &'a [u8],
+    pub directory: &'a [u8],
+}
+impl Record<'_> {
+    pub fn encode(&self, output: &mut impl Output, colors: &[impl AsRef<[u8]>]) -> io::Result<()> {
+        if colors.len() > MAX_CATALOG_COLORS {
+            return Err(invalid("Invalid tab record"));
+        }
+        output.word(self.id)?;
+        output.word(u32::from(self.browser))?;
+        output.string(self.url)?;
+        output.word(self.mode)?;
+        output.word(self.cursor)?;
+        output.string(self.title)?;
+        output.string(self.directory)?;
+        output.word(colors.len() as u32)?;
+        for color in colors {
+            output.string(color.as_ref())?;
+        }
+        Ok(())
+    }
+}
+pub fn catalog<'a>(
+    storage: &'a mut [u8],
+    records: &[Record<'_>],
+    closed: u32,
+    fallback: u32,
+) -> io::Result<&'a [u8]> {
+    let mut writer = super::Writer::new(storage);
+    catalog_header(&mut writer, records.len(), closed, fallback)?;
+    for (index, record) in records.iter().enumerate() {
+        if record.id == 0
+            || records[..index]
+                .iter()
+                .any(|previous| previous.id == record.id)
+        {
+            return Err(invalid("Invalid tab ID"));
+        }
+        record.encode(&mut writer, &[] as &[&[u8]])?;
+    }
+    Ok(&writer.storage[..writer.used])
 }
 
 #[cfg(test)]

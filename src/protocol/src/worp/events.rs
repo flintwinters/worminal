@@ -3,8 +3,7 @@ use super::Reply;
 use crate::{LinkRun, WIRE_CELL_BYTES, WORKSPACE_MAX_COLS};
 use std::{fmt, io};
 
-pub const MAX_CATALOG_TABS: usize = 4096;
-pub const MAX_CATALOG_COLORS: usize = 270;
+pub use crate::master::tabs::{MAX_CATALOG_COLORS, MAX_CATALOG_TABS};
 /// Listings stop at this many entries and set `FILES_TRUNCATED`; the sidebar never shows more.
 pub const MAX_FILE_ENTRIES: usize = 1024;
 /// Expanded folders nest at most this deep below the listed directory.
@@ -213,15 +212,8 @@ pub struct TabRecord {
     pub host: Vec<u8>,
 }
 
+pub use crate::cell::Cell;
 pub use crate::master::{FrameRef, FrameState};
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cell {
-    pub rune: u32,
-    pub attributes: u32,
-    pub foreground: u32,
-    pub background: u32,
-}
-
 /// Canonical packed cells own their incoming allocation. A row header can precede the cells without a copy.
 #[derive(Clone)]
 pub struct CellBuffer {

@@ -44,11 +44,7 @@ impl Buffer {
     }
 
     pub fn put_string(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let length = u32::try_from(bytes.len()).map_err(|_| invalid("wire string too large"))?;
-        self.reserve(4 + bytes.len())?;
-        self.bytes.extend_from_slice(&length.to_be_bytes());
-        self.bytes.extend_from_slice(bytes);
-        Ok(())
+        master::Output::string(self, bytes)
     }
 
     pub fn append_packet(&mut self, packet: &Packet) -> io::Result<()> {
@@ -174,9 +170,11 @@ impl Decoder {
 
 impl master::Output for Buffer {}
 impl master::Storage for Buffer {
+    #[inline]
     fn reserve(&mut self, length: usize) -> io::Result<()> {
         self.reserve(length)
     }
+    #[inline]
     fn extend(&mut self, bytes: &[u8]) {
         self.bytes.extend_from_slice(bytes)
     }
