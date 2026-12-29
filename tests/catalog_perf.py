@@ -1,7 +1,11 @@
 """Exercise the complete PTY-to-window title path without changing terminal cells."""
 import json
+import os
 import sys
+import tempfile
 import time
+from contextlib import ExitStack
+from pathlib import Path
 
 from runtime import CHECKS
 from Xlib import X, XK, display
@@ -10,12 +14,22 @@ from visible_latency import launch, painted_since, pixels, stop, wait_for
 from x11 import isolated_display, keypress, private_session
 
 
-def measure(trials):
-    with isolated_display() as env, (CHECKS / "catalog-perf.log").open("wb") as log:
+def measure(trials, pty_only):
+    with isolated_display() as env, ExitStack() as stack, (CHECKS / "catalog-perf.log").open("wb") as log:
         env = private_session(env, "catalog-perf")
         env.update(XDG_STATE_HOME=str(CHECKS / "catalog-perf/state"), GDK_BACKEND="x11", WORMINAL_TRACE_TIMING="1",
-                   WORMINAL_TEST_RESIZE_LINES="10000", WORMINAL_TEST_TITLES="1")
+                   WORMINAL_TEST_RESIZE_LINES="10000")
         connection = display.Display(env["DISPLAY"])
+        stack.callback(connection.close)
+        trigger = None
+        if pty_only:
+            directory = stack.enter_context(tempfile.TemporaryDirectory(dir=CHECKS))
+            path = Path(directory).resolve() / "trigger"
+            os.mkfifo(path)
+            trigger = stack.enter_context(path.open("r+b", buffering=0))
+            env["WORMINAL_TEST_TITLES"] = str(path)
+        else:
+            env["WORMINAL_TEST_TITLES"] = "keyboard"
         owner = None
         try:
             owner, window, _ = launch(env, connection, "Catalog", log)
@@ -27,7 +41,10 @@ def measure(trials):
             def change_title():
                 nonlocal sequence
                 sequence += 1
-                keypress(connection, XK.XK_x)
+                if trigger:
+                    trigger.write(b"x")
+                else:
+                    keypress(connection, XK.XK_x)
                 wait_for(lambda: window.get_wm_name() == f"Catalog {sequence}")
                 time.sleep(.025)
 
@@ -61,8 +78,7 @@ def measure(trials):
         finally:
             if owner:
                 stop(owner)
-            connection.close()
 
 
 if __name__ == "__main__":
-    print(json.dumps(list(measure(int(sys.argv[1])))))
+    print(json.dumps(list(measure(int(sys.argv[1]), "--pty-only" in sys.argv))))

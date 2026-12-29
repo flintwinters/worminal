@@ -87,13 +87,13 @@
       ]
     },
     "catalog": {
-      "workload_sha256": "f61cb87dd278efd715e178fc4366d77e98ac48cb962ab20e296272cab5c8d88c",
+      "workload_sha256": "19ea47fb4c17ab0fabe73ad9148741e21c3e82332b1e71a1ee523233d3ef154a",
       "unit": "metric suffix (ms, paints, KiB)",
       "trials": 3,
       "metrics": {
         "gui_cpu_ms": {
           "baseline": 14.741,
-          "maximum": 45
+          "maximum": 39
         },
         "daemon_cpu_ms": {
           "baseline": 3.776,

@@ -77,16 +77,20 @@ def check(limits=LIMITS):
     return int(not all(item["passed"] for item in results.values()))
 
 
-def measure_catalog(trials):
+def measure_catalog(trials, pty_only=False):
     build.build_targets("worminal", "worminald", "build/latency_echo")
     script = ROOT / "tests/catalog_perf.py"
     digest = hashlib.sha256(script.read_bytes() + (ROOT / "tests/latency_echo.c").read_bytes())
-    rows = json.loads(subprocess.check_output([sys.executable, script, str(trials)], cwd=ROOT))
+    command = [sys.executable, script, str(trials)]
+    if pty_only:
+        command.append("--pty-only")
+        digest.update(b"--pty-only")
+    rows = json.loads(subprocess.check_output(command, cwd=ROOT))
     if len(rows) != trials or any(row.keys() != rows[0].keys() for row in rows):
         raise RuntimeError("Incomplete catalog measurements")
     samples = {key: [row[key] for row in rows] for key in rows[0]}
     report = {"workload_sha256": digest.hexdigest(), "unit": "metric suffix (ms, paints, KiB)",
               "trials": trials, "samples": {"current": samples},
               "medians": {"current": {key: statistics.median(values) for key, values in samples.items()}}}
-    (CHECKS / "catalog-perf.json").write_text(json.dumps(report, indent=2) + "\n")
+    (CHECKS / ("catalog-pty-perf.json" if pty_only else "catalog-perf.json")).write_text(json.dumps(report, indent=2) + "\n")
     return report

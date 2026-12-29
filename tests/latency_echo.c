@@ -1,6 +1,7 @@
 /* Minimal PTY fixture: no interpreter, shell initialization, or timing hooks. */
 #define _DEFAULT_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,7 +45,9 @@ main(int argc, char **argv)
 	char echo[32] = "\033[12;40H ";
 	int echo_length = 9;
 	int initial = 1;
-	int titles = getenv("WORMINAL_TEST_TITLES") != NULL;
+	const char *titles = getenv("WORMINAL_TEST_TITLES");
+	int input = titles && *titles == '/' ? open(titles, O_RDONLY) : STDIN_FILENO;
+	if (input < 0 || input >= FD_SETSIZE) return 1;
 	unsigned int sequence = 0;
 	struct sigaction action = {.sa_handler = resize};
 	sigset_t blocked, previous;
@@ -84,12 +87,12 @@ main(int argc, char **argv)
 		}
 		fd_set readers;
 		FD_ZERO(&readers);
-		FD_SET(0, &readers);
-		if (pselect(1, &readers, NULL, NULL, NULL, &previous) < 0) {
+		FD_SET(input, &readers);
+		if (pselect(input + 1, &readers, NULL, NULL, NULL, &previous) < 0) {
 			if (errno == EINTR) continue;
 			return 1;
 		}
-		ssize_t count = read(0, echo + echo_length - 1, 1);
+		ssize_t count = read(input, echo + echo_length - 1, 1);
 		if (count < 0 && errno == EINTR) continue;
 		if (count != 1) return count < 0;
 		if (command) { execvp(command[0], command); perror(command[0]); return 1; }

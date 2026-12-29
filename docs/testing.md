@@ -15,7 +15,8 @@ workloads only. The combined result is in `build/checks/perf-check.json`. Preser
 - `measure catalog` drives 40 acknowledged title changes per trial through a private PTY and GTK on Xvfb
   with 10,000 lines of output. It verifies stable terminal pixels, counts paints and measures each owner's
   main-thread CPU time, anonymous resident memory and growth since warmup. PSS is reported separately
-  because it varies with other processes sharing libraries. This measures software rendering only.
+  because it varies with other processes sharing libraries. Use `--pty-only` to isolate output from keyboard
+  handling. Both modes report CPU totals for 40 changes, separate from display latency.
 
 Raw gate samples remain under `build/checks/` in `daemon-perf-check.json`, `network-perf-check.json`
 and `catalog-perf.json`. Workload or unit changes, invalid samples and unreviewed metrics fail the gate.
