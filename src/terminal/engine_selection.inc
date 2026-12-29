@@ -367,7 +367,8 @@ te_store_line(HistoryLine *previous, Line cells, int len)
 	int plain = 1;
 	for (int x = 0; x < len; x++) {
 		Glyph cell = cells[x];
-		if (cell.u > 127 || cell.mode || cell.link || cell.fg != blank.fg || cell.bg != blank.bg) {
+		if (cell.u > ASCII_MASK || (cell.mode & ~ATTR_WRAP) || cell.link ||
+		    cell.fg != blank.fg || cell.bg != blank.bg) {
 			plain = 0;
 			break;
 		}
@@ -378,7 +379,7 @@ te_store_line(HistoryLine *previous, Line cells, int len)
 	previous->plain = plain;
 	if (plain) {
 		for (int x = 0; x < len; x++)
-			previous->data[x] = cells[x].u;
+			previous->data[x] = cells[x].u | (cells[x].mode & ATTR_WRAP ? ASCII_WRAP : 0);
 	} else {
 		memcpy(previous->data, cells, len * sizeof(Glyph));
 	}

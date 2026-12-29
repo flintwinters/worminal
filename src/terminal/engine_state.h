@@ -36,6 +36,8 @@ typedef struct {
 	int alt;
 } Selection;
 
+enum { ASCII_MASK = 0x7f, ASCII_WRAP = 0x80 };
+
 typedef struct {
 	int len, plain;
 	unsigned char data[];
@@ -70,9 +72,11 @@ te_cell(LineView line, int x)
 	Glyph cell = te_blank();
 	if (x < line.len) {
 		const unsigned char *data = line.data;
-		if (line.plain)
-			cell.u = data[x];
-		else
+		if (line.plain) {
+			cell.u = data[x] & ASCII_MASK;
+			if (data[x] & ASCII_WRAP)
+				cell.mode = ATTR_WRAP;
+		} else
 			memcpy(&cell, data + x * sizeof(Glyph), sizeof(Glyph));
 	}
 	return cell;

@@ -181,6 +181,21 @@ static void
 compact_scrollback(void)
 {
 	WorminalEngine *engine;
+	assert(worminal_engine_create(8, 2, &engine) == WORMINAL_OK);
+	feed(engine, "abcdefg ijklmnopq", 1);
+	assert(engine->term.histlen == 1);
+	HistoryLine *wrapped = engine->term.hist[0];
+	assert(wrapped->len == 8 && wrapped->plain);
+	assert(te_cell(te_history_view(wrapped), 7).mode == ATTR_WRAP);
+	assert(worminal_engine_resize(engine, 16, 2) == WORMINAL_OK);
+	WorminalCell joined[16];
+	size_t count;
+	int32_t changed;
+	assert(worminal_engine_row(engine, 0, joined, 16, &count, &changed) == WORMINAL_OK);
+	assert(count == 16 && joined[7].rune == ' ' && !joined[7].attributes);
+	assert(joined[8].rune == 'i' && joined[15].attributes & ATTR_WRAP);
+	worminal_engine_destroy(engine);
+
 	assert(worminal_engine_create(160, 2, &engine) == WORMINAL_OK);
 	feed(engine, "x\033[41m \033[0m\033]8;;https://example.org\007 \033]8;;\007\r\n\r\nend\r\n", 1);
 	assert(engine->term.histlen == 2);
