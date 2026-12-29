@@ -8,7 +8,7 @@ te_osc_color_response(TermEngine *session, int num, int index, int is_osc4)
 }
 
 static void
-te_strhandle(TermEngine *session)
+te_strdispatch(TermEngine *session)
 {
 	char *p = NULL, *dec;
 	int j, narg, par;
@@ -18,7 +18,6 @@ te_strhandle(TermEngine *session)
 		{ defaultcs, "cursor" }
 	};
 
-	term.esc &= ~(ESC_STR_END|ESC_STR);
 	/* Preserve payload semicolons: ordinary OSC argument splitting is destructive. */
 	if (strescseq.type == ']' && strescseq.len >= 3 &&
 	    !memcmp(strescseq.buf, "99;", 3)) {
@@ -216,9 +215,18 @@ static void
 te_strreset(TermEngine *session)
 {
 	strescseq = (STREscape){
-		.buf = te_realloc(strescseq.buf, STR_BUF_SIZ),
+		.buf = strescseq.siz == STR_BUF_SIZ ? strescseq.buf : te_realloc(strescseq.buf, STR_BUF_SIZ),
 		.siz = STR_BUF_SIZ,
 	};
+}
+
+static void
+te_strhandle(TermEngine *session)
+{
+	term.esc &= ~(ESC_STR_END|ESC_STR);
+	if (strescseq.type)
+		te_strdispatch(session);
+	te_strreset(session);
 }
 
 void
@@ -236,11 +244,12 @@ te_printscreen(TermEngine *session, const Arg *arg)
 static void
 te_tdumpsel(TermEngine *session)
 {
-	char *ptr;
-
-	if ((ptr = te_getsel(session))) {
-		te_tprinter(session, ptr, strlen(ptr));
-		free(ptr);
+	size_t bytes = te_getsel(session, NULL, 0, 0);
+	if (bytes) {
+		uint8_t *text = te_alloc(bytes);
+		te_getsel(session, text, bytes, 0);
+		te_tprinter(session, (char *)text, bytes);
+		free(text);
 	}
 }
 
@@ -557,28 +566,21 @@ te_tputc(TermEngine *session, Rune u)
 	if (term.esc & ESC_STR) {
 		if (u == '\a' || u == 030 || u == 032 || u == 033 ||
 		   ISCONTROLC1(u)) {
+			if (u != '\a' && u != 033)
+				te_strreset(session);
 			term.esc &= ~(ESC_START|ESC_STR);
 			term.esc |= ESC_STR_END;
 			goto check_control_code;
 		}
 
-		if (strescseq.len+len >= strescseq.siz) {
-			/*
-			 * Here is a bug in terminals. If the user never sends
-			 * some code to stop the str or esc command, then st
-			 * will stop responding. But this is better than
-			 * silently failing with unknown characters. At least
-			 * then users will report back.
-			 *
-			 * In the case users ever get fixed, here is the code:
-			 */
-			/*
-			 * term.esc = 0;
-			 * te_strhandle(session);
-			 */
-			if (strescseq.siz > (SIZE_MAX - UTF_SIZ) / 2)
-				return;
-			strescseq.siz *= 2;
+		if (!strescseq.type)
+			return;
+		if (strescseq.len + len > STR_MAX_BYTES) {
+			te_strreset(session);
+			return;
+		}
+		if (strescseq.len + len >= strescseq.siz) {
+			strescseq.siz = MIN(2 * strescseq.siz, STR_MAX_BYTES + 1);
 			strescseq.buf = te_realloc(strescseq.buf, strescseq.siz);
 		}
 
@@ -605,6 +607,10 @@ check_control_code:
 			term.lastc = 0;
 		return;
 	} else if (term.esc & ESC_START) {
+		if ((term.esc & ESC_STR_END) && u != '\\') {
+			te_strreset(session);
+			term.esc &= ~ESC_STR_END;
+		}
 		if (term.esc & ESC_CSI) {
 			csiescseq.buf[csiescseq.len++] = u;
 			if (BETWEEN(u, 0x40, 0x7E)

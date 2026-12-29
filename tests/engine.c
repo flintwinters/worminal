@@ -130,6 +130,38 @@ malformed_input(void)
 }
 
 static void
+bounded_strings(void)
+{
+	WorminalEngine *engine, *copy;
+	assert(worminal_engine_create(8, 2, &engine) == WORMINAL_OK);
+	char block[4097];
+	memset(block, 'x', sizeof(block) - 1);
+	block[sizeof(block) - 1] = 0;
+	feed(engine, "\033]2;", 1);
+	for (size_t i = 0; i < STR_MAX_BYTES / 4096; i++)
+		feed(engine, block, 1);
+	assert(!engine->strescseq.len && engine->strescseq.siz == STR_BUF_SIZ);
+	WorminalTransportState transport = {0};
+	size_t bytes;
+	assert(worminal_engine_export(engine, &transport, NULL, 0, &bytes) == WORMINAL_CAPACITY);
+	uint8_t *data = malloc(bytes);
+	assert(worminal_engine_export(engine, &transport, data, bytes, &bytes) == WORMINAL_OK);
+	assert(worminal_engine_import(data, bytes, &copy, &transport) == WORMINAL_OK);
+	free(data);
+	feed(copy, "2;ignored\033\\X", 2);
+	assert(!copy->events && copy->term.line[0][0].u == 'X');
+	feed(engine, "suffix\aY", 2);
+	assert(!engine->events && engine->term.line[0][0].u == 'Y');
+	feed(engine, "\033P", 3);
+	feed(engine, block, 3);
+	assert(engine->strescseq.siz > STR_BUF_SIZ);
+	feed(engine, "\033\\", 3);
+	assert(!engine->strescseq.len && engine->strescseq.siz == STR_BUF_SIZ);
+	worminal_engine_destroy(engine);
+	worminal_engine_destroy(copy);
+}
+
+static void
 snapshot_validation(void)
 {
 	WorminalEngine *engine, *copy;
@@ -144,6 +176,8 @@ snapshot_validation(void)
 	WorminalTransportState imported;
 	assert(worminal_engine_import(data, bytes, &copy, &imported) == WORMINAL_OK);
 	assert(!memcmp(&transport, &imported, sizeof(transport)));
+	assert(copy->term.histcap < te_history_size);
+	assert(copy->term.histlen == 1 && copy->term.hist[0]->len == 3 && copy->term.hist[0]->plain);
 	feed(engine, "mX", 2); feed(copy, "mX", 2);
 	WorminalCell before[8], after[8];
 	int32_t dirty;
@@ -177,6 +211,114 @@ snapshot_validation(void)
 }
 
 static void
+compact_scrollback(void)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(8, 2, &engine) == WORMINAL_OK);
+	feed(engine, "abcdefg ijklmnopq", 1);
+	assert(engine->term.histlen == 1);
+	assert(engine->term.histcap < te_history_size);
+	HistoryLine *wrapped = engine->term.hist[0];
+	assert(wrapped->len == 8 && wrapped->plain);
+	assert(te_cell(te_history_view(wrapped), 7).mode == ATTR_WRAP);
+	assert(worminal_engine_resize(engine, 16, 2) == WORMINAL_OK);
+	WorminalCell joined[16];
+	size_t count;
+	int32_t changed;
+	assert(worminal_engine_row(engine, 0, joined, 16, &count, &changed) == WORMINAL_OK);
+	assert(count == 16 && joined[7].rune == ' ' && !joined[7].attributes);
+	assert(joined[8].rune == 'i' && joined[15].attributes & ATTR_WRAP);
+	worminal_engine_destroy(engine);
+
+	assert(worminal_engine_create(160, 2, &engine) == WORMINAL_OK);
+	feed(engine, "x\033[41m \033[0m\033]8;;https://example.org\007 \033]8;;\007\r\n\r\nend\r\n", 1);
+	assert(engine->term.histlen == 2);
+	assert(engine->term.hist[0]->len == 3 && !engine->term.hist[0]->plain);
+	assert(engine->term.hist[1]->len == 0);
+	assert(worminal_engine_scroll(engine, 1, 2) == WORMINAL_OK);
+	WorminalCell cells[160];
+	uint16_t links[160];
+	size_t used;
+	int32_t dirty;
+	assert(worminal_engine_row(engine, 0, cells, 160, &used, &dirty) == WORMINAL_OK);
+	assert(used == 160 && cells[1].background == 1 && cells[159].rune == ' ');
+	assert(cells[159].background == WORMINAL_DEFAULT_BACKGROUND);
+	assert(worminal_engine_row_links(engine, 0, links, 160, &used) == WORMINAL_OK);
+	assert(links[2] && !links[3] && !links[159]);
+	assert(worminal_engine_resize(engine, 320, 2) == WORMINAL_OK);
+	assert(engine->term.hist[1]->len == 0);
+	worminal_engine_destroy(engine);
+}
+
+static size_t allocation_calls, requested_bytes;
+
+void *__real_malloc(size_t);
+void *__real_calloc(size_t, size_t);
+void *__real_realloc(void *, size_t);
+
+void *
+__wrap_malloc(size_t bytes)
+{
+	allocation_calls++;
+	requested_bytes += bytes;
+	return __real_malloc(bytes);
+}
+
+void *
+__wrap_calloc(size_t count, size_t bytes)
+{
+	allocation_calls++;
+	requested_bytes += count * bytes;
+	return __real_calloc(count, bytes);
+}
+
+void *
+__wrap_realloc(void *ptr, size_t bytes)
+{
+	allocation_calls++;
+	requested_bytes += bytes;
+	return __real_realloc(ptr, bytes);
+}
+
+static size_t
+resize_allocations(int history)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(100, 40, &engine) == WORMINAL_OK);
+	for (int i = 0; i < history + 39; i++)
+		feed(engine, i % 2 ? "0123456789abcdefghijklmnopqrstuvwxyz0123456789\r\n"
+		                   : "\033[32mcolored output\033[0m\r\n", 1);
+	assert(engine->term.histlen == history);
+	allocation_calls = requested_bytes = 0;
+	assert(worminal_engine_resize(engine, 120, 40) == WORMINAL_OK);
+	size_t calls = allocation_calls;
+	printf("resize history=%d allocation_calls=%zu requested_bytes=%zu\n",
+	       history, calls, requested_bytes);
+	assert(engine->term.histlen == history);
+	worminal_engine_destroy(engine);
+	return calls;
+}
+
+static void
+reflow_full_ring(void)
+{
+	WorminalEngine *engine;
+	assert(worminal_engine_create(8, 2, &engine) == WORMINAL_OK);
+	feed(engine, "old\r\nkeep\r\nabcdefgh\r\n", 1);
+	for (int i = 2; i < te_history_size; i++)
+		feed(engine, "row\r\n", 1);
+	feed(engine, "end\r\n", 1);
+	assert(engine->term.histlen == te_history_size && engine->term.histi == 1);
+	assert(worminal_engine_resize(engine, 4, 2) == WORMINAL_OK);
+	assert(engine->term.histlen == te_history_size);
+	assert(!memcmp(engine->term.hist[0]->data, "abc", 3));
+	assert(te_cell(te_history_view(engine->term.hist[0]), 3).mode & ATTR_WRAP);
+	assert(!memcmp(engine->term.hist[1]->data, "efgh", 4));
+	assert(!memcmp(engine->term.hist[2]->data, "row", 3));
+	worminal_engine_destroy(engine);
+}
+
+static void
 resize_scrollback(void)
 {
 	WorminalEngine *engine;
@@ -186,7 +328,12 @@ resize_scrollback(void)
 	feed(engine, "tail", 1);
 	uint8_t before[2048], after[2048];
 	size_t bytes, used;
-	assert(worminal_engine_all_text(engine, before, sizeof(before), &bytes) == WORMINAL_OK);
+	allocation_calls = 0;
+	assert(worminal_engine_all_text(engine, NULL, 0, &used) == WORMINAL_CAPACITY);
+	assert(used <= sizeof(before));
+	assert(worminal_engine_all_text(engine, before, used, &bytes) == WORMINAL_OK);
+	assert(!allocation_calls && used == bytes);
+
 	assert(worminal_engine_scroll(engine, 1, 10) == WORMINAL_OK);
 	for (int i = 0; i < 10; i++) {
 		assert(worminal_engine_resize(engine, 6, 2) == WORMINAL_OK);
@@ -459,8 +606,13 @@ main(void)
 	sync_and_utf8();
 	input_modes();
 	malformed_input();
+	bounded_strings();
 	snapshot_validation();
+	compact_scrollback();
 	resize_scrollback();
+	reflow_full_ring();
+	size_t short_history = resize_allocations(10);
+	assert(resize_allocations(te_history_size) == short_history);
 	clear_scrollback();
 	borrowed_selection();
 	hyperlinks();

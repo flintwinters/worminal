@@ -54,7 +54,7 @@ te_export_compat(TermEngine *s, const WorminalTransportState *transport, EngineS
 {
 	Term *t = &s->term;
 	if (s->events || transport->pending_bytes < 0 || transport->pending_bytes > WORMINAL_PENDING_BYTES ||
-	    transport->output_kind < -1 || transport->output_kind > 1 || s->strescseq.len > 1024 * 1024 ||
+	    transport->output_kind < -1 || transport->output_kind > 1 || s->strescseq.len > STR_MAX_BYTES ||
 	    (size_t)t->col * (t->row * 2 + (size_t)t->histlen) > 16000000) return 0;
 	EngineCompatSnapshot h = {
 		.magic = 0x57545331, .version = 1, .bytes = sizeof(EngineCompatSnapshot),
@@ -76,10 +76,20 @@ te_export_compat(TermEngine *s, const WorminalTransportState *transport, EngineS
 	if (!transfer(fd, &h, sizeof(h), 1) ||
 	    !transfer(fd, t->tabs, t->col * sizeof(int), 1) ||
 	    !transfer(fd, s->strescseq.buf, h.str_len, 1)) return 0;
-	for (int i = 0; i < t->row * 2 + t->histlen; i++) {
-		Line row = i < t->row ? t->line[i] : i < 2 * t->row ? t->alt[i - t->row] :
-		    t->hist[(t->histi - t->histlen + i - 2 * t->row + te_history_size) % te_history_size];
+	for (int i = 0; i < t->row * 2; i++) {
+		Line row = i < t->row ? t->line[i] : t->alt[i - t->row];
 		if (!transfer(fd, row, t->col * sizeof(Glyph), 1)) return 0;
+	}
+	if (t->histlen) {
+		Line row = te_alloc(t->col * sizeof(Glyph));
+		for (int y = -t->histlen; y < 0; y++) {
+			te_expand_line(te_history_at(t, y), row, t->col);
+			if (!transfer(fd, row, t->col * sizeof(Glyph), 1)) {
+				free(row);
+				return 0;
+			}
+		}
+		free(row);
 	}
 	return 1;
 }
@@ -89,6 +99,7 @@ te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
 {
 	EngineCompatSnapshot h;
 	TermEngine *s;
+	Line scratch = NULL;
 	if (!transfer(fd, &h, sizeof(h), 0) || h.magic != 0x57545331 || h.version != 1 ||
 	    h.bytes != sizeof(h) || h.glyph_bytes != sizeof(Glyph) ||
 	    h.row < 1 || h.row > 4096 || h.col < 1 || h.col > 4096 ||
@@ -97,7 +108,7 @@ te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
 	    h.scr < 0 || h.scr > h.histlen || h.top < 0 || h.bot >= h.row || h.bot < h.top ||
 	    h.c.x < 0 || h.c.x >= h.col || h.c.y < 0 || h.c.y >= h.row ||
 	    h.charset < 0 || h.charset > 3 || h.icharset < 0 || h.icharset > 3 ||
-	    h.ttybuflen < 0 || h.ttybuflen > WORMINAL_PENDING_BYTES || h.str_len > 1024 * 1024 ||
+	    h.ttybuflen < 0 || h.ttybuflen > WORMINAL_PENDING_BYTES || h.str_len > STR_MAX_BYTES ||
 	    (h.output_kind < -1 || h.output_kind > 1) || h.csi.len > ESC_BUF_SIZ)
 		return NULL;
 	/* A pending CSI writes one more byte before testing its limit. Complete CSI buffers may be
@@ -125,23 +136,27 @@ te_import_compat(EngineSnapshotIO *fd, WorminalTransportState *transport)
 	    !transfer(fd, s->strescseq.buf, h.str_len, 0)) goto fail;
 	s->strescseq.buf[h.str_len] = '\0';
 	if (h.histlen) {
-		t->hist = calloc(te_history_size, sizeof(Line));
-		if (!t->hist) goto fail;
+		te_reserve_history(t, h.histlen);
+		scratch = te_alloc(t->col * sizeof(Glyph));
 	}
 	for (int i = 0; i < t->row * 2 + h.histlen; i++) {
 		Line row;
 		if (i < t->row) row = t->line[i];
 		else if (i < t->row * 2) row = t->alt[i - t->row];
-		else row = t->hist[i - 2 * t->row] = te_alloc(t->col * sizeof(Glyph));
+		else row = scratch;
 		if (!transfer(fd, row, t->col * sizeof(Glyph), 0)) goto fail;
 		/* The URI table is not part of the snapshot: ids (and padding from older owners) are meaningless here. */
 		for (int x = 0; x < t->col; x++) row[x].link = 0;
+		if (i >= 2 * t->row)
+			t->hist[t->histlen++] = te_store_line(NULL, row, t->col);
 	}
-	t->histlen = h.histlen; t->histi = te_history_size ? h.histlen % te_history_size : 0;
+	free(scratch);
+	t->histi = te_history_size ? h.histlen % te_history_size : 0;
 	t->scr = h.scr;
 	for (int i = 0; i < t->row; i++) t->dirty[i] = 1;
 	return s;
 fail:
+	free(scratch);
 	worminal_engine_destroy(s);
 	return NULL;
 }

@@ -28,6 +28,26 @@ fn stream(name: &str) -> Box<dyn Write> {
     }
 }
 
+fn add_client(service: &mut Service, id: ClientId, ready: bool, features: u32) -> UnixStream {
+    let (socket, peer) = UnixStream::pair().unwrap();
+    service.clients.insert(
+        id,
+        Client {
+            id,
+            socket,
+            pid: 0,
+            ready,
+            features,
+            decoder: Decoder::default(),
+            output: Queue::new(CLIENT_QUEUE),
+            needs_resync: false,
+            focused_tab: None,
+            selection: None,
+        },
+    );
+    peer
+}
+
 struct Fixture {
     service: Service,
     _peer: UnixStream,
@@ -48,22 +68,7 @@ impl Fixture {
             socket::listen(process::uid(), scope.as_bytes()).unwrap(),
         )
         .unwrap();
-        let (stream, peer) = UnixStream::pair().unwrap();
-        service.clients.insert(
-            1,
-            Client {
-                id: 1,
-                socket: stream,
-                pid: 0,
-                ready: false,
-                features: 0,
-                decoder: Decoder::default(),
-                output: Queue::new(CLIENT_QUEUE),
-                needs_resync: false,
-                focused_tab: None,
-                selection: None,
-            },
-        );
+        let peer = add_client(&mut service, 1, false, 0);
         // Bit 3 is ROW_SPAN. Literal permits the identical workload to run on pre-feature revisions;
         // their real capability handler ignores it, just as it would for a newer network client.
         service
@@ -130,6 +135,41 @@ impl Drop for Fixture {
         }
         panic!("network fixture child did not exit");
     }
+}
+
+#[test]
+fn concurrent_select_all_shares_identical_snapshots_until_close() {
+    let mut fixture = Fixture::new();
+    let _peer = add_client(&mut fixture.service, 2, true, WIRE_FEATURE_SELECT_ALL);
+    fixture.feed(&b"0123456789\r\n".repeat(7000), 1);
+    let service = &mut fixture.service;
+    let start = |service: &mut Service, client| {
+        service
+            .message(
+                client,
+                Packet {
+                    kind: WIRE_SELECT_ALL,
+                    tab: 1,
+                    body: vec![0; 8],
+                },
+            )
+            .unwrap();
+    };
+    start(service, 1);
+    start(service, 2);
+    let first = service.clients[&1].selection.as_ref().unwrap().text.clone();
+    assert!(std::rc::Rc::ptr_eq(
+        &first,
+        &service.clients[&2].selection.as_ref().unwrap().text
+    ));
+    service.tabs[0].feed(b"changed", 20_000_000).unwrap();
+    start(service, 2);
+    assert_ne!(first, service.clients[&2].selection.as_ref().unwrap().text);
+    service.close(0);
+    assert!(service
+        .clients
+        .values()
+        .all(|peer| peer.selection.is_none()));
 }
 
 #[test]
@@ -437,23 +477,7 @@ fn attention_reaches_other_views_once_and_input_answers_it_everywhere() {
     let mut fixture = Fixture::sized(features, 80, 24, 1);
     let service = &mut fixture.service;
     for id in [2, 3] {
-        let (stream, _peer) = UnixStream::pair().unwrap();
-        service.clients.insert(
-            id,
-            Client {
-                id,
-                socket: stream,
-                pid: 0,
-                ready: true,
-                // View 3 predates the feature and must never see the packet.
-                features: if id == 2 { features } else { 0 },
-                decoder: Decoder::default(),
-                output: Queue::new(CLIENT_QUEUE),
-                needs_resync: false,
-                focused_tab: None,
-                selection: None,
-            },
-        );
+        let _peer = add_client(service, id, true, if id == 2 { features } else { 0 });
     }
     let attention = |service: &mut Service, client| {
         let packet = Packet {
@@ -742,22 +766,7 @@ fn row_spans_require_negotiation_and_dense_rows_keep_legacy_encoding() {
 #[test]
 fn automation_reads_and_types_without_replacing_the_controller() {
     let mut fixture = Fixture::sized(0, 20, 4, 1);
-    let (stream, _agent_peer) = UnixStream::pair().unwrap();
-    fixture.service.clients.insert(
-        2,
-        Client {
-            id: 2,
-            socket: stream,
-            pid: 0,
-            ready: false,
-            features: 0,
-            decoder: Decoder::default(),
-            output: Queue::new(CLIENT_QUEUE),
-            needs_resync: false,
-            focused_tab: None,
-            selection: None,
-        },
-    );
+    let _agent_peer = add_client(&mut fixture.service, 2, false, 0);
     fixture.service.tabs[0]
         .feed(b"\x1b[2J\x1b[Hhello\r\nworld", 1)
         .unwrap();

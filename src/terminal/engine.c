@@ -50,9 +50,8 @@ te_freegrid(TermEngine *engine)
 		if (grid->alt) free(grid->alt[y]);
 	}
 	free(grid->line); free(grid->alt);
-	if (grid->hist)
-		for (int y = 0; y < te_history_size; y++) free(grid->hist[y]);
-	free(grid->hist); free(grid->dirty); free(grid->tabs);
+	te_clear_history(grid);
+	free(grid->dirty); free(grid->tabs);
 	memset(grid, 0, sizeof(*grid));
 }
 
@@ -193,16 +192,10 @@ static int
 copy_selection(WorminalEngine *engine, uint8_t *output, size_t capacity, size_t *bytes, int trim)
 {
 	if (!engine || !bytes || (!output && capacity)) return WORMINAL_INVALID;
-	char *text = te_getsel(engine);
-	*bytes = text ? strlen(text) : 0;
-	if (trim) {
-		while (*bytes && text[*bytes - 1] == '\n') --*bytes;
-		if (*bytes) ++*bytes;
-	}
-	int result = *bytes > capacity ? WORMINAL_CAPACITY : WORMINAL_OK;
-	if (*bytes && result == WORMINAL_OK) memcpy(output, text, *bytes);
-	free(text);
-	return result;
+	*bytes = te_getsel(engine, NULL, 0, trim);
+	if (*bytes > capacity) return WORMINAL_CAPACITY;
+	if (*bytes) te_getsel(engine, output, *bytes, trim);
+	return WORMINAL_OK;
 }
 
 int
@@ -271,9 +264,11 @@ worminal_engine_row(WorminalEngine *engine, int32_t row, WorminalCell *cells,
 	*required = engine->term.col;
 	*dirty = !!engine->term.dirty[row];
 	if (capacity < *required) return WORMINAL_CAPACITY;
-	Line source = te_tline(engine, row);
-	for (size_t x = 0; x < *required; x++)
-		cells[x] = (WorminalCell){source[x].u, source[x].mode, source[x].fg, source[x].bg};
+	LineView source = te_tline(engine, row);
+	for (int x = 0; x < engine->term.col; x++) {
+		Glyph cell = te_cell(source, x);
+		cells[x] = (WorminalCell){cell.u, cell.mode, cell.fg, cell.bg};
+	}
 	return WORMINAL_OK;
 }
 
@@ -285,8 +280,8 @@ worminal_engine_row_links(WorminalEngine *engine, int32_t row, uint16_t *ids, si
 		return WORMINAL_INVALID;
 	*required = engine->term.col;
 	if (capacity < *required) return WORMINAL_CAPACITY;
-	Line source = te_tline(engine, row);
-	for (size_t x = 0; x < *required; x++) ids[x] = source[x].link;
+	LineView source = te_tline(engine, row);
+	for (int x = 0; x < engine->term.col; x++) ids[x] = te_cell(source, x).link;
 	return WORMINAL_OK;
 }
 

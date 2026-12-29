@@ -44,12 +44,14 @@ worminal_engine_output(WorminalEngine *engine, WorminalOutputPosition start, Wor
         if (row == end.row && begin == limit) { *next = end; break; }
         if (rows == 1000 || capacity - *bytes < (size_t)t->col * 4 + 1) { *flags |= 2; break; }
         int y = (int)(row - first) - (int)history;
-        Line line = y >= 0 ? t->line[y] : t->hist[(t->histi + y + te_history_size) % te_history_size];
-        while (limit > begin && line[limit - 1].u == ' ') limit--;
+        LineView view = te_line_at(t, y);
+        limit = MIN(limit, view.len);
+        while (limit > begin && te_cell(view, limit - 1).u == ' ') limit--;
         for (int x = begin; x < limit; x++) {
-            if (line[x].mode & ATTR_WDUMMY) continue;
+            Glyph cell = te_cell(view, x);
+            if (cell.mode & ATTR_WDUMMY) continue;
             char encoded[4];
-            size_t size = utf8encode(line[x].u ? line[x].u : ' ', encoded);
+            size_t size = utf8encode(cell.u ? cell.u : ' ', encoded);
             memcpy(output + *bytes, encoded, size);
             *bytes += size;
         }

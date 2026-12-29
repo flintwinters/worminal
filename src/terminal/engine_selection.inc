@@ -7,7 +7,7 @@ selection_cell(TermEngine *session, int x, int y)
 		WorminalCell cell = session->selection_cells[(size_t)y * term.col + x];
 		return (Glyph){.u = cell.rune, .mode = cell.attributes, .fg = cell.foreground, .bg = cell.background};
 	}
-	return te_tline(session, y)[x];
+	return te_cell(te_tline(session, y), x);
 }
 
 static void
@@ -29,8 +29,10 @@ te_selinit(TermEngine *session)
 static int
 te_tlinelen(TermEngine *session, int y)
 {
-	int i = term.col;
-	if (selection_cell(session, i - 1, y).mode & ATTR_WRAP)
+	int i = session->selection_only ? term.col : te_tline(session, y).len;
+	if (!i)
+		return 0;
+	if (i == term.col && selection_cell(session, i - 1, y).mode & ATTR_WRAP)
 		return i;
 
 	while (i > 0 && selection_cell(session, i - 1, y).u == ' ')
@@ -202,24 +204,17 @@ te_selsnap(TermEngine *session, int *x, int *y, int direction)
 	}
 }
 
-char *
-te_getsel(TermEngine *session)
+size_t
+te_getsel(TermEngine *session, uint8_t *output, size_t capacity, int trim)
 {
-	char *str, *ptr;
-	int y, bufsize, lastx, linelen, first, last;
+	size_t used = 0, content = 0;
+	int y, lastx, linelen, first, last;
 
 	if (sel.ob.x == -1)
-		return NULL;
+		return 0;
 
-	bufsize = (term.col+1) * (sel.ne.y-sel.nb.y+1) * UTF_SIZ;
-	ptr = str = te_alloc(bufsize);
-
-	/* append every set & selected glyph to the selection */
 	for (y = sel.nb.y; y <= sel.ne.y; y++) {
-		if ((linelen = te_tlinelen(session, y)) == 0) {
-			*ptr++ = '\n';
-			continue;
-		}
+		linelen = te_tlinelen(session, y);
 
 		if (sel.type == SEL_RECTANGULAR) {
 			first = sel.nb.x;
@@ -237,7 +232,12 @@ te_getsel(TermEngine *session)
 			if (cell.mode & ATTR_WDUMMY)
 				continue;
 
-			ptr += utf8encode(cell.u, ptr);
+			char encoded[UTF_SIZ];
+			size_t bytes = utf8encode(cell.u, encoded);
+			if (used + bytes <= capacity)
+				memcpy(output + used, encoded, bytes);
+			used += bytes;
+			content = used;
 		}
 
 		/* Clipboard text uses LF for hard line breaks and joins soft wraps.
@@ -246,11 +246,19 @@ te_getsel(TermEngine *session)
 		/* Trimming an all-space selected prefix can leave last == -1. No glyph
 		 * exists there; treating it as a hard break also avoids a read before row 0. */
 		if ((y < sel.ne.y || lastx >= linelen) &&
-		    (last < 0 || !(selection_cell(session, last, y).mode & ATTR_WRAP) || sel.type == SEL_RECTANGULAR))
-			*ptr++ = '\n';
+		    (last < 0 || !(selection_cell(session, last, y).mode & ATTR_WRAP) || sel.type == SEL_RECTANGULAR)) {
+			if (used < capacity)
+				output[used] = '\n';
+			used++;
+		}
 	}
-	*ptr = 0;
-	return str;
+	if (!trim)
+		return used;
+	if (!content)
+		return 0;
+	if (content == used && used < capacity)
+		output[used] = '\n';
+	return content + 1;
 }
 
 void
@@ -336,47 +344,97 @@ te_tnew(TermEngine *session, int col, int row)
 	te_treset(session);
 }
 
-Line
+void
+te_clear_history(Term *grid)
+{
+	for (int i = 0; i < grid->histlen; i++)
+		free(grid->hist[i]);
+	free(grid->hist);
+	grid->hist = NULL;
+	grid->histcap = grid->histlen = grid->histi = grid->scr = 0;
+}
+
+void
+te_reserve_history(Term *grid, int lines)
+{
+	if (lines <= grid->histcap)
+		return;
+	grid->histcap = MIN(te_history_size, MAX(lines, MAX(16, grid->histcap * 2)));
+	grid->hist = te_realloc(grid->hist, grid->histcap * sizeof(*grid->hist));
+}
+
+HistoryLine *
+te_history_at(Term *grid, int y)
+{
+	if (y >= 0 || y < -grid->histlen)
+		te_fail("invalid scrollback viewport\n");
+	return grid->hist[(grid->histi + y + te_history_size) % te_history_size];
+}
+
+LineView
+te_line_at(Term *grid, int y)
+{
+	if (y >= 0)
+		return (LineView){grid->line[y], grid->col, 0};
+	return te_history_view(te_history_at(grid, y));
+}
+
+LineView
 te_tline(TermEngine *session, int y)
 {
-	return te_tlineat(session, y, term.scr);
+	return te_line_at(&term, y - (IS_SET(MODE_ALTSCREEN) ? 0 : term.scr));
 }
 
-Line
-te_tlineat(TermEngine *session, int y, int scroll)
+HistoryLine *
+te_store_line(HistoryLine *previous, Line cells, int len)
 {
-	LIMIT(scroll, 0, term.histlen);
-	if (IS_SET(MODE_ALTSCREEN))
-		scroll = 0;
-	if (y < scroll) {
-		if (!term.hist || te_history_size <= 0)
-			te_fail("invalid scrollback viewport\n");
-		return term.hist[(term.histi - scroll + y + te_history_size)
-		                 % te_history_size];
+	Glyph blank = te_blank();
+	while (len && !memcmp(&cells[len - 1], &blank, sizeof(blank)))
+		len--;
+	int plain = 1;
+	for (int x = 0; x < len; x++) {
+		Glyph cell = cells[x];
+		if (cell.u > ASCII_MASK || (cell.mode & ~ATTR_WRAP) || cell.link ||
+		    cell.fg != blank.fg || cell.bg != blank.bg) {
+			plain = 0;
+			break;
+		}
 	}
-	return term.line[y - scroll];
+	if (!previous || previous->len != len || previous->plain != plain)
+		previous = te_realloc(previous, te_line_bytes(len, plain));
+	previous->len = len;
+	previous->plain = plain;
+	if (plain) {
+		for (int x = 0; x < len; x++)
+			previous->data[x] = cells[x].u | (cells[x].mode & ATTR_WRAP ? ASCII_WRAP : 0);
+	} else {
+		memcpy(previous->data, cells, len * sizeof(Glyph));
+	}
+	return previous;
 }
 
-static Line
+void
+te_expand_line(HistoryLine *source, Line target, int col)
+{
+	LineView view = te_history_view(source);
+	for (int x = 0; x < col; x++)
+		target[x] = te_cell(view, x);
+}
+
+static void
 te_thistorypush(TermEngine *session, Line line)
 {
-	Line recycled;
-
 	if (te_history_size <= 0)
 		te_fail("history is disabled\n");
-	if (!term.hist) {
-		term.hist = te_alloc(te_history_size * sizeof(Line));
-		memset(term.hist, 0, te_history_size * sizeof(Line));
-	}
-	recycled = term.hist[term.histi];
-	term.hist[term.histi] = line;
+	te_reserve_history(&term, term.histi + 1);
+	HistoryLine *previous = term.histlen == te_history_size ? term.hist[term.histi] : NULL;
+	term.hist[term.histi] = te_store_line(previous, line, term.col);
 	term.histi = (term.histi + 1) % te_history_size;
 	session->output_base++;
 	if (term.histlen < te_history_size)
 		term.histlen++;
 	if (term.scr)
 		term.scr = MIN(term.scr + 1, term.histlen);
-	return recycled;
 }
 
 void
@@ -471,10 +529,8 @@ te_tscrollup(TermEngine *session, int orig, int n)
 	    term.top == 0 && term.bot == term.row - 1 && te_history_size) {
 		if (term.scr)
 			te_selclear(session);
-		for (j = 0; j < n; j++) {
-			temp = te_thistorypush(session, term.line[j]);
-			term.line[j] = temp ? temp : te_alloc(term.col * sizeof(Glyph));
-		}
+		for (j = 0; j < n; j++)
+			te_thistorypush(session, term.line[j]);
 		if (term.scr) {
 			te_tfulldirt(session);
 		}

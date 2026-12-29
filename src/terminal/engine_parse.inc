@@ -634,14 +634,8 @@ te_csihandle(TermEngine *session)
 			/* ED 2 only erases the screen. ED 3 must also discard the
 			 * retained ring and leave a scrolled viewport on live rows. */
 			te_selclear(session);
-			if (term.hist) {
-				for (int i = 0; i < te_history_size; i++)
-					free(term.hist[i]);
-				free(term.hist);
-				term.hist = NULL;
-			}
+			te_clear_history(&term);
 			session->output_epoch++;
-			term.histlen = term.histi = term.scr = 0;
 			te_tfulldirt(session);
 			break;
 		default:

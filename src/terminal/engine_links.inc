@@ -15,11 +15,11 @@ te_links_free(TermEngine *session)
 }
 
 static void
-te_links_mark(Line row, int col, uint8_t *used)
+te_links_mark(LineView row, uint8_t *used)
 {
-	if (row)
-		for (int x = 0; x < col; x++)
-			used[row[x].link] = 1;
+	if (!row.plain)
+		for (int x = 0; x < row.len; x++)
+			used[te_cell(row, x).link] = 1;
 }
 
 /*
@@ -33,13 +33,12 @@ te_links_collect(TermEngine *session)
 	uint8_t *used = te_alloc(session->link_count);
 	memset(used, 0, session->link_count);
 	for (int y = 0; y < term.row; y++) {
-		te_links_mark(term.line[y], term.col, used);
+		te_links_mark(te_line_at(&term, y), used);
 		if (term.alt)
-			te_links_mark(term.alt[y], term.col, used);
+			te_links_mark((LineView){term.alt[y], term.col, 0}, used);
 	}
-	if (term.hist)
-		for (int y = 0; y < te_history_size; y++)
-			te_links_mark(term.hist[y], term.col, used);
+	for (int y = -term.histlen; y < 0; y++)
+		te_links_mark(te_line_at(&term, y), used);
 	used[term.c.attr.link] = used[session->saved[0].attr.link] = used[session->saved[1].attr.link] = 1;
 	for (uint16_t i = 1; i < session->link_count; i++) {
 		if (used[i] || !session->links[i])

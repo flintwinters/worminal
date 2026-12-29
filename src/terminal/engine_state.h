@@ -2,6 +2,7 @@
 #ifndef WORMINAL_ENGINE_STATE_H
 #define WORMINAL_ENGINE_STATE_H
 #include <stdio.h>
+#include <string.h>
 #include "st.h"
 #include "engine.h"
 extern int te_history_size, te_scroll_multiplier;
@@ -10,6 +11,7 @@ extern int te_history_size, te_scroll_multiplier;
 /* SGR combines several attributes with 5-parameter direct colors; 16 truncated real sequences. */
 #define ESC_ARG_SIZ 32
 #define STR_BUF_SIZ ESC_BUF_SIZ
+#define STR_MAX_BYTES (1024u * 1024u)
 #define STR_ARG_SIZ ESC_ARG_SIZ
 
 enum term_mode {
@@ -35,10 +37,57 @@ typedef struct {
 	int alt;
 } Selection;
 
+enum { ASCII_MASK = 0x7f, ASCII_WRAP = 0x80 };
+
+typedef struct {
+	int len, plain;
+	unsigned char data[];
+} HistoryLine;
+
+typedef struct {
+	const void *data;
+	int len, plain;
+} LineView;
+
+static inline LineView
+te_history_view(const HistoryLine *line)
+{
+	return (LineView){line->data, line->len, line->plain};
+}
+
+static inline size_t
+te_line_bytes(int len, int plain)
+{
+	return sizeof(HistoryLine) + len * (plain ? 1 : sizeof(Glyph));
+}
+
+static inline Glyph
+te_blank(void)
+{
+	return (Glyph){ .u = ' ', .fg = defaultfg, .bg = defaultbg };
+}
+
+static inline Glyph
+te_cell(LineView line, int x)
+{
+	Glyph cell = te_blank();
+	if (x < line.len) {
+		const unsigned char *data = line.data;
+		if (line.plain) {
+			cell.u = data[x] & ASCII_MASK;
+			if (data[x] & ASCII_WRAP)
+				cell.mode = ATTR_WRAP;
+		} else
+			memcpy(&cell, data + x * sizeof(Glyph), sizeof(Glyph));
+	}
+	return cell;
+}
+
 typedef struct {
 	int row, col;
-	Line *line, *alt, *hist;
-	int histlen, histi, scr;
+	Line *line, *alt;
+	HistoryLine **hist;
+	int histlen, histcap, histi, scr;
 	int *dirty;
 	TCursor c;
 	int ocx, ocy, top, bot, mode, esc;
@@ -66,7 +115,7 @@ typedef struct {
 } STREscape;
 
 
-typedef struct { Line *lines; size_t cap, count; int col, x; } Reflow;
+typedef struct { HistoryLine **lines; Line current; size_t cap, count; int x; } Reflow;
 typedef struct EngineEventNode EngineEventNode;
 struct WorminalEngine {
 	Term term;
