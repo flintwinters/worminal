@@ -89,11 +89,13 @@ daemon log.
   when it changes directory. Folder and file clicks never send the shell input.
 - When the listed folder has a `manage.py`, its commands are listed like files at the bottom of the sidebar, below a rule,
   taking at most half of it (the wheel scrolls the rest). Clicking one runs `./manage.py NAME` in a background
-  terminal, and middle-clicking opens its terminal. A running command has a × at the right of its row that stops
-  its foreground process group. When the command exits, its row turns green for status 0 and red for a nonzero
-  status. The listing daemon reads the commands statically and rereads them when it
-  is saved. It recognizes Typer/Click command decorators, direct Typer registrations, named Typer groups and
-  argparse subparsers. It skips hidden commands, known Typer child commands and shell-unsafe names. Clicking a
+  terminal. Middle-click a command shortcut to show its running terminal in a yellow-titled tab. If several
+  runs are active, the newest one opens. If none is running, middle-click starts one and shows it.
+  Closing the tab hides it in this window and leaves the process running. The × on the right of the
+  shortcut stops the newest running command’s foreground process group. When the command exits, its row
+  turns green for status 0 and red for a nonzero status. The listing daemon reads the commands statically
+  and rereads them when the script is saved. It recognizes Typer/Click command decorators, direct Typer registrations, named Typer groups and
+  argparse subparsers. It skips hidden commands, known Typer child commands and shell-unsafe names. Left-clicking a
   shortcut or opening a file leaves keyboard focus in the current pane.
 - `worminal.file_colors` styles sidebar names in Worminal words, resolved by the listing daemon so a remote tab
   shows its master's colors. The daemon never reads `LS_COLORS`; `worminald config import-ls-colors` translates

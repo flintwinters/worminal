@@ -86,7 +86,11 @@ impl App {
             .iter()
             .map(|page| {
                 let proxy = page.browser.then(|| split_ssh_proxy(&page.url)).flatten();
-                let label = if let Some((endpoint, url)) = proxy {
+                let shortcuts = self.shortcuts.borrow();
+                let shortcut = shortcuts.get(&page.id);
+                let label = if let Some(shortcut) = shortcut {
+                    shortcut.name.clone()
+                } else if let Some((endpoint, url)) = proxy {
                     if url == WORKSPACE_BROWSER_HOME || page.title.is_empty() {
                         endpoint.to_owned()
                     } else {
@@ -108,6 +112,7 @@ impl App {
                     label,
                     browser: page.browser,
                     proxy: proxy.is_some(),
+                    shortcut: shortcut.is_some(),
                     remote: self.master_of(page.id).is_some(),
                     ssh: page.ssh_user.is_some(),
                     busy: page.busy,

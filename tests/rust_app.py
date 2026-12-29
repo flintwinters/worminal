@@ -174,12 +174,13 @@ class RustApplicationTest(unittest.TestCase):
             config = root / 'config/worminal/worminal.yaml'
             config.parent.mkdir(parents=True)
             config.write_text("worminal: {file_sidebar: true}\n"
-                              "colors: {normal: {red: '#ff0000', green: '#00ff00'}}\n")
+                              "colors: {normal: {red: '#ff0000', green: '#00ff00', yellow: '#ffff00'}}\n")
             script = root / 'manage.py'
             script.write_text('#!/usr/bin/python3\nimport os, sys, time\n'
                               'if False:\n @app.command()\n def serve(): pass\n'
                               'open("running", "w").write(str(os.getpid()))\n'
-                              'time.sleep(3)\n'
+                              'print("serving", flush=True)\n'
+                              'time.sleep(30 if not os.path.exists("exit-code") else 1)\n'
                               'sys.exit(int(open("exit-code").read()) if os.path.exists("exit-code") else 0)\n')
             script.chmod(0o755)
             env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root / 'config'))
@@ -225,7 +226,33 @@ class RustApplicationTest(unittest.TestCase):
             while stop_area() == before:
                 self.assertLess(time.monotonic(), deadline, 'stop control did not appear')
                 time.sleep(.05)
-            xdo('click', '1')
+
+            def shortcut_title():
+                width = 895 - edge
+                strip = image_bytes(view.get_image(edge + 2, 2, width, 30, X.ZPixmap, 0xffffffff))
+                for offset in range(0, len(strip), 4):
+                    if strip[offset:offset + 3] == b'\x00\xff\xff':
+                        row, column = divmod(offset // 4, width)
+                        return str(edge + 2 + column), str(2 + row)
+                return None
+
+            self.assertIsNone(shortcut_title())
+            xdo('windowfocus', '--sync', wid)
+            for close in ('keyboard', 'mouse'):
+                xdo('mousemove', '--window', wid, '30', '490', 'click', '2')
+                while not (title := shortcut_title()):
+                    self.assertLess(time.monotonic(), deadline, 'missing yellow shortcut title')
+                    time.sleep(.05)
+                if close == 'keyboard':
+                    xdo('key', '--clearmodifiers', 'ctrl+shift+w')
+                else:
+                    xdo('mousemove', '--window', wid, *title, 'click', '2')
+                while shortcut_title():
+                    self.assertLess(time.monotonic(), deadline, 'shortcut tab stayed open')
+                    time.sleep(.05)
+                self.assertEqual(int((root / 'running').read_text()), pid)
+                self.assertTrue(Path(f'/proc/{pid}').exists())
+            xdo('mousemove', '--window', wid, str(edge - 8), '490', 'click', '1')
             while Path(f'/proc/{pid}').exists():
                 self.assertLess(time.monotonic(), deadline, 'shortcut process did not stop')
                 time.sleep(.05)
@@ -233,7 +260,7 @@ class RustApplicationTest(unittest.TestCase):
                 self.assertLess(time.monotonic(), deadline, 'stopped shortcut did not turn red')
                 time.sleep(.05)
             self.assertIsNone(app.poll())
-            # A second run that exits normally must clear the control as well.
+            (root / 'exit-code').write_text('0')
             (root / 'running').unlink()
             xdo('mousemove', '--window', wid, '30', '490', 'click', '1')
             while not (root / 'running').exists():

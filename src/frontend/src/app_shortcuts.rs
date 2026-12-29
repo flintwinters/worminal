@@ -93,9 +93,7 @@ impl App {
                     self.open_browser(worminal_workspace::WORKSPACE_BROWSER_HOME)
                 }
                 Action::New { .. } => self.new_tab(),
-                Action::Close => {
-                    self.send(self.active.get(), CommandKind::Close { receipt: false })
-                }
+                Action::Close => self.close_tab(self.active.get()),
                 Action::Bookmark => self.toggle_bookmark(self.active.get()),
                 // Close the window and forget its layout, so the next start is fresh.
                 Action::Leave => self.close_without_layout(),

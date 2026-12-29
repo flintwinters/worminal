@@ -83,6 +83,7 @@ pub enum Action {
     Terminal(PathBuf),
     /// Run a listed command in a new terminal on the listed directory's host.
     Run(PathBuf, String, bool),
+    Reveal(u32),
     /// Stop a running shortcut terminal.
     Stop(u32),
 }
@@ -336,16 +337,20 @@ impl View {
         if let Some(index) = self.command_at(y) {
             if matches!(click, Click::Primary | Click::Middle) {
                 let name = self.commands.borrow()[index].clone();
-                if click == Click::Primary
-                    && x >= f64::from(self.widget.allocated_width() - self.metrics().width * 2)
-                {
-                    if let Some((_, tab, _)) = self
-                        .running
-                        .borrow()
-                        .iter()
-                        .find(|(running, _, status)| *running == name && status.is_none())
-                    {
-                        (self.opener)(Action::Stop(*tab));
+                let active = self
+                    .running
+                    .borrow()
+                    .iter()
+                    .filter(|(running, _, status)| *running == name && status.is_none())
+                    .map(|(_, tab, _)| *tab)
+                    .max();
+                if let Some(tab) = active {
+                    if click == Click::Middle {
+                        (self.opener)(Action::Reveal(tab));
+                        return;
+                    }
+                    if x >= f64::from(self.widget.allocated_width() - self.metrics().width * 2) {
+                        (self.opener)(Action::Stop(tab));
                         return;
                     }
                 }
