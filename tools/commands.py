@@ -228,6 +228,13 @@ def daemon_perf(label: str = typer.Option(..., help="Filename label for retained
     measure(label, trials, compare)
 
 
+@measure.command("heap")
+def heap_perf():
+    """Compare native heap retention and profiling costs across a private terminal lifecycle."""
+    from tools.daemon_perf import measure_heap
+    measure_heap()
+
+
 @measure.command("catalog")
 def catalog_perf(seconds: float = typer.Option(5, min=1, help="Observation interval.")):
     """Count live local catalog updates by field without retaining tab contents."""

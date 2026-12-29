@@ -3,6 +3,20 @@
 Build, test, install and runtime preparation are indexed in [development.md](development.md) and
 `./manage.py --help`. Tests exercise the current application; historical records live under [history](history/).
 
+## Terminal heap retention
+
+Run `./manage.py measure heap` on glibc with the [profiling dependencies](development.md#live-heap-profiles).
+Separate release test processes exercise six terminal engines and one frame output queue. The glibc controls
+keep the dimensions fixed or omit history. Two jemalloc runs isolate the cost of sampling. Only the private
+glibc tests request page release, first with the engines live and then after closing them.
+
+JSON sizes are bytes. Compare anonymous PSS with allocator totals at each phase. Free space may share pages
+with live objects or already have been returned to Linux. The jemalloc large allocation count tracks its
+smallest large size class, which also backs [sampled small allocations][promotion].
+These trials exclude the GUI, PTY children and network connections.
+
+[promotion]: https://github.com/jemalloc/jemalloc/blob/5.3.0/src/jemalloc.c#L2294-L2314
+
 ## Performance ceilings
 
 `python3 manage.py measure idle --label NAME` samples idle private Xvfb workspaces with 1, 10 and 30

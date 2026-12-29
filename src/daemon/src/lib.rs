@@ -42,3 +42,6 @@ mod perf_tests;
 
 #[cfg(test)]
 mod changed_frame_perf;
+
+#[cfg(all(test, target_env = "gnu"))]
+mod heap_perf;

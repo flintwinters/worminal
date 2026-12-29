@@ -104,13 +104,7 @@ impl Profiler {
         self.watch.drain(|_| {})?;
         let mut output = handoff_io::memory_file(c"worminal-heap-profile")?;
         let destination = CString::new(path(&output))?;
-        set(c"epoch", 1u64)?;
-        let stats = serde_json::json!({
-            "allocated": stat(c"stats.allocated")?,
-            "active": stat(c"stats.active")?,
-            "metadata": stat(c"stats.metadata")?,
-            "resident": stat(c"stats.resident")?,
-        });
+        let stats = counters()?;
         set(c"prof.dump", destination.as_ptr())?;
         output.seek(SeekFrom::End(0))?;
         writeln!(output, "{stats}")?;
@@ -118,4 +112,27 @@ impl Profiler {
         *self.latest.lock().unwrap() = Some(output);
         Ok(())
     }
+}
+
+fn counters() -> io::Result<serde_json::Value> {
+    set(c"epoch", 1u64)?;
+    Ok(serde_json::json!({
+        "allocated": stat(c"stats.allocated")?,
+        "active": stat(c"stats.active")?,
+        "metadata": stat(c"stats.metadata")?,
+        "resident": stat(c"stats.resident")?,
+    }))
+}
+
+#[cfg(test)]
+pub(crate) fn benchmark_counters() -> io::Result<serde_json::Value> {
+    let mut stats = counters()?;
+    for (label, key) in [
+        ("cached", c"stats.arenas.0.tcache_bytes"),
+        ("large_min", c"arenas.lextent.0.size"),
+        ("large_count", c"stats.arenas.0.lextents.0.curlextents"),
+    ] {
+        stats[label] = serde_json::json!(stat(key)?);
+    }
+    Ok(stats)
 }
