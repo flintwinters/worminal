@@ -3,7 +3,7 @@ use crate::{
     queue::Queue,
     state::{core, Screen},
 };
-use std::io;
+use std::{borrow::Cow, io};
 use worminal_engine::{Cell, Engine, Frame};
 use worminal_protocol::worp::{
     events::{FrameRef, FrameState},
@@ -55,8 +55,7 @@ fn row_hash(bytes: &[u8]) -> u64 {
     hash.finish()
 }
 
-fn find_move(before: &[u8], current: &[Option<Vec<u8>>], width: usize) -> Option<Move> {
-    let old: Vec<_> = before.chunks_exact(width).map(row_hash).collect();
+fn find_move(before: &[u8], current: &[Option<Cow<'_, [u8]>>], width: usize) -> Option<Move> {
     // Clean rows already exist in the baseline. Borrow them during move detection
     // instead of allocating and copying each row solely for the search.
     let row_bytes = |row: usize| {
@@ -64,11 +63,6 @@ fn find_move(before: &[u8], current: &[Option<Vec<u8>>], width: usize) -> Option
             .as_deref()
             .unwrap_or(&before[row * width..(row + 1) * width])
     };
-    let now: Vec<_> = current
-        .iter()
-        .enumerate()
-        .map(|(row, bytes)| bytes.as_deref().map_or(old[row], row_hash))
-        .collect();
     let changed: Vec<_> = current
         .iter()
         .enumerate()
@@ -77,6 +71,26 @@ fn find_move(before: &[u8], current: &[Option<Vec<u8>>], width: usize) -> Option
                 .as_deref()
                 .is_some_and(|bytes| before[row * width..(row + 1) * width] != *bytes)
         })
+        .collect();
+    let count = current.len().saturating_sub(1);
+    if changed[..count]
+        .iter()
+        .filter(|&&different| different)
+        .nth(1)
+        .is_some()
+        && (0..count).all(|row| row_bytes(row) == &before[(row + 1) * width..(row + 2) * width])
+    {
+        return Some(Move {
+            source: 1,
+            destination: 0,
+            count,
+        });
+    }
+    let old: Vec<_> = before.chunks_exact(width).map(row_hash).collect();
+    let now: Vec<_> = current
+        .iter()
+        .enumerate()
+        .map(|(row, bytes)| bytes.as_deref().map_or(old[row], row_hash))
         .collect();
     let mut best = None;
     let mut best_score = 1;
@@ -146,6 +160,44 @@ pub(crate) enum Outcome {
 }
 
 impl Screen {
+    fn encode_rows(
+        &self,
+        engine: &mut Engine,
+        dirty: &[bool],
+        width: usize,
+        reusable: bool,
+        search_move: bool,
+    ) -> io::Result<Vec<Option<Cow<'_, [u8]>>>> {
+        let mut current = Vec::with_capacity(dirty.len());
+        let mut cells: Vec<Cell> = Vec::new();
+        let mut encoded = Vec::new();
+        for (row, dirty) in dirty.iter().enumerate() {
+            // A full request still sends every row, but clean rows already have authoritative
+            // encoded bytes. Damage and dimension changes invalidate reuse; held full claims clear
+            // the baseline. Link runs are refreshed separately because capability changes may expose them.
+            let payload = if reusable && !dirty {
+                None
+            } else {
+                core(engine.row(row as i32, &mut cells))?;
+                encoded.clear();
+                encoded.try_reserve_exact(width).map_err(io::Error::other)?;
+                for cell in &cells {
+                    let fields = [cell.rune, cell.attributes, cell.foreground, cell.background]
+                        .map(u32::to_be_bytes);
+                    encoded.extend_from_slice(fields.as_flattened());
+                }
+                let next = self.bytes.get((row + 1) * width..(row + 2) * width);
+                if let Some(bytes) = next.filter(|bytes| search_move && encoded == *bytes) {
+                    Some(Cow::Borrowed(bytes))
+                } else {
+                    Some(Cow::Owned(std::mem::take(&mut encoded)))
+                }
+            };
+            current.push(payload);
+        }
+        Ok(current)
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "frame preparation is one ordered pass over damaged rows"
@@ -182,27 +234,7 @@ impl Screen {
             && features & WIRE_FEATURE_COPY_ROWS != 0
             && dirty_count >= 3
             && dirty_count * 2 >= rows;
-        let mut current = Vec::with_capacity(rows);
-        let mut cells: Vec<Cell> = Vec::new();
-        for (row, dirty) in dirty.iter().enumerate() {
-            // A full request still sends every row, but clean rows already have authoritative
-            // encoded bytes. Damage and dimension changes invalidate reuse; held full claims clear
-            // the baseline. Link runs are refreshed separately because capability changes may expose them.
-            let encoded = if reusable && !dirty {
-                None
-            } else {
-                core(engine.row(row as i32, &mut cells))?;
-                let mut encoded = Vec::new();
-                encoded.try_reserve_exact(width).map_err(io::Error::other)?;
-                for cell in &cells {
-                    let fields = [cell.rune, cell.attributes, cell.foreground, cell.background]
-                        .map(u32::to_be_bytes);
-                    encoded.extend_from_slice(fields.as_flattened());
-                }
-                Some(encoded)
-            };
-            current.push(encoded);
-        }
+        let current = self.encode_rows(engine, &dirty, width, reusable, search_move)?;
         let movement = search_move
             .then(|| find_move(&self.bytes, &current, width))
             .flatten();
@@ -258,7 +290,11 @@ impl Screen {
             } else {
                 None
             };
-            updates.push(Update { row, bytes, span });
+            updates.push(Update {
+                row,
+                bytes: bytes.map(Cow::into_owned),
+                span,
+            });
         }
         if !full
             && movement.is_none()

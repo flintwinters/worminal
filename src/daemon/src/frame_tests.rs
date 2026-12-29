@@ -526,14 +526,39 @@ fn clean_full_frame_reuses_baseline_without_owned_row_payloads() {
 fn move_search_uses_baseline_for_clean_rows() {
     let before = b"aabbccdd";
     let current = vec![
-        Some(b"bb".to_vec()),
-        Some(b"cc".to_vec()),
+        Some(Cow::Borrowed(&b"bb"[..])),
+        Some(Cow::Borrowed(&b"cc"[..])),
         None,
-        Some(b"aa".to_vec()),
+        Some(Cow::Borrowed(&b"aa"[..])),
     ];
     let movement = super::find_move(before, &current, 2).unwrap();
     assert_eq!(
         (movement.source, movement.destination, movement.count),
         (1, 0, 2)
     );
+}
+
+#[test]
+fn scrolling_owns_only_the_new_row_and_rejects_a_false_move() {
+    let mut engine = Engine::new(8, 6).unwrap();
+    let mut screen = Screen::default();
+    feed(&mut engine, b"a\r\nb\r\nc\r\nd\r\ne\r\nf", 1);
+    send(&mut engine, &mut screen, WIRE_FEATURE_COPY_ROWS, true, 1);
+    feed(&mut engine, b"\r\ng", 2);
+    let width = 8 * WIRE_CELL_BYTES as usize;
+    let rows = screen
+        .encode_rows(&mut engine, &[true; 6], width, true, true)
+        .unwrap();
+    assert!(rows[..5]
+        .iter()
+        .all(|row| matches!(row, Some(Cow::Borrowed(_)))));
+    assert!(matches!(rows[5], Some(Cow::Owned(_))));
+    feed(&mut engine, b"\x1b[3;1HX", 3);
+    let mut replica = screen.bytes.clone();
+    let delta = send(&mut engine, &mut screen, WIRE_FEATURE_COPY_ROWS, false, 3);
+    apply(&mut replica, &packets(&delta), 8, 6);
+    let mut fresh = Screen::default();
+    send(&mut engine, &mut fresh, 0, true, 3);
+    assert_eq!(replica, fresh.bytes);
+    assert_eq!(screen.bytes, fresh.bytes);
 }
