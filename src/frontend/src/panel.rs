@@ -161,7 +161,7 @@ struct View {
     /// The labelled line above the row that starts a second group (`PanelTab::separator`).
     separator: RefCell<Option<(usize, String)>>,
     active: Cell<usize>,
-    cursor: RefCell<Cursor>,
+    cursors: Rc<[RefCell<Cursor>; 2]>,
     /// The part of a smooth wheel scroll not yet worth a whole line.
     wheel: Cell<f64>,
     callbacks: Rc<Callbacks>,
@@ -219,6 +219,10 @@ fn row_at(
 }
 
 impl View {
+    fn cursor(&self) -> &RefCell<Cursor> {
+        &self.cursors[self.active.get()]
+    }
+
     fn metrics(&self) -> Metrics {
         self.fonts.borrow_mut().resolve(&self.layout).metrics
     }
@@ -233,8 +237,8 @@ impl View {
             return;
         };
         let count = self.rows.borrow().len();
-        let top = scrolled(self.cursor.borrow().top, whole, count, self.visible());
-        if top != std::mem::replace(&mut self.cursor.borrow_mut().top, top) {
+        let top = scrolled(self.cursor().borrow().top, whole, count, self.visible());
+        if top != std::mem::replace(&mut self.cursor().borrow_mut().top, top) {
             self.widget.queue_draw();
         }
     }
@@ -277,7 +281,9 @@ impl View {
             self.show(cr, empty, metrics.width, rows_top(metrics), metrics);
             self.plain();
         }
-        let cursor = self.cursor.borrow();
+        let visible = self.visible();
+        let mut cursor = self.cursor().borrow_mut();
+        cursor.top = scrolled(cursor.top, 0, rows.len(), visible);
         let focused = self.widget.has_focus();
         let split = self.separator.borrow().as_ref().map(|(row, _)| *row);
         let start = first_line(cursor.top, split);
@@ -382,7 +388,6 @@ impl View {
         }
         Ok(())
     }
-    /// Show the rows of the active tab and keep the selection on a real, visible row.
     fn reload(&self) {
         let rows = self
             .tabs
@@ -399,13 +404,17 @@ impl View {
             .map(|(row, label)| (row, label.to_owned()));
         *self.rows.borrow_mut() = rows;
         let visible = self.visible();
-        self.cursor.borrow_mut().clamp(count, visible);
+        {
+            let mut cursor = self.cursor().borrow_mut();
+            cursor.selected = cursor.selected.min(count.saturating_sub(1));
+            cursor.top = scrolled(cursor.top, 0, count, visible);
+        }
         self.widget.queue_draw();
     }
     fn press(&self, key: PanelKey) {
         let action = {
             let tabs = self.tabs.borrow();
-            let selected = self.cursor.borrow().selected;
+            let selected = self.cursor().borrow().selected;
             tabs.get(self.active.get())
                 .and_then(|tab| tab.press(key, selected))
         };
@@ -456,7 +465,7 @@ impl View {
     fn submit(&self) {
         let text = self.prompt.borrow().clone().unwrap_or_default();
         let stage = self.stage.borrow().clone();
-        let selected = self.cursor.borrow().selected;
+        let selected = self.cursor().borrow().selected;
         let result = {
             let tabs = self.tabs.borrow();
             let tab = tabs.get(self.active.get());
@@ -500,7 +509,7 @@ impl View {
     }
     /// Start naming the selected row, from the name it has now.
     fn begin_rename(&self) {
-        let selected = self.cursor.borrow().selected;
+        let selected = self.cursor().borrow().selected;
         let current = self
             .tabs
             .borrow()
@@ -549,15 +558,15 @@ impl View {
         };
         let (count, visible) = (self.rows.borrow().len(), self.visible());
         match command {
-            Command::Move(delta) => self.cursor.borrow_mut().step(delta, count, visible),
+            Command::Move(delta) => self.cursor().borrow_mut().step(delta, count, visible),
             Command::Page(delta) => {
-                self.cursor.borrow_mut().step(
+                self.cursor().borrow_mut().step(
                     delta * isize::try_from(visible.max(1)).unwrap_or(1),
                     count,
                     visible,
                 );
             }
-            Command::Edge(end) => self.cursor.borrow_mut().jump(end, count, visible),
+            Command::Edge(end) => self.cursor().borrow_mut().jump(end, count, visible),
             Command::Tab(delta) => (self.callbacks.cycle)(delta < 0),
             Command::Open => self.press(PanelKey::Open),
             Command::Remove => self.press(PanelKey::Remove),
@@ -573,7 +582,7 @@ impl View {
         self.widget.grab_focus();
         let metrics = self.metrics();
         let row = {
-            let cursor = self.cursor.borrow();
+            let cursor = self.cursor().borrow();
             let split = self.separator.borrow().as_ref().map(|(row, _)| *row);
             row_at(
                 y as i32,
@@ -584,7 +593,7 @@ impl View {
             )
         };
         if let Some(row) = row {
-            self.cursor.borrow_mut().selected = row;
+            self.cursor().borrow_mut().selected = row;
             self.widget.queue_draw();
             self.press(PanelKey::Open);
         }
@@ -594,12 +603,14 @@ impl View {
 pub struct SidePanel {
     sidebar: crate::sidebar::Sidebar,
     view: RefCell<Option<Rc<View>>>,
+    cursors: Rc<[RefCell<Cursor>; 2]>,
 }
 impl SidePanel {
     pub fn new(content: &impl IsA<gtk::Widget>, fonts: Rc<RefCell<Fonts>>) -> Self {
         Self {
             sidebar: crate::sidebar::Sidebar::new(content, fonts),
             view: RefCell::new(None),
+            cursors: Rc::default(),
         }
     }
     pub fn widget(&self) -> &gtk::Paned {
@@ -651,7 +662,7 @@ impl SidePanel {
             rows: RefCell::new(Vec::new()),
             separator: RefCell::new(None),
             active: Cell::new(0),
-            cursor: RefCell::new(Cursor::default()),
+            cursors: self.cursors.clone(),
             wheel: Cell::new(0.0),
             callbacks: Rc::new(callbacks),
             prompt: RefCell::new(None),
@@ -717,7 +728,6 @@ impl SidePanel {
         if let Some(view) = self.view.borrow().as_ref() {
             if index < view.tabs.borrow().len() {
                 view.active.set(index);
-                *view.cursor.borrow_mut() = Cursor::default();
                 view.reload();
                 view.widget.grab_focus();
             }

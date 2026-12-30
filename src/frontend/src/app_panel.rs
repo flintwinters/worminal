@@ -232,7 +232,7 @@ impl App {
         else {
             return;
         };
-        page.files = Some(Rc::new(list.clone()));
+        page.files.update(list);
         drop(pages);
         if let Some(pane) = self.pane_of(tab) {
             self.show_sidebar(&pane);

@@ -265,8 +265,7 @@ struct Page {
     browser: bool,
     url: String,
     view: Rc<RefCell<Option<crate::browser::Browser>>>,
-    /// The latest directory listing, shown in the pane's file sidebar while the tab is selected.
-    files: Option<Rc<worminal_protocol::worp::events::FileList>>,
+    files: crate::file_sidebar::FilePage,
 }
 struct Record {
     id: u32,
@@ -682,7 +681,7 @@ impl App {
             browser,
             url: url.to_owned(),
             view: Rc::new(RefCell::new(None)),
-            files: None,
+            files: Default::default(),
         };
         self.pages.borrow_mut().push(page);
         if let Some(widget) = container {
