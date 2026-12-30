@@ -2,6 +2,39 @@
 use super::*;
 use worminal_protocol::input::MAX_WHEEL_NOTCHES;
 
+#[derive(Default)]
+pub(super) struct Wheel {
+    remainder: f64,
+    modifiers: u32,
+}
+
+impl Wheel {
+    fn steps(&mut self, direction: gdk::ScrollDirection, delta: f64, modifiers: u32) -> i32 {
+        use gdk::ScrollDirection::*;
+        if direction != Smooth || self.modifiers != modifiers {
+            self.remainder = 0.0;
+            self.modifiers = modifiers;
+        }
+        match direction {
+            Up => -1,
+            Down => 1,
+            Smooth => {
+                // Counting callbacks as clicks amplifies fractional motion on high-resolution devices.
+                // https://docs.gtk.org/gdk3/method.Event.get_scroll_deltas.html
+                self.remainder += delta;
+                let nearest = self.remainder.round();
+                if (self.remainder - nearest).abs() < 1e-9 {
+                    self.remainder = nearest;
+                }
+                let steps = self.remainder.trunc();
+                self.remainder -= steps;
+                steps as i32
+            }
+            _ => 0,
+        }
+    }
+}
+
 impl Inner {
     pub(super) fn connect_wheel(self: &Rc<Self>) {
         self.widget.connect_scroll_event(
@@ -11,37 +44,32 @@ impl Inner {
     }
 
     pub(super) fn wheel(self: &Rc<Self>, event: &gdk::EventScroll) {
-        let smooth = event.direction() == gdk::ScrollDirection::Smooth;
-        if smooth && event.delta().1 == 0.0 {
+        let modifiers = event.state().bits() & MOD_KEYS;
+        let steps =
+            self.state
+                .borrow_mut()
+                .wheel
+                .steps(event.direction(), event.delta().1, modifiers);
+        if steps == 0 {
             return;
         }
-        if worminal_workspace::tab_controls::wheel_cycles(event.state().bits(), false) {
-            let steps = match event.direction() {
-                gdk::ScrollDirection::Up => -1.0,
-                gdk::ScrollDirection::Down => 1.0,
-                gdk::ScrollDirection::Smooth => {
-                    let mut state = self.state.borrow_mut();
-                    state.tab_scroll += event.delta().1;
-                    let steps = state.tab_scroll.trunc();
-                    state.tab_scroll -= steps;
-                    steps
-                }
-                _ => return,
-            };
+        let up = steps < 0;
+        let notches = steps.unsigned_abs().min(MAX_WHEEL_NOTCHES);
+        if worminal_workspace::tab_controls::wheel_cycles(modifiers, false) {
             self.stop_autoscroll();
-            for _ in 0..(steps.abs() as u32).min(32) {
-                (self.sink)(Action::CycleTab(steps < 0.0));
+            for _ in 0..notches.min(32) {
+                (self.sink)(Action::CycleTab(up));
             }
             return;
         }
-        self.state.borrow_mut().tab_scroll = 0.0;
-        let up = event.direction() == gdk::ScrollDirection::Up || smooth && event.delta().1 < 0.0;
         let (px, py) = event.position();
         let Some((x, y)) = self.pointer(px, py) else {
             return;
         };
-        let lines = worminal_config::get().scroll_multiplier as u32;
-        self.scroll(up, 1, lines, (x, y), event.state());
+        let lines = worminal_config::get()
+            .scroll_multiplier
+            .saturating_mul(notches as i32) as u32;
+        self.scroll(up, notches, lines, (x, y), event.state());
     }
     /// Scrolls as the wheel does: applications owning the mouse get `notches` wheel reports, the
     /// alternate screen gets `notches` arrow keys, and otherwise the daemon scrolls `lines` of history.
@@ -106,5 +134,34 @@ impl Inner {
             let cell = self.state.borrow().pointer.unwrap_or_default();
             self.scroll(up, lines, lines, cell, gdk::ModifierType::empty());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gdk::ScrollDirection::*;
+    use worminal_protocol::input::MOD_CONTROL;
+
+    #[test]
+    fn smooth_distance_is_independent_of_event_count() {
+        let mut wheel = Wheel::default();
+        for _ in 0..9 {
+            assert_eq!(wheel.steps(Smooth, -0.1, 0), 0);
+        }
+        assert_eq!(wheel.steps(Smooth, -0.1, 0), -1);
+        assert_eq!(wheel.steps(Smooth, 2.5, 0), 2);
+        assert_eq!(wheel.steps(Smooth, 0.5, 0), 1);
+    }
+
+    #[test]
+    fn fractional_motion_never_changes_a_click_or_cycles_a_tab() {
+        let mut wheel = Wheel::default();
+        assert_eq!(wheel.steps(Smooth, 0.75, 0), 0);
+        assert_eq!(wheel.steps(Smooth, 0.5, MOD_CONTROL), 0);
+        assert_eq!(wheel.steps(Smooth, 0.5, 0), 0);
+        assert_eq!(wheel.steps(Up, 0.0, 0), -1);
+        assert_eq!(wheel.steps(Smooth, 0.5, 0), 0);
+        assert_eq!(wheel.steps(Left, 0.0, 0), 0);
     }
 }

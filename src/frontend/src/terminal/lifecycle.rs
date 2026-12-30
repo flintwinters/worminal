@@ -76,7 +76,7 @@ impl Inner {
             state.link = None;
             state.blink = false;
             state.mouse = Mouse::default();
-            state.tab_scroll = 0.0;
+            state.wheel = scroll::Wheel::default();
             state.selection_pending = false;
             state.input_pending = false;
             state.preedit = String::new();
