@@ -679,8 +679,9 @@ impl Service {
                 process::diagnostic(&format!("Automatic upgrade watch unavailable: {error}"))
             }
         }
-        if worminal_config::get().file_sidebar {
-            match crate::files::Files::new() {
+        let settings = worminal_config::get();
+        if settings.file_sidebar {
+            match crate::files::Files::new(settings.file_sort) {
                 Ok(files) => self.files = Some(files),
                 Err(error) => process::diagnostic(&format!("File sidebar unavailable: {error}")),
             }
