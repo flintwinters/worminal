@@ -370,6 +370,10 @@ impl Tab {
         }
     }
 
+    pub fn master(&self) -> Option<u64> {
+        self.remote.as_ref().map(|remote| remote.master)
+    }
+
     /// The name views paint for this tab.
     pub fn label(&self) -> Vec<u8> {
         if self.url.is_some() {

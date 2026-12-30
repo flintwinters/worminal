@@ -20,7 +20,7 @@ impl Service {
             let receiving = Listener::bind(token.as_bytes())?;
             let child =
                 ReceiverChild::spawn(&replacement.path, self.listener.as_fd(), receiving.as_fd())?;
-            // The receiver restores master records, with their ids and positions, from this list.
+            // The receiver restores master records, with their ids and host order, from this list.
             self.save_masters();
             let (reaper, next_id) = (&self.reaper, self.next_id);
             match crate::masters::without_remote(&mut self.tabs, |tabs| {

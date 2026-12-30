@@ -182,11 +182,13 @@ impl Service {
         }
     }
 
-    pub(crate) fn insert_tab(&mut self, tab: Tab, client: Option<ClientId>) -> usize {
+    fn insert_tab(&mut self, tab: Tab, client: Option<ClientId>) -> usize {
+        let local = crate::masters::host_range(&self.tabs, None);
         let index = client
             .and_then(|id| self.clients.get(&id)?.focused_tab)
             .and_then(|id| self.index(id))
-            .map_or(self.tabs.len(), |index| index + 1);
+            .filter(|index| local.contains(index))
+            .map_or(local.end, |index| index + 1);
         self.tabs.insert(index, tab);
         self.regroup_tab(index)
     }
@@ -251,7 +253,8 @@ impl Service {
         }) {
             return Err(io::Error::other("A recovered shell could not start."));
         }
-        self.tabs.extend(tabs);
+        let local = crate::masters::host_range(&self.tabs, None);
+        self.tabs.splice(local.end..local.end, tabs);
         self.restored_launch = false;
         self.publish(now)
     }
@@ -282,6 +285,8 @@ impl Service {
     /// A position between two members of a title group the tab is not in is refused: drags never cross hosts,
     /// and never split a group unless `worminal.break_up_tab_groups` allows it.
     pub fn reorder(&mut self, index: usize, position: usize) -> usize {
+        let host = crate::masters::host_range(&self.tabs, self.tabs[index].master());
+        let position = position.clamp(host.start, host.end - 1);
         tabs::reorder(
             &mut self.tabs,
             index,

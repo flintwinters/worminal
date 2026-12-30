@@ -2,7 +2,7 @@ use super::{Master, RemoteTab, Service, Tab};
 
 impl Service {
     /// Attachments outlive this daemon: an upgrade or restart reconnects them and keeps their tabs'
-    /// local ids and positions, so views never see master tabs disappear and return.
+    /// local ids and host order, so views never see master tabs disappear and return.
     pub fn save_masters(&self) {
         let Some(path) = &self.masters_path else {
             return;
@@ -11,13 +11,11 @@ impl Service {
         let tabs: Vec<_> = self
             .tabs
             .iter()
-            .enumerate()
-            .filter_map(|(position, tab)| {
+            .filter_map(|tab| {
                 let remote = tab.remote.as_ref()?;
                 let master = self.masters.iter().find(|m| m.serial == remote.master)?;
                 Some(serde_json::json!({
                     "id": tab.id,
-                    "after": position.checked_sub(1).map_or(0, |p| self.tabs[p].id),
                     "host": text(&master.host),
                     "remote": remote.id,
                     "title": text(&tab.title),
@@ -38,7 +36,7 @@ impl Service {
     }
 
     /// Restore saved attachments and their tab records; links connect without prompting. An upgrade
-    /// keeps the records' ids and positions; a fresh daemon's ids are its own, so records append.
+    /// keeps the records' ids; a fresh daemon's ids are its own, so records append.
     pub fn restore_masters(&mut self, upgrade: bool) {
         let saved = self
             .masters_path
@@ -89,14 +87,9 @@ impl Service {
             tab.directory = string(&record["directory"]);
             tab.url = record["url"].is_string().then(|| string(&record["url"]));
             tab.remote = Some(RemoteTab::new(serial, host, remote));
-            let after = record["after"].as_u64().and_then(|a| u32::try_from(a).ok());
-            let position = match after.filter(|_| upgrade) {
-                Some(0) => 0,
-                Some(after) => self.index(after).map_or(self.tabs.len(), |p| p + 1),
-                None => self.tabs.len(),
-            };
-            self.tabs.insert(position, tab);
+            self.tabs.push(tab);
             self.next_id = self.next_id.max(id.saturating_add(1));
         }
+        self.tabs.sort_by_key(Tab::master);
     }
 }
