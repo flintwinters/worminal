@@ -66,7 +66,7 @@ commands! {
         Fixed ["-i"] "" => "Use fixed window geometry.";
         Execute ["-e", "--"] "PROGRAM ARG..." => "Run a program; remaining arguments are literal.";
         Browser ["--surf", "--browser"] "URL|FILE" => "Open a browser window.";
-        Master ["--master"] "[user@]host[:port]" => "Join this SSH master's tabs in the active window.";
+        Master ["--master"] "[HOST]" => "List master connections, or join [user@]host[:port] in the active window.";
         Class ["-c"] "CLASS" => "Set the window class.";
         Name ["-n"] "NAME" => "Set the window instance name.";
         Title ["-T", "-t"] "TITLE" => "Name the terminal tab in the workspace catalog. The window title is always worminal.";
@@ -174,6 +174,10 @@ commands! {
     }
 }
 
+pub fn lists_masters(arguments: &[impl AsRef<OsStr>]) -> bool {
+    matches!(arguments, [_, option] if Window::Master.matches(option))
+}
+
 /// Window commands need a display and live in the GUI host; every other spelling belongs to the
 /// daemon. Both executables ask this one predicate, so neither can own a command the other lacks.
 /// Unknown options are neither, so typos reach the daemon's usage error instead of a GUI.
@@ -183,7 +187,7 @@ pub fn is_window(arguments: &[impl AsRef<OsStr>]) -> bool {
     };
     match first.as_ref().to_str() {
         None => true,
-        Some(text) if Window::parse(text).is_some() => true,
+        Some(text) if Window::parse(text).is_some() => !lists_masters(arguments),
         Some(text) => !text.starts_with('-') && Daemon::parse(text).is_none(),
     }
 }
@@ -216,6 +220,7 @@ mod tests {
         assert!(is_window(&["worminal"]));
         assert!(is_window(&["worminal", "-e", "htop"]));
         assert!(is_window(&["worminal", "htop"]));
+        assert!(is_window(&["worminal", "--master", "host"]));
         assert!(is_window(&["worminal", "--pin"]));
         assert!(is_window(&["worminal", "--bookmark"]));
         assert!(!is_window(&["worminal", "api", "list"]));
@@ -223,7 +228,10 @@ mod tests {
         assert!(!is_window(&["worminal", "-v"]));
         assert!(!is_window(&["worminal", "--bogus"]));
         for command in Window::ALL {
-            assert!(is_window(&["worminal", command.name()]));
+            assert_eq!(
+                is_window(&["worminal", command.name()]),
+                *command != Window::Master
+            );
         }
         for command in Daemon::ALL {
             assert!(!is_window(&["worminal", command.name()]));

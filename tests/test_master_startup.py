@@ -10,6 +10,7 @@ import select
 import signal
 import json
 import subprocess
+import tempfile
 import time
 import unittest
 
@@ -21,6 +22,15 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class MasterStartupTest(unittest.TestCase):
+    def test_bare_master_lists_without_a_display(self):
+        executable = os.environ.get("WORMINAL_TEST_EXECUTABLE", runtime_binary("worminal"))
+        with tempfile.TemporaryDirectory(dir=CHECKS) as state:
+            env = {**os.environ, "XDG_STATE_HOME": state, "DISPLAY": "", "WAYLAND_DISPLAY": ""}
+            result = subprocess.run([executable, "--master"], env=env, capture_output=True,
+                                    text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "No master connections yet.")
+
     def test_master_launcher_accepts_keyboard_input(self):
         executable = Path(os.environ.get("WORMINAL_TEST_EXECUTABLE", runtime_binary("worminal")))
         with isolated_display() as env:

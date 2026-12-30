@@ -29,6 +29,12 @@ class MasterHistoryTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         return json.loads(result.stdout)['masters']
 
+    def readable_listing(self):
+        result = subprocess.run([str(DAEMON), '--master'], env=self.env,
+                                capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.splitlines()
+
     def connect(self, endpoint='fixture-host', **environment):
         peer, child = socket.socketpair()
         peer.settimeout(10)
@@ -52,6 +58,7 @@ class MasterHistoryTest(unittest.TestCase):
 
     def test_empty_listing_and_help_never_create_state_start_a_daemon_or_run_ssh(self):
         self.assertEqual(self.listing(), [])
+        self.assertEqual(self.readable_listing(), ['No master connections yet.'])
         for arguments in (['--help'], ['--list-masters', '--help']):
             result = subprocess.run([str(DAEMON), *arguments], env=self.env,
                                     capture_output=True, text=True, timeout=5)
@@ -99,6 +106,9 @@ class MasterHistoryTest(unittest.TestCase):
         self.catalog(another)
         self.assertEqual(self.listing(), [
             {'endpoint': 'alias-for-same-host', 'connected': True}, *expected])
+
+        self.assertEqual([line.split() for line in self.readable_listing()], [
+            ['Connected', 'alias-for-same-host'], ['Disconnected', 'fixture-host']])
 
     def test_ports_distinguish_routes_to_the_same_master(self):
         endpoints = ['me@fixture-host:2222', 'me@fixture-host:2223']

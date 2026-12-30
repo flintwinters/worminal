@@ -107,12 +107,15 @@ Cargo version; it needs the portable toolchain and an authenticated `gh`.
 
 ## Master connection history
 
+Run `worminal --master` or `worminald --master` to see each known endpoint and its connection
+status. The list stays readable when redirected. Supply a host to join its tabs.
+
 ```sh
 worminald --list-masters
 worminald --list-masters --help
 ```
 
-The command returns JSON, for example:
+When piped or redirected, `--list-masters` returns JSON. For example,
 
 ```json
 {"ok":true,"masters":[{"endpoint":"felix@device","connected":true},{"endpoint":"old-node","connected":false}]}

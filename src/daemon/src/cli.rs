@@ -425,6 +425,9 @@ fn service_command(scope: &[u8], command: Option<Daemon>) -> io::Result<Option<i
 }
 
 pub fn run(arguments: &[OsString]) -> io::Result<i32> {
+    if worminal_workspace::cli_schema::lists_masters(arguments) {
+        return crate::master_history::display();
+    }
     let scope = std::env::var_os("WORMINAL_SHARED_SOCKET_SCOPE").unwrap_or_default();
     let scope = scope.as_os_str().as_bytes();
     let command = arguments

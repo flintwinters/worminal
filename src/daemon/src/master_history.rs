@@ -30,6 +30,22 @@ fn registry() -> Registry {
     Registry::new(worminal_config::state_home().join("worminal/masters"))
 }
 
+pub fn display() -> io::Result<i32> {
+    let masters = registry().list()?;
+    if masters.is_empty() {
+        println!("No master connections yet.");
+    }
+    for master in masters {
+        let status = if master.connected {
+            "Connected"
+        } else {
+            "Disconnected"
+        };
+        println!("{status:<12}  {}", master.endpoint);
+    }
+    Ok(0)
+}
+
 pub fn run(arguments: &[OsString]) -> io::Result<i32> {
     if arguments.len() == 1 && Daemon::Help.matches(&arguments[0]) {
         print!("{}", cli_output::text(HELP));
