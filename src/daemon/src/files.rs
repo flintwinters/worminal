@@ -21,7 +21,7 @@ use std::{
     path::Path,
     sync::{mpsc, Arc},
 };
-use worminal_config::file_colors::FileColors;
+use worminal_config::{file_colors::FileColors, FileSort, FileSortBy};
 use worminal_protocol::{
     worp::{
         events::{Event, EventKind, FileEntry, FileList, MAX_FILE_DEPTH, MAX_FILE_ENTRIES},
@@ -30,9 +30,6 @@ use worminal_protocol::{
     FILES_TRUNCATED, FILES_UNREADABLE, WIRE_FEATURE_FILES, WIRE_FEATURE_FILE_COMMANDS, WIRE_FILES,
 };
 
-/// Entries appearing, disappearing or being renamed, and writes to the directory's `manage.py`, whose commands a
-/// listing carries; other content changes never alter a listing (`drain` ignores them). The watched directory's
-/// own deletion or move invalidates it too.
 const MASK: u32 = libc::IN_CREATE
     | libc::IN_CLOSE_WRITE
     | libc::IN_DELETE
@@ -56,6 +53,7 @@ struct Surveyed {
 }
 
 pub(crate) struct Files {
+    sort: FileSort,
     inotify: Arc<Inotify>,
     /// Each surveyed displayed directory's watch; `None` when the kernel refused one, retried only after the
     /// directory stops being displayed.
@@ -79,12 +77,13 @@ pub(crate) struct Files {
 }
 
 impl Files {
-    pub fn new() -> io::Result<Self> {
+    pub fn new(sort: FileSort) -> io::Result<Self> {
         let (wakeup, waker) = UnixStream::pair()?;
         wakeup.set_nonblocking(true)?;
         waker.set_nonblocking(true)?;
         let (sender, results) = mpsc::channel();
         Ok(Self {
+            sort,
             inotify: Arc::new(Inotify::new()?),
             watches: BTreeMap::new(),
             listings: BTreeMap::new(),
@@ -232,14 +231,21 @@ impl Files {
             self.waker.clone(),
         );
         let key = directory.clone();
+        let sort = self.sort;
+        let mask = MASK
+            | match sort.by {
+                FileSortBy::Name | FileSortBy::Extension => 0,
+                FileSortBy::Modified => libc::IN_MODIFY | libc::IN_ATTRIB,
+                FileSortBy::Size => libc::IN_MODIFY,
+            };
         std::thread::Builder::new()
             .name("worminal-files".into())
             .stack_size(SURVEY_STACK)
             .spawn(move || {
                 // Watch before listing, so a change during the listing is reported rather than missed.
                 let path = Path::new(std::ffi::OsStr::from_bytes(&directory));
-                let watch = inotify.add(path, MASK).ok();
-                let list = list(&directory, &colors);
+                let watch = inotify.add(path, mask).ok();
+                let list = list(&directory, &colors, sort);
                 if sender
                     .send(Surveyed {
                         directory,
@@ -264,11 +270,46 @@ impl Files {
     }
 }
 
-/// Immediate entries, hidden ones omitted, folders first, each case-insensitively by name. At most
-/// `MAX_FILE_ENTRIES` are read; a larger directory is marked truncated rather than read to its end. Each
-/// entry carries its `colors` style, resolved here so remote views draw the owning daemon's colors, and the
-/// directory's `manage.py` commands are read here for the same reason.
-pub(crate) fn list(directory: &[u8], colors: &FileColors) -> FileList {
+struct ListedEntry {
+    entry: FileEntry,
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn folded(name: &[u8]) -> impl Iterator<Item = u8> + '_ {
+    name.iter().map(u8::to_ascii_lowercase)
+}
+
+impl ListedEntry {
+    fn extension(&self) -> &[u8] {
+        Path::new(std::ffi::OsStr::from_bytes(&self.entry.name))
+            .extension()
+            .unwrap_or_default()
+            .as_bytes()
+    }
+
+    fn compare(&self, other: &Self, sort: FileSort) -> std::cmp::Ordering {
+        let (a, b) = (&self.entry, &other.entry);
+        if sort.folders_first && a.directory != b.directory {
+            return b.directory.cmp(&a.directory);
+        }
+        let order = match sort.by {
+            FileSortBy::Name => std::cmp::Ordering::Equal,
+            FileSortBy::Extension => folded(self.extension()).cmp(folded(other.extension())),
+            FileSortBy::Modified => self.modified.cmp(&other.modified),
+            FileSortBy::Size => self.size.cmp(&other.size),
+        }
+        .then_with(|| folded(&a.name).cmp(folded(&b.name)))
+        .then_with(|| a.name.cmp(&b.name));
+        if sort.descending {
+            order.reverse()
+        } else {
+            order
+        }
+    }
+}
+
+fn list(directory: &[u8], colors: &FileColors, sort: FileSort) -> FileList {
     let path = Path::new(std::ffi::OsStr::from_bytes(directory));
     let mut list = FileList {
         directory: directory.to_vec(),
@@ -279,6 +320,7 @@ pub(crate) fn list(directory: &[u8], colors: &FileColors) -> FileList {
         list.flags = FILES_UNREADABLE;
         return list;
     };
+    let mut listed = Vec::new();
     for entry in entries {
         let Ok(entry) = entry else {
             list.flags |= FILES_UNREADABLE;
@@ -288,12 +330,13 @@ pub(crate) fn list(directory: &[u8], colors: &FileColors) -> FileList {
         if name.starts_with(b".") {
             continue;
         }
-        if list.entries.len() == MAX_FILE_ENTRIES {
+        if listed.len() == MAX_FILE_ENTRIES {
             list.flags |= FILES_TRUNCATED;
             break;
         }
         // The entry's own mode, without following a link; following one costs a second stat only for links.
-        let mode = entry.metadata().map_or(0, |info| info.mode());
+        let metadata = entry.metadata().ok();
+        let mode = metadata.as_ref().map_or(0, MetadataExt::mode);
         let target = (mode & libc::S_IFMT == libc::S_IFLNK).then(|| fs::metadata(entry.path()));
         let directory = mode & libc::S_IFMT == libc::S_IFDIR
             || target
@@ -301,21 +344,20 @@ pub(crate) fn list(directory: &[u8], colors: &FileColors) -> FileList {
                 .is_some_and(|target| target.as_ref().is_ok_and(|info| info.is_dir()));
         let broken = target.is_some_and(|target| target.is_err());
         let style = colors.style(mode, broken, &name);
-        list.entries.push(FileEntry {
-            directory,
-            expanded: false,
-            depth: 0,
-            style,
-            name,
+        listed.push(ListedEntry {
+            size: metadata.as_ref().map_or(0, fs::Metadata::len),
+            modified: metadata.and_then(|info| info.modified().ok()),
+            entry: FileEntry {
+                directory,
+                expanded: false,
+                depth: 0,
+                style,
+                name,
+            },
         });
     }
-    list.entries.sort_by(|a, b| {
-        (!a.directory, a.name.to_ascii_lowercase(), &a.name).cmp(&(
-            !b.directory,
-            b.name.to_ascii_lowercase(),
-            &b.name,
-        ))
-    });
+    listed.sort_unstable_by(|a, b| a.compare(b, sort));
+    list.entries = listed.into_iter().map(|item| item.entry).collect();
     list
 }
 

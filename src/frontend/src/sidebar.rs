@@ -31,6 +31,17 @@ pub fn wheel_lines(event: &gdk::EventScroll, rest: &Cell<f64>) -> Option<isize> 
     Some(whole as isize)
 }
 
+pub fn list_widget() -> gtk::DrawingArea {
+    let widget = gtk::DrawingArea::new();
+    widget.set_can_focus(true);
+    widget.add_events(
+        gdk::EventMask::SCROLL_MASK
+            | gdk::EventMask::SMOOTH_SCROLL_MASK
+            | gdk::EventMask::BUTTON_PRESS_MASK,
+    );
+    widget
+}
+
 pub struct Sidebar {
     paned: gtk::Paned,
     slot: gtk::Stack,
@@ -85,6 +96,35 @@ impl Sidebar {
         &self.paned
     }
 
+    pub fn width(&self) -> Option<i32> {
+        if self.column.is_visible() && self.paned.position() > 0 {
+            Some(self.paned.position())
+        } else {
+            self.width.get()
+        }
+    }
+
+    pub fn restore_width(&self, width: Option<i32>) {
+        if let Some(width) = width.filter(|width| *width > 0) {
+            self.width.set(Some(width));
+            self.paned.set_position(width);
+        }
+    }
+
+    pub fn follow_layout(&self, changed: Rc<dyn Fn()>) {
+        self.paned
+            .connect_position_notify(glib::clone!(@strong changed => move |_| changed()));
+        self.slot
+            .connect_visible_child_notify(glib::clone!(@strong changed => move |_| changed()));
+        self.slot.connect_add(move |_, child| {
+            child.connect_event_after(glib::clone!(@strong changed => move |_, event| {
+                if matches!(event.event_type(), gdk::EventType::Scroll | gdk::EventType::KeyPress | gdk::EventType::ButtonPress) {
+                    changed();
+                }
+            }));
+        });
+    }
+
     pub fn tabs(&self) -> &Tabs {
         &self.tabs
     }
@@ -106,12 +146,7 @@ impl Sidebar {
         if !was_visible {
             let width = self.width.get().unwrap_or(width);
             self.width.set(Some(width));
-            let weak = self.paned.downgrade();
-            glib::idle_add_local_once(move || {
-                if let Some(paned) = weak.upgrade() {
-                    paned.set_position(width);
-                }
-            });
+            self.paned.set_position(width);
         }
     }
 

@@ -27,7 +27,7 @@ use worminal_protocol::{
     worp::events::{FileList, FileStyle},
     FILES_TRUNCATED, FILES_UNREADABLE,
 };
-use worminal_workspace::screen_view;
+use worminal_workspace::{screen_view, sidebar_state::FileScroll};
 
 /// The lines drawn below the header, in order: entries in the owning daemon's styles, indented one cell per depth,
 /// folders marked with `/`, then a plain marker for what the listing could not show.
@@ -248,14 +248,32 @@ pub fn header(list: &FileList) -> String {
     .into_owned()
 }
 
+#[derive(Clone, Default)]
+pub struct FilePage {
+    pub list: Option<Rc<FileList>>,
+    pub scroll: Rc<FileScroll>,
+}
+
+impl FilePage {
+    pub fn update(&mut self, list: &FileList) {
+        if self.scroll.directory != list.directory {
+            self.scroll = Rc::new(FileScroll {
+                directory: list.directory.clone(),
+                ..Default::default()
+            });
+        }
+        self.list = Some(Rc::new(list.clone()));
+    }
+}
+
 struct View {
     widget: gtk::DrawingArea,
     fonts: Rc<RefCell<Fonts>>,
     /// The shown tab's palette.
     palette: RefCell<Rc<RefCell<Palette>>>,
     layout: pango::Layout,
-    /// The listed directory and the header naming it.
-    directory: RefCell<(Vec<u8>, String)>,
+    header: RefCell<String>,
+    scroll: RefCell<Rc<FileScroll>>,
     lines: RefCell<Vec<(FileStyle, String)>>,
     /// What each of `lines` does when clicked.
     targets: RefCell<Vec<Option<Target>>>,
@@ -264,15 +282,12 @@ struct View {
     pointer: Cell<Option<f64>>,
     /// The line under the pointer, as an index into `lines`.
     hover: Cell<Option<usize>>,
-    top: Cell<usize>,
     /// Smooth-scroll distance not yet amounting to a line.
     wheel: Cell<f64>,
     /// The listed directory's `manage.py` commands, listed below the entries.
     commands: RefCell<Vec<String>>,
     running: RefCell<Vec<(String, u32, Option<u8>)>>,
-    /// The command under the pointer, as an index into `commands`, and the first command shown.
     command_hover: Cell<Option<usize>>,
-    command_top: Cell<usize>,
 }
 
 /// Rows the commands take at the bottom of a view `rows` rows tall: one per command, but at most half the
@@ -310,7 +325,8 @@ impl View {
         if below < 0.0 {
             return None;
         }
-        let index = self.command_top.get() + (below / f64::from(metrics.height.max(1))) as usize;
+        let index = self.scroll.borrow().command_top.get()
+            + (below / f64::from(metrics.height.max(1))) as usize;
         (index < self.commands.borrow().len()).then_some(index)
     }
     /// The index into `lines` of the openable entry at pixel row `y`, if any.
@@ -320,7 +336,7 @@ impl View {
         let line = line
             .checked_sub(1)
             .filter(|line| *line < self.visible(metrics))?;
-        let index = self.top.get() + line;
+        let index = self.scroll.borrow().top.get() + line;
         self.targets.borrow().get(index)?.as_ref().map(|_| index)
     }
     fn hover(&self, y: Option<f64>) {
@@ -354,13 +370,13 @@ impl View {
                         return;
                     }
                 }
-                let directory = PathBuf::from(OsStr::from_bytes(&self.directory.borrow().0));
+                let directory = PathBuf::from(OsStr::from_bytes(&self.scroll.borrow().directory));
                 (self.opener)(Action::Run(directory, name, click == Click::Middle));
             }
             return;
         }
         let target = if y < f64::from(self.metrics().height) {
-            let directory = &self.directory.borrow().0;
+            let directory = &self.scroll.borrow().directory;
             (!directory.is_empty()).then(|| Target::Listed(OsStr::from_bytes(directory).into()))
         } else {
             self.entry_at(y)
@@ -418,10 +434,15 @@ impl View {
         self.layout.set_ellipsize(pango::EllipsizeMode::End);
         paint::source(cr, &mix(&background, &foreground, 0.6));
         self.layout.set_attributes(None);
-        self.show(cr, &self.directory.borrow().1, 0, metrics, None)?;
+        self.show(cr, &self.header.borrow(), 0, metrics, None)?;
         let lines = self.lines.borrow();
-        let top = scrolled(self.top.get(), 0, lines.len(), self.visible(metrics));
-        self.top.set(top);
+        let top = scrolled(
+            self.scroll.borrow().top.get(),
+            0,
+            lines.len(),
+            self.visible(metrics),
+        );
+        self.scroll.borrow().top.set(top);
         let bold_bright = worminal_config::get().bold_bright;
         let visible = self.visible(metrics);
         for (index, (style, text)) in lines.iter().enumerate().skip(top).take(visible) {
@@ -471,8 +492,13 @@ impl View {
     ) -> Result<(), cairo::Error> {
         let commands = self.commands.borrow();
         let rows = self.command_lines(metrics);
-        let top = scrolled(self.command_top.get(), 0, commands.len(), rows);
-        self.command_top.set(top);
+        let top = scrolled(
+            self.scroll.borrow().command_top.get(),
+            0,
+            commands.len(),
+            rows,
+        );
+        self.scroll.borrow().command_top.set(top);
         let origin = self.commands_top(metrics);
         let foreground = palette.color(FG);
         for (row, index) in (top..commands.len()).take(rows).enumerate() {
@@ -528,24 +554,23 @@ impl View {
         let Some(whole) = wheel_lines(event, &self.wheel) else {
             return;
         };
-        if self.command_at(event.position().1).is_some() {
-            let metrics = self.metrics();
-            let count = self.commands.borrow().len();
-            let top = scrolled(
-                self.command_top.get(),
-                whole,
-                count,
+        let metrics = self.metrics();
+        let scroll = self.scroll.borrow();
+        let (offset, count, visible) = if self.command_at(event.position().1).is_some() {
+            (
+                &scroll.command_top,
+                self.commands.borrow().len(),
                 self.command_lines(metrics),
-            );
-            if top != self.command_top.replace(top) {
-                self.hover(Some(event.position().1));
-                self.widget.queue_draw();
-            }
-            return;
-        }
-        let count = self.lines.borrow().len();
-        let top = scrolled(self.top.get(), whole, count, self.visible(self.metrics()));
-        if top != self.top.replace(top) {
+            )
+        } else {
+            (
+                &scroll.top,
+                self.lines.borrow().len(),
+                self.visible(metrics),
+            )
+        };
+        let top = scrolled(offset.get(), whole, count, visible);
+        if top != offset.replace(top) {
             self.hover(Some(event.position().1));
             self.widget.queue_draw();
         }
@@ -583,7 +608,7 @@ impl FileSidebar {
         let view = self
             .0
             .borrow_mut()
-            .get_or_insert_with(|| build(pane, fonts, palette, &self.1))
+            .get_or_insert_with(|| build(fonts, palette, &self.1))
             .clone();
         pane.show(
             &view.widget,
@@ -597,47 +622,41 @@ impl FileSidebar {
         pane: &crate::sidebar::Sidebar,
         fonts: &Rc<RefCell<Fonts>>,
         palette: &Rc<RefCell<Palette>>,
-        list: Option<&FileList>,
+        page: &FilePage,
         running: Vec<(String, u32, Option<u8>)>,
         select: bool,
     ) {
+        let list = page.list.as_deref();
         let view = match (&mut *self.0.borrow_mut(), list) {
             (Some(view), _) => view.clone(),
-            (none, Some(_)) => none.insert(build(pane, fonts, palette, &self.1)).clone(),
+            (none, Some(_)) => none.insert(build(fonts, palette, &self.1)).clone(),
             (None, None) => return,
         };
-        let (directory, lines, targets) = list.map_or_else(Default::default, |list| {
-            (
-                (list.directory.clone(), header(list)),
-                lines(list),
-                targets(list),
-            )
-        });
+        let scroll = list.map(|_| page.scroll.clone()).unwrap_or_default();
+        if !Rc::ptr_eq(&view.scroll.borrow(), &scroll) {
+            view.wheel.set(0.0);
+        }
+        *view.scroll.borrow_mut() = scroll.clone();
+        *view.header.borrow_mut() = list.map(header).unwrap_or_default();
+        *view.lines.borrow_mut() = list.map(lines).unwrap_or_default();
+        *view.targets.borrow_mut() = list.map(targets).unwrap_or_default();
         let commands = list.map_or_else(Vec::new, |list| {
             list.commands
                 .iter()
                 .map(|name| String::from_utf8_lossy(name).into_owned())
                 .collect()
         });
-        // A new directory starts at its top; a refreshed one keeps the reader's place.
-        if view.directory.borrow().0 != directory.0 {
-            view.top.set(0);
-            view.command_top.set(0);
-        }
         *view.commands.borrow_mut() = commands;
         *view.running.borrow_mut() = running;
-        *view.directory.borrow_mut() = directory;
-        *view.lines.borrow_mut() = lines;
-        *view.targets.borrow_mut() = targets;
         let metrics = view.metrics();
-        view.top.set(scrolled(
-            view.top.get(),
+        scroll.top.set(scrolled(
+            scroll.top.get(),
             0,
             view.lines.borrow().len(),
             view.visible(metrics),
         ));
-        view.command_top.set(scrolled(
-            view.command_top.get(),
+        scroll.command_top.set(scrolled(
+            scroll.command_top.get(),
             0,
             view.commands.borrow().len(),
             view.command_lines(metrics),
@@ -653,21 +672,9 @@ impl FileSidebar {
     }
 }
 
-fn build(
-    pane: &crate::sidebar::Sidebar,
-    fonts: &Rc<RefCell<Fonts>>,
-    palette: &Rc<RefCell<Palette>>,
-    opener: &Opener,
-) -> Rc<View> {
-    let widget = gtk::DrawingArea::new();
-    widget.set_can_focus(true);
-    widget.add_events(
-        gdk::EventMask::SCROLL_MASK
-            | gdk::EventMask::SMOOTH_SCROLL_MASK
-            | gdk::EventMask::BUTTON_PRESS_MASK
-            | gdk::EventMask::POINTER_MOTION_MASK
-            | gdk::EventMask::LEAVE_NOTIFY_MASK,
-    );
+fn build(fonts: &Rc<RefCell<Fonts>>, palette: &Rc<RefCell<Palette>>, opener: &Opener) -> Rc<View> {
+    let widget = crate::sidebar::list_widget();
+    widget.add_events(gdk::EventMask::POINTER_MOTION_MASK | gdk::EventMask::LEAVE_NOTIFY_MASK);
     widget.connect_focus_in_event(|widget, _| {
         widget.queue_draw();
         glib::Propagation::Proceed
@@ -682,18 +689,17 @@ fn build(
         fonts: fonts.clone(),
         palette: RefCell::new(palette.clone()),
         layout,
-        directory: RefCell::default(),
+        header: RefCell::default(),
+        scroll: RefCell::default(),
         lines: RefCell::new(Vec::new()),
         targets: RefCell::new(Vec::new()),
         opener: opener.clone(),
         pointer: Cell::new(None),
         hover: Cell::new(None),
-        top: Cell::new(0),
         wheel: Cell::new(0.0),
         commands: RefCell::new(Vec::new()),
         running: RefCell::new(Vec::new()),
         command_hover: Cell::new(None),
-        command_top: Cell::new(0),
     });
     view.widget.connect_draw(
         glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
@@ -741,11 +747,6 @@ fn build(
             }
             glib::Propagation::Stop
         }),
-    );
-    pane.show(
-        &view.widget,
-        crate::sidebar::DEFAULT_CELLS * view.metrics().width,
-        false,
     );
     view
 }
@@ -795,6 +796,25 @@ mod tests {
             ],
             commands: Vec::new(),
         }
+    }
+
+    #[test]
+    fn page_offsets_follow_the_directory_through_unmount_and_refresh() {
+        let mut page = FilePage::default();
+        let mut other = FilePage::default();
+        let files = listing(b"/same", 0);
+        page.update(&files);
+        page.scroll.top.set(2);
+        page.scroll.command_top.set(1);
+        page.list = None;
+        other.update(&files);
+        assert_eq!(other.scroll.top.get(), 0);
+        page.update(&files);
+        assert_eq!(page.scroll.top.get(), 2);
+        assert_eq!(page.scroll.command_top.get(), 1);
+        page.update(&listing(b"/other", 0));
+        assert_eq!(page.scroll.top.get(), 0);
+        assert_eq!(page.scroll.command_top.get(), 0);
     }
 
     #[test]

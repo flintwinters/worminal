@@ -9,7 +9,7 @@
 //!
 //! The file is JSON, bounded, written atomically, scoped like the recovery file, and owned by the frontend
 //! process that writes it: it lists that process's windows in the order they were opened.
-use crate::{statefile, yamlfile};
+use crate::{sidebar_state::Sidebar, statefile, yamlfile};
 use serde_json::{json, Map, Value};
 use std::{
     io,
@@ -48,8 +48,6 @@ pub enum Node {
 /// One window: where it was and what its panes held.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Window {
-    /// The writing process's id for the window (`0` when unknown). A window replacement carries the layout
-    /// through this file: the new process finds the donor window's layout by this id.
     pub id: u32,
     /// `[x, y, width, height]`; the position is the window manager's to honor.
     pub geometry: [i32; 4],
@@ -57,6 +55,7 @@ pub struct Window {
     pub tree: Node,
     /// The pane (a leaf, in reading order) that had keyboard focus.
     pub focused: u32,
+    pub sidebar: Sidebar,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -277,12 +276,13 @@ impl Saved {
                     "geometry": window.geometry,
                     "maximized": window.maximized,
                     "focused": window.focused,
+                    "sidebar": window.sidebar,
                     "tree": window.tree.encode(),
                 })
             })
             .collect();
         let document = json!({"version": FORMAT_VERSION, "windows": windows});
-        let mut bytes = serde_json::to_vec_pretty(&document).unwrap_or_default();
+        let mut bytes = serde_json::to_vec(&document).unwrap_or_default();
         bytes.push(b'\n');
         bytes
     }
@@ -330,7 +330,15 @@ impl Saved {
                 0,
                 &mut panes,
             )?;
+            let sidebar = entry
+                .get("sidebar")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(invalid)?
+                .unwrap_or_default();
             windows.push(Window {
+                sidebar,
                 id: entry
                     .get("id")
                     .and_then(Value::as_u64)
@@ -368,7 +376,11 @@ pub fn store(path: &Path, saved: &Saved) -> io::Result<()> {
     if load(path)?.as_ref() == Some(saved) {
         return Ok(());
     }
-    statefile::atomic_write(path, &saved.encode())
+    let bytes = saved.encode();
+    if bytes.len() > yamlfile::FILE_LIMIT {
+        return Err(io::Error::other("Window layout exceeds the storage limit"));
+    }
+    statefile::atomic_write(path, &bytes)
 }
 
 /// Delete the saved layout so the next start is fresh.

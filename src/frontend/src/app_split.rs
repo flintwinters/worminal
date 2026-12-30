@@ -290,9 +290,10 @@ impl App {
             .iter()
             .find(|page| Some(page.id) == active)
             .map(|page| (page.palette.clone(), page.files.clone(), page.host.clone()));
-        if let Some((palette, list, host)) = shown {
+        if let Some((palette, page, host)) = shown {
             if let Some(files) = self.files.get() {
-                let running = list
+                let running = page
+                    .list
                     .as_ref()
                     .map(|list| {
                         self.shortcuts
@@ -306,10 +307,10 @@ impl App {
                     })
                     .unwrap_or_default();
                 files.show(
-                    self.panel.sidebar(),
+                    &self.sidebar,
                     &self.fonts,
                     &palette,
-                    list.as_deref(),
+                    &page,
                     running,
                     !self.panel.is_open(),
                 );
@@ -827,7 +828,7 @@ impl App {
             .iter_mut()
             .filter(|p| p.terminal.is_some() && !visible.contains(&p.id))
             .map(|p| {
-                p.files = None;
+                p.files.list = None;
                 (p.id, p.pane, p.terminal.take().unwrap())
             })
             .collect();

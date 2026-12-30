@@ -16,6 +16,18 @@ import uuid
 from workspace_protocol import master_scope, stop_workspace
 
 
+def long_file_list(directory):
+    for index in range(80):
+        (directory / f'file-{index:02}').touch()
+
+
+def sidebar_rows(server, wid):
+    from Xlib import X
+    from visible_latency import image_bytes
+    view = server.create_resource_object('window', int(wid))
+    return image_bytes(view.get_image(5, 65, 110, 160, X.ZPixmap, 0xffffffff))
+
+
 def selection(window):
     from Xlib import X, error
     try:

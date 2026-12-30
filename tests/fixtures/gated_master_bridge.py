@@ -8,8 +8,7 @@ import threading
 import time
 
 native = os.environ['WORMINAL_TEST_GATE_DAEMON']
-if sys.argv[1:] != ['--bridge']:
-    os.execv(native, [native, *sys.argv[1:]])
+assert sys.argv[1:] == ['--peer'], sys.argv
 
 sys.path.insert(0, os.environ['WORMINAL_TEST_PYTHON_DIR'])
 from workspace_protocol import packet, send, WorkspaceClosed
@@ -17,7 +16,7 @@ from workspace_protocol import packet, send, WorkspaceClosed
 upstream = socket.socket(fileno=0)
 parent, child = socket.socketpair()
 with child:
-    process = subprocess.Popen([native, '--bridge'], stdin=child, stdout=child)
+    process = subprocess.Popen([native, '--peer'], stdin=child, stdout=child)
 
 def downstream():
     try:
@@ -40,6 +39,9 @@ try:
             while not Path(os.environ['WORMINAL_TEST_INPUT_GATE']).exists():
                 time.sleep(.01)
         send(parent, kind, tab, body, version=2)
+        if kind == 49 and body == b'config':
+            with upstream.makefile('rb') as config:
+                parent.sendall(config.readline())
 except (OSError, WorkspaceClosed):
     pass
 finally:

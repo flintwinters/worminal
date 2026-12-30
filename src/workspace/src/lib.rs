@@ -16,6 +16,7 @@ pub mod masters;
 pub mod recovery;
 pub mod rights;
 pub mod screen_view;
+pub mod sidebar_state;
 pub mod socket;
 pub mod spawn;
 pub mod ssh;

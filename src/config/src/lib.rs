@@ -10,7 +10,7 @@ mod source;
 pub mod sync;
 
 pub use reference::{help, unknown_keys, EXAMPLE};
-pub use resolve::{Settings, COLOR_COUNT};
+pub use resolve::{FileSort, FileSortBy, Settings, COLOR_COUNT};
 pub use source::{
     alacritty_path, bookmarks_path, devices_path, read, state_home, worminal_default_path,
     worminal_path,

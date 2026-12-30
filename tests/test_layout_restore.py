@@ -67,6 +67,38 @@ class LayoutRestoreTest(unittest.TestCase):
             time.sleep(.05)
         self.fail(f'{message}: {self.saved(state)}')
 
+    def test_file_sidebar_scroll_survives_frontend_reopen(self):
+        from Xlib import display
+        from x11 import long_file_list, sidebar_rows
+        with isolated_display() as env, ExitStack() as stack:
+            self.exit = stack
+            state = self.private(env, 'worminal: {file_sidebar: true}\n')
+            files = state.parent.parent / 'files'
+            files.mkdir()
+            long_file_list(files)
+            server = display.Display(env['DISPLAY'])
+            stack.callback(server.close)
+
+            app = self.launch(env, '-e', '/bin/sh', '-c', 'cd "$1" && exec sleep 90', 'sh', str(files))
+            wid = window(env, app)
+            self.wait_saved(state, lambda saved: saved['windows'][0]['sidebar']['width'],
+                            'the sidebar did not appear')
+            initial = sidebar_rows(server, wid)
+            subprocess.run(['xdotool', 'mousemove', '--window', wid, '60', '290', 'click', '5'],
+                           env=env, check=True)
+            self.wait_saved(state, lambda saved: saved['windows'][0]['sidebar']['files'].get('0', {}).get('top') == 3,
+                            'scroll did not schedule a layout save')
+            scrolled = sidebar_rows(server, wid)
+            self.assertNotEqual(initial, scrolled)
+            app.kill()
+            app.communicate(timeout=5)
+            reopened = self.launch(env, '--attach')
+            wid = window(env, reopened)
+            deadline = time.monotonic() + 8
+            while sidebar_rows(server, wid) != scrolled:
+                self.assertLess(time.monotonic(), deadline, 'the reopened sidebar lost its position')
+                time.sleep(.05)
+
     def test_a_split_comes_back_after_a_frontend_crash_and_after_a_daemon_restart(self):
         from Xlib import X, display, error
         with isolated_display() as env, ExitStack() as stack:

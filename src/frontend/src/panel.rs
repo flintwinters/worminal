@@ -19,37 +19,9 @@ use std::{
 use worminal_protocol::cell::{COLOR_DEFAULT_BACKGROUND as BG, COLOR_DEFAULT_FOREGROUND as FG};
 use worminal_workspace::bookmarks::Bookmark;
 
-/// The selected row and the first visible one, independent of GTK.
-#[derive(Default, Debug, PartialEq, Eq)]
-pub struct Cursor {
-    pub selected: usize,
-    pub top: usize,
-}
-impl Cursor {
-    /// Keep the selection inside `count` rows and on screen among `visible` ones.
-    pub fn clamp(&mut self, count: usize, visible: usize) {
-        if count == 0 {
-            *self = Self::default();
-            return;
-        }
-        self.selected = self.selected.min(count - 1);
-        let visible = visible.max(1);
-        if self.selected < self.top {
-            self.top = self.selected;
-        } else if self.selected >= self.top + visible {
-            self.top = self.selected + 1 - visible;
-        }
-        self.top = self.top.min(count.saturating_sub(visible));
-    }
-    pub fn step(&mut self, delta: isize, count: usize, visible: usize) {
-        self.selected = self.selected.saturating_add_signed(delta);
-        self.clamp(count, visible);
-    }
-    pub fn jump(&mut self, end: bool, count: usize, visible: usize) {
-        self.selected = if end { count.saturating_sub(1) } else { 0 };
-        self.clamp(count, visible);
-    }
-}
+use worminal_workspace::sidebar_state::{Cursor, PANEL_COUNT};
+
+pub type PanelTabs = [Box<dyn PanelTab>; PANEL_COUNT];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Command {
@@ -156,12 +128,12 @@ struct View {
     fonts: Rc<RefCell<Fonts>>,
     palette: Rc<RefCell<Palette>>,
     layout: pango::Layout,
-    tabs: RefCell<Vec<Box<dyn PanelTab>>>,
+    tabs: RefCell<PanelTabs>,
     rows: RefCell<Vec<String>>,
     /// The labelled line above the row that starts a second group (`PanelTab::separator`).
     separator: RefCell<Option<(usize, String)>>,
     active: Cell<usize>,
-    cursor: RefCell<Cursor>,
+    cursors: Rc<[RefCell<Cursor>; PANEL_COUNT]>,
     /// The part of a smooth wheel scroll not yet worth a whole line.
     wheel: Cell<f64>,
     callbacks: Rc<Callbacks>,
@@ -219,6 +191,10 @@ fn row_at(
 }
 
 impl View {
+    fn cursor(&self) -> &RefCell<Cursor> {
+        &self.cursors[self.active.get()]
+    }
+
     fn metrics(&self) -> Metrics {
         self.fonts.borrow_mut().resolve(&self.layout).metrics
     }
@@ -233,8 +209,8 @@ impl View {
             return;
         };
         let count = self.rows.borrow().len();
-        let top = scrolled(self.cursor.borrow().top, whole, count, self.visible());
-        if top != std::mem::replace(&mut self.cursor.borrow_mut().top, top) {
+        let top = scrolled(self.cursor().borrow().top, whole, count, self.visible());
+        if top != std::mem::replace(&mut self.cursor().borrow_mut().top, top) {
             self.widget.queue_draw();
         }
     }
@@ -277,7 +253,9 @@ impl View {
             self.show(cr, empty, metrics.width, rows_top(metrics), metrics);
             self.plain();
         }
-        let cursor = self.cursor.borrow();
+        let visible = self.visible();
+        let mut cursor = self.cursor().borrow_mut();
+        cursor.top = scrolled(cursor.top, 0, rows.len(), visible);
         let focused = self.widget.has_focus();
         let split = self.separator.borrow().as_ref().map(|(row, _)| *row);
         let start = first_line(cursor.top, split);
@@ -382,7 +360,6 @@ impl View {
         }
         Ok(())
     }
-    /// Show the rows of the active tab and keep the selection on a real, visible row.
     fn reload(&self) {
         let rows = self
             .tabs
@@ -399,13 +376,17 @@ impl View {
             .map(|(row, label)| (row, label.to_owned()));
         *self.rows.borrow_mut() = rows;
         let visible = self.visible();
-        self.cursor.borrow_mut().clamp(count, visible);
+        {
+            let mut cursor = self.cursor().borrow_mut();
+            cursor.selected = cursor.selected.min(count.saturating_sub(1));
+            cursor.top = scrolled(cursor.top, 0, count, visible);
+        }
         self.widget.queue_draw();
     }
     fn press(&self, key: PanelKey) {
         let action = {
             let tabs = self.tabs.borrow();
-            let selected = self.cursor.borrow().selected;
+            let selected = self.cursor().borrow().selected;
             tabs.get(self.active.get())
                 .and_then(|tab| tab.press(key, selected))
         };
@@ -456,7 +437,7 @@ impl View {
     fn submit(&self) {
         let text = self.prompt.borrow().clone().unwrap_or_default();
         let stage = self.stage.borrow().clone();
-        let selected = self.cursor.borrow().selected;
+        let selected = self.cursor().borrow().selected;
         let result = {
             let tabs = self.tabs.borrow();
             let tab = tabs.get(self.active.get());
@@ -500,7 +481,7 @@ impl View {
     }
     /// Start naming the selected row, from the name it has now.
     fn begin_rename(&self) {
-        let selected = self.cursor.borrow().selected;
+        let selected = self.cursor().borrow().selected;
         let current = self
             .tabs
             .borrow()
@@ -549,15 +530,15 @@ impl View {
         };
         let (count, visible) = (self.rows.borrow().len(), self.visible());
         match command {
-            Command::Move(delta) => self.cursor.borrow_mut().step(delta, count, visible),
+            Command::Move(delta) => self.cursor().borrow_mut().step(delta, count, visible),
             Command::Page(delta) => {
-                self.cursor.borrow_mut().step(
+                self.cursor().borrow_mut().step(
                     delta * isize::try_from(visible.max(1)).unwrap_or(1),
                     count,
                     visible,
                 );
             }
-            Command::Edge(end) => self.cursor.borrow_mut().jump(end, count, visible),
+            Command::Edge(end) => self.cursor().borrow_mut().jump(end, count, visible),
             Command::Tab(delta) => (self.callbacks.cycle)(delta < 0),
             Command::Open => self.press(PanelKey::Open),
             Command::Remove => self.press(PanelKey::Remove),
@@ -573,7 +554,7 @@ impl View {
         self.widget.grab_focus();
         let metrics = self.metrics();
         let row = {
-            let cursor = self.cursor.borrow();
+            let cursor = self.cursor().borrow();
             let split = self.separator.borrow().as_ref().map(|(row, _)| *row);
             row_at(
                 y as i32,
@@ -584,30 +565,32 @@ impl View {
             )
         };
         if let Some(row) = row {
-            self.cursor.borrow_mut().selected = row;
+            self.cursor().borrow_mut().selected = row;
             self.widget.queue_draw();
             self.press(PanelKey::Open);
         }
     }
 }
 
+#[derive(Default)]
 pub struct SidePanel {
-    sidebar: crate::sidebar::Sidebar,
     view: RefCell<Option<Rc<View>>>,
+    cursors: Rc<[RefCell<Cursor>; PANEL_COUNT]>,
 }
 impl SidePanel {
-    pub fn new(content: &impl IsA<gtk::Widget>, fonts: Rc<RefCell<Fonts>>) -> Self {
-        Self {
-            sidebar: crate::sidebar::Sidebar::new(content, fonts),
-            view: RefCell::new(None),
+    pub fn cursors(&self) -> [Cursor; PANEL_COUNT] {
+        self.cursors.each_ref().map(|cursor| *cursor.borrow())
+    }
+
+    pub fn restore_cursors(&self, cursors: [Cursor; PANEL_COUNT]) {
+        for (slot, cursor) in self.cursors.iter().zip(cursors) {
+            slot.replace(cursor);
+        }
+        if let Some(view) = self.view.borrow().as_ref() {
+            view.reload();
         }
     }
-    pub fn widget(&self) -> &gtk::Paned {
-        self.sidebar.widget()
-    }
-    pub fn sidebar(&self) -> &crate::sidebar::Sidebar {
-        &self.sidebar
-    }
+
     pub fn is_open(&self) -> bool {
         self.view.borrow().is_some()
     }
@@ -630,17 +613,16 @@ impl SidePanel {
     /// Build the panel and give it the keyboard.
     pub fn open(
         &self,
+        sidebar: &crate::sidebar::Sidebar,
         fonts: Rc<RefCell<Fonts>>,
         palette: Rc<RefCell<Palette>>,
-        tabs: Vec<Box<dyn PanelTab>>,
+        tabs: PanelTabs,
         callbacks: Callbacks,
     ) {
         if self.is_open() {
             return;
         }
-        let widget = gtk::DrawingArea::new();
-        widget.set_can_focus(true);
-        widget.add_events(gdk::EventMask::BUTTON_PRESS_MASK);
+        let widget = crate::sidebar::list_widget();
         let layout = widget.create_pango_layout(None);
         let view = Rc::new(View {
             widget,
@@ -651,7 +633,7 @@ impl SidePanel {
             rows: RefCell::new(Vec::new()),
             separator: RefCell::new(None),
             active: Cell::new(0),
-            cursor: RefCell::new(Cursor::default()),
+            cursors: self.cursors.clone(),
             wheel: Cell::new(0.0),
             callbacks: Rc::new(callbacks),
             prompt: RefCell::new(None),
@@ -703,7 +685,7 @@ impl SidePanel {
         }
         // The new paned child maps after the shortcut returns; focus it when it can receive keys.
         view.widget.connect_map(|widget| widget.grab_focus());
-        self.sidebar.show(
+        sidebar.show(
             &view.widget,
             crate::sidebar::DEFAULT_CELLS * view.metrics().width,
             true,
@@ -716,8 +698,9 @@ impl SidePanel {
     pub fn select(&self, index: usize) {
         if let Some(view) = self.view.borrow().as_ref() {
             if index < view.tabs.borrow().len() {
-                view.active.set(index);
-                *view.cursor.borrow_mut() = Cursor::default();
+                if view.active.replace(index) != index {
+                    view.wheel.set(0.0);
+                }
                 view.reload();
                 view.widget.grab_focus();
             }
@@ -727,18 +710,16 @@ impl SidePanel {
         self.view.borrow().as_ref().map(|view| view.active.get())
     }
     /// Free the panel's widget; only the empty slot remains.
-    pub fn close(&self) {
+    pub fn close(&self, sidebar: &crate::sidebar::Sidebar) {
         if let Some(view) = self.view.borrow_mut().take() {
-            self.sidebar.hide(&view.widget);
+            sidebar.hide(&view.widget);
         }
     }
     /// The lists changed: show the new rows, keeping the active tab and selection where they still exist.
-    pub fn set_tabs(&self, tabs: Vec<Box<dyn PanelTab>>) {
+    pub fn set_tabs(&self, tabs: PanelTabs) {
         let view = self.view.borrow().clone();
         if let Some(view) = view {
-            let last = tabs.len().saturating_sub(1);
             *view.tabs.borrow_mut() = tabs;
-            view.active.set(view.active.get().min(last));
             view.reload();
         }
     }

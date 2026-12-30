@@ -28,7 +28,11 @@ fn listings_put_folders_first_hide_dotfiles_and_follow_folder_links() {
     }
     symlink(directory.join("src"), directory.join("link")).unwrap();
     symlink(directory.join("missing"), directory.join("dangling")).unwrap();
-    let list = list(directory.as_os_str().as_bytes(), &FileColors::default());
+    let list = list(
+        directory.as_os_str().as_bytes(),
+        &FileColors::default(),
+        FileSort::default(),
+    );
     assert_eq!(list.flags, 0);
     assert_eq!(list.directory, directory.as_os_str().as_bytes());
     assert_eq!(
@@ -69,18 +73,123 @@ fn listings_put_folders_first_hide_dotfiles_and_follow_folder_links() {
 }
 
 #[test]
+fn descending_order_preserves_folder_groups_unless_mixed() {
+    let directory = scratch("sort");
+    fs::create_dir(directory.join("middle")).unwrap();
+    for file in ["z.md", "A.TXT", "b.txt", "plain"] {
+        fs::write(directory.join(file), b"").unwrap();
+    }
+    let listing = |sort| {
+        list(
+            directory.as_os_str().as_bytes(),
+            &FileColors::default(),
+            sort,
+        )
+    };
+    let sort = FileSort {
+        descending: true,
+        ..FileSort::default()
+    };
+    assert_eq!(
+        names(&listing(sort)),
+        [
+            (true, "middle"),
+            (false, "z.md"),
+            (false, "plain"),
+            (false, "b.txt"),
+            (false, "A.TXT")
+        ]
+    );
+    assert_eq!(
+        names(&listing(FileSort {
+            folders_first: false,
+            ..sort
+        })),
+        [
+            (false, "z.md"),
+            (false, "plain"),
+            (true, "middle"),
+            (false, "b.txt"),
+            (false, "A.TXT")
+        ]
+    );
+    assert_eq!(
+        names(&listing(FileSort {
+            by: FileSortBy::Extension,
+            ..FileSort::default()
+        })),
+        [
+            (true, "middle"),
+            (false, "plain"),
+            (false, "z.md"),
+            (false, "A.TXT"),
+            (false, "b.txt")
+        ]
+    );
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn metadata_order_tracks_writes_and_timestamp_changes() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let directory = scratch("metadata");
+    let key = directory.as_os_str().as_bytes().to_vec();
+    let displayed = BTreeSet::from([key.clone()]);
+    let a = directory.join("a");
+    let b = directory.join("b");
+    let timestamp = |path: &Path, seconds| {
+        fs::File::open(path)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
+            .unwrap();
+    };
+    for by in [FileSortBy::Size, FileSortBy::Modified] {
+        fs::write(&a, b"a").unwrap();
+        fs::write(&b, b"bb").unwrap();
+        timestamp(&a, 100);
+        timestamp(&b, 200);
+        let mut files = Files::new(FileSort {
+            by,
+            descending: true,
+            ..FileSort::default()
+        })
+        .unwrap();
+        settle(&mut files, &displayed);
+        assert_eq!(names(&files.listings[&key]), [(false, "b"), (false, "a")]);
+        if by == FileSortBy::Size {
+            fs::write(&a, b"aaa").unwrap();
+        } else {
+            timestamp(&a, 300);
+        }
+        files.ready = true;
+        settle(&mut files, &displayed);
+        assert_eq!(
+            names(&files.listings[&key]),
+            [(false, "a"), (false, "b")],
+            "{by:?}"
+        );
+    }
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn unreadable_and_oversized_directories_are_flagged() {
     let directory = scratch("bounds");
     let missing = list(
         directory.join("missing").as_os_str().as_bytes(),
         &FileColors::default(),
+        FileSort::default(),
     );
     assert_eq!(missing.flags, FILES_UNREADABLE);
     assert!(missing.entries.is_empty());
     for index in 0..=MAX_FILE_ENTRIES {
         fs::write(directory.join(format!("{index:05}")), b"").unwrap();
     }
-    let list = list(directory.as_os_str().as_bytes(), &FileColors::default());
+    let list = list(
+        directory.as_os_str().as_bytes(),
+        &FileColors::default(),
+        FileSort::default(),
+    );
     assert_eq!(list.flags, FILES_TRUNCATED);
     assert_eq!(list.entries.len(), MAX_FILE_ENTRIES);
     fs::remove_dir_all(&directory).unwrap();
@@ -112,7 +221,7 @@ fn watches_report_entries_added_to_displayed_directories_only() {
     fs::create_dir(&hidden).unwrap();
     let key = shown.as_os_str().as_bytes().to_vec();
     let displayed = BTreeSet::from([key.clone()]);
-    let mut files = Files::new().unwrap();
+    let mut files = Files::new(FileSort::default()).unwrap();
     settle(&mut files, &displayed);
     assert!(matches!(files.watches.get(&key), Some(Some(_))));
     assert!(files.listings.contains_key(&key));
@@ -224,7 +333,7 @@ fn expanded_folders_nest_their_entries_and_wait_for_their_listings() {
     let root = directory.as_os_str().as_bytes().to_vec();
     let src = child(&root, b"src");
     let mut tree = sidebar(&root);
-    let mut files = Files::new().unwrap();
+    let mut files = Files::new(FileSort::default()).unwrap();
     settle(&mut files, &tree.directories().cloned().collect());
     let flat = tree.compose(&files.listings).unwrap();
     assert!(flat.entries.iter().all(|entry| !entry.expanded));

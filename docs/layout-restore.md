@@ -4,6 +4,10 @@ A window reopens with the layout it last had: how its panes are split, where eac
 which pane (and which is selected), which pane had focus, and the window's size, position and maximized state. It
 works after a window is closed by accident, a frontend crash, a daemon restart and a reboot.
 
+The window also remembers the sidebar width, selected view and scroll positions. Files and commands resume
+at their saved rows when the tab shows the same directory. A different directory starts at the top.
+Pins and History each keep their own selection and scroll position.
+
 ## What comes back
 
 - **Frontend closed or crashed, daemon alive:** tabs, shells and scrollback were never gone. The panes return as they

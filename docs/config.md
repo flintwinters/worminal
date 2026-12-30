@@ -26,6 +26,10 @@ worminal:
   restore_layout: true         # reopen windows with their last split layout, size and position (docs/layout-restore.md)
   wsl_window_frame: true       # under WSL, draw a title bar in the terminal colors instead of WSLg's
   file_sidebar: false          # list the active terminal's working directory in the window sidebar
+  file_sort:
+    by: name                   # name, extension, modified or size
+    descending: false          # true for Z–A, newest first or largest first
+    folders_first: true        # false to mix folders and files
   file_colors:                 # sidebar name styles; these are GNU ls's defaults
     directory: bold blue       # also link, orphan, fifo, socket, block_device, char_device, setuid, setgid,
     executable: bold green     # sticky, other_writable, sticky_other_writable and file (see config --help)
@@ -82,6 +86,9 @@ daemon log.
 - `worminal.file_sidebar` belongs to the daemon that owns each tab: it takes effect when that daemon restarts,
   and a master's own `worminal.yaml` decides for its tabs in every window. Config sync spreads the key like any
   other; per-device keys under sync are deferred (`DEBT.md`).
+- `worminal.file_sort` applies to each directory, including expanded folders, when the owning daemon restarts.
+  Names and final extensions ignore ASCII case. Equal keys sort by name. Descending order keeps folders first
+  unless `folders_first` is false. Size uses bytes for the entry itself, without summing folder contents.
 - Clicking a sidebar folder expands or collapses it in place. The listing daemon keeps each tab's expanded folders
   (up to 64, 32 levels deep, dropping those no longer below the tab's directory), so every window shows the same
   tree. Clicking a file opens it on the machine showing the window; hovering underlines it. Images and HTML open

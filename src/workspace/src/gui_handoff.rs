@@ -1,5 +1,5 @@
 //! Private same-user GUI replacement envelope. Terminal ownership stays in worminald.
-use crate::{broker, rights, socket};
+use crate::{broker, rights, sidebar_state::Sidebar, socket};
 use std::{
     fs::File,
     io::{self, Read, Write},
@@ -12,8 +12,7 @@ use worminal_protocol::{Buffer, Decoder, Payload};
 
 pub const MAX_WINDOWS: usize = 32;
 pub const TIMEOUT_SECONDS: u64 = 15;
-/// Version 5 adds terminal selections to the frozen window snapshot.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 const MAX_DESCRIPTORS: usize = 128;
 pub const MAX_LINKS: usize = 16;
 /// No X11 desktop recorded (Wayland, or a window on all desktops).
@@ -45,6 +44,7 @@ pub struct Window {
     pub arrangement: Vec<u8>,
     pub desktop: u32,
     pub selections: Vec<TerminalSelection>,
+    pub sidebar: Sidebar,
 }
 
 impl Window {
@@ -129,6 +129,11 @@ fn encode_with(windows: &[Window], configuration: bool) -> io::Result<Vec<u8>> {
             body.put_u32(window.desktop)?;
         }
         selection::write(&window.selections, &mut body, configuration)?;
+        if configuration || window.sidebar == Sidebar::default() {
+            body.put_string(&[])?;
+        } else {
+            body.put_string(&serde_json::to_vec(&window.sidebar)?)?;
+        }
     }
     Ok(body.into_bytes())
 }
@@ -221,7 +226,13 @@ pub fn receive(peer: &mut UnixStream) -> io::Result<(UnixListener, File, Vec<Win
         } else {
             Vec::new()
         };
+        let sidebar = if version >= 6 { body.string()? } else { &[] };
         windows.push(Window {
+            sidebar: if sidebar.is_empty() {
+                Sidebar::default()
+            } else {
+                serde_json::from_slice(sidebar)?
+            },
             selections,
             request,
             links,

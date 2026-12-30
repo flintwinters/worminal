@@ -7,6 +7,7 @@ struct Prepared {
     app: Rc<App>,
     view: gui_handoff::Presentation,
     arrangement: Vec<u8>,
+    sidebar: worminal_workspace::sidebar_state::Sidebar,
     selections: Vec<gui_handoff::TerminalSelection>,
     desktop: u32,
 }
@@ -50,6 +51,7 @@ impl Candidate {
                 app,
                 view: state.presentation(),
                 arrangement: state.arrangement,
+                sidebar: state.sidebar,
                 selections: state.selections,
                 desktop: state.desktop,
             });
@@ -83,6 +85,9 @@ impl Candidate {
             }
         }
         self.select();
+        for window in &self.windows {
+            window.app.restore_sidebar(&window.sidebar, Some);
+        }
     }
     pub(super) fn select(&self) {
         for window in &self.windows {
