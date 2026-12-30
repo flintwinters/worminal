@@ -74,6 +74,13 @@ const KEYS: &[(&str, &str, &str)] = &[
     ("worminal.restore_layout", "boolean", "true"),
     ("worminal.file_sidebar", "boolean", "false"),
     (
+        "worminal.file_sort.by",
+        "name | extension | modified | size",
+        "name",
+    ),
+    ("worminal.file_sort.descending", "boolean", "false"),
+    ("worminal.file_sort.folders_first", "boolean", "true"),
+    (
         "worminal.file_colors.<kind>",
         "style",
         "GNU ls colors, see --example",
@@ -119,6 +126,10 @@ worminal:
   wsl_window_frame: true
   restore_layout: true
   file_sidebar: false
+  file_sort:
+    by: name
+    descending: false
+    folders_first: true
   file_colors:
     directory: bold blue
     sticky_other_writable: black on green
@@ -225,6 +236,10 @@ absent: nothing is compiled in, and each process reads the files itself, also on
 
 Settings (YAML; colors are '#rrggbb' or 0xrrggbb; quote '#' values):
 {keys}
+File sidebar order (worminal.file_sort) applies per folder when the owning daemon restarts.
+Use descending for newest or largest first. Set folders_first to false to mix folders and files.
+Names and extensions ignore ASCII case. Equal keys use the name.
+
 File sidebar styles (worminal.file_colors): `[ATTRIBUTE...] [COLOR] [on COLOR]`, attributes bold faint italic
 underline blink reverse invisible struck, colors default, <name>, bright-<name>, color0..color255 or #rrggbb;
 `default` alone is plain and lets a specific kind fall back to its general one (orphan to link, sticky to

@@ -38,6 +38,7 @@ pub struct Settings {
     /// The window sidebar shows the active terminal's working directory. The daemon that
     /// owns a tab decides, so a master's own configuration governs its tabs in every window.
     pub file_sidebar: bool,
+    pub file_sort: FileSort,
     /// How the file sidebar styles names, resolved by the daemon that lists them.
     pub file_colors: crate::file_colors::FileColors,
     /// `#rrggbb` per palette slot. Unset indexed slots stay `None`: renderers synthesize them.
@@ -52,6 +53,73 @@ fn table<'a>(parent: &'a Value, key: &str, name: &str) -> Fallible<&'a Value> {
         None => Ok(&EMPTY),
         Some(value) if value.is_object() => Ok(value),
         Some(_) => Err(format!("{name} must be a mapping")),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileSortBy {
+    Name,
+    Extension,
+    Modified,
+    Size,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileSort {
+    pub by: FileSortBy,
+    pub descending: bool,
+    pub folders_first: bool,
+}
+
+impl Default for FileSort {
+    fn default() -> Self {
+        Self {
+            by: FileSortBy::Name,
+            descending: false,
+            folders_first: true,
+        }
+    }
+}
+
+impl FileSort {
+    fn resolve(value: &Value) -> Fallible<Self> {
+        let default = Self::default();
+        let by = match value.get("by") {
+            None => default.by,
+            Some(key) => [
+                FileSortBy::Name,
+                FileSortBy::Extension,
+                FileSortBy::Modified,
+                FileSortBy::Size,
+            ]
+            .into_iter()
+            .find(|by| key == by.key())
+            .ok_or("worminal.file_sort.by must be name, extension, modified or size")?,
+        };
+        Ok(Self {
+            by,
+            descending: boolean(
+                value.get("descending"),
+                default.descending,
+                "worminal.file_sort.descending",
+            )?,
+            folders_first: boolean(
+                value.get("folders_first"),
+                default.folders_first,
+                "worminal.file_sort.folders_first",
+            )?,
+        })
+    }
+}
+
+impl FileSortBy {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Extension => "extension",
+            Self::Modified => "modified",
+            Self::Size => "size",
+        }
     }
 }
 
@@ -298,6 +366,7 @@ impl Settings {
                 "worminal.restore_layout",
             )?,
             file_sidebar: boolean(worminal.get("file_sidebar"), false, "worminal.file_sidebar")?,
+            file_sort: FileSort::resolve(table(worminal, "file_sort", "worminal.file_sort")?)?,
             file_colors: crate::file_colors::FileColors::resolve(table(
                 worminal,
                 "file_colors",
@@ -325,6 +394,11 @@ impl Settings {
             "wsl_window_frame": self.wsl_window_frame,
             "restore_layout": self.restore_layout,
             "file_sidebar": self.file_sidebar,
+            "file_sort": {
+                "by": self.file_sort.by.key(),
+                "descending": self.file_sort.descending,
+                "folders_first": self.file_sort.folders_first,
+            },
             "file_colors": self.file_colors.to_json(),
             "colors": self.colors,
         })

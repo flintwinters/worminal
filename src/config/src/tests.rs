@@ -343,6 +343,26 @@ fn the_example_is_the_default_configuration_and_names_only_known_keys() {
 }
 
 #[test]
+fn sidebar_sort_settings_validate_and_round_trip() {
+    for by in ["name", "extension", "modified", "size"] {
+        let sort = json!({"by": by, "descending": true, "folders_first": false});
+        let config = json!({"worminal": {"file_sort": sort}});
+        assert!(unknown_keys(&config).is_empty());
+        assert_eq!(resolve(config).unwrap().to_json()["file_sort"], sort);
+    }
+    for invalid in [
+        json!("name"),
+        json!({"by": "date"}),
+        json!({"descending": 1}),
+        json!({"folders_first": "yes"}),
+    ] {
+        assert!(resolve(json!({"worminal": {"file_sort": invalid}}))
+            .unwrap_err()
+            .contains("worminal.file_sort"));
+    }
+}
+
+#[test]
 fn unknown_keys_flag_typos_but_not_supported_spellings() {
     let config: Value = serde_yaml_ng::from_str(
         "font: {size: 10, nmal: {family: x}}\nwindow: {opacity: 0.9}\n\
@@ -379,6 +399,9 @@ fn the_reference_lists_every_command_and_setting() {
         "worminal.unpinned_stars",
         "worminal.restore_layout",
         "worminal.file_sidebar",
+        "worminal.file_sort.by",
+        "worminal.file_sort.descending",
+        "worminal.file_sort.folders_first",
         "worminal.file_colors.suffixes",
         "import-ls-colors",
         "sticky_other_writable",
