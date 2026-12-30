@@ -621,6 +621,47 @@ class ReplacementTest(unittest.TestCase):
                     owner.wait(timeout=5)
                     stop_fixture(remote)
 
+    def test_sidebar_scroll_follows_the_frozen_window_without_a_layout_file(self):
+        from Xlib import display
+        from x11 import long_file_list, sidebar_rows
+
+        with isolated_display() as screen, profile(screen) as env, ExitStack() as stack:
+            base = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='sidebar-update-', dir=CHECKS)))
+            executable = copy_runtime(base)
+            config = base / 'worminal.yaml'
+            config.write_text('worminal: {file_sidebar: true, restore_layout: false}\n')
+            env.update(GDK_BACKEND='x11', WORMINAL_CONFIG=str(config))
+            stack.enter_context(service(env))
+            files = base / 'files'
+            files.mkdir()
+            long_file_list(files)
+            server = display.Display(env['DISPLAY'])
+            stack.callback(server.close)
+            log = stack.enter_context((base / 'owner.log').open('wb'))
+            owner = subprocess.Popen([str(executable), '-c', 'SidebarUpdate', '-e', '/bin/sleep', '90'],
+                                     cwd=files, env=env, stdout=log, stderr=log)
+            stack.callback(owner.wait, timeout=5)
+            stack.callback(stop_fixture, env)
+            stack.callback((base / 'continue-update').touch)
+
+            def window():
+                return wait(lambda: normal_windows(env, 'SidebarUpdate'), 'No sidebar window')[0]
+
+            first = window()
+            subprocess.run(['xdotool', 'windowsize', first, '760', '420', 'windowfocus', '--sync', first],
+                           env=env, check=True)
+            wait(lambda: len(set(sidebar_rows(server, first))) > 4, 'Files never appeared')
+            _, gate = gate_candidate(base, executable)
+            initial = sidebar_rows(server, first)
+            subprocess.run(['xdotool', 'mousemove', '--window', first, '60', '290', 'click', '5'],
+                           env=env, check=True)
+            wait(lambda: sidebar_rows(server, first) != initial, 'Files did not scroll during preparation')
+            scrolled = sidebar_rows(server, first)
+            gate.touch()
+            wait(lambda: owner.poll() is not None, lambda: (base / 'owner.log').read_text(errors='replace'))
+            replacement = window()
+            wait(lambda: sidebar_rows(server, replacement) == scrolled, 'The frozen sidebar position did not transfer')
+
     @unittest.skipUnless(shutil.which('xclip'), 'xclip is not installed')
     def test_selected_tab_and_terminal_text_survive_replacement(self):
         with isolated_display() as display, profile(display) as env, service(env), \

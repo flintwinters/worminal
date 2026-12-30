@@ -23,7 +23,7 @@ os.environ['WORMINAL_FRONTEND'] = 'worminal-rust'
 from test_keys import NavigationKeysTest, read_bytes, read_through, wait_selected_tab
 from visible_latency import image_bytes
 from workspace_protocol import send, wait_kind, catalog_records, service_pid
-from x11 import isolated_display, close_window
+from x11 import isolated_display, close_window, long_file_list, sidebar_rows
 from preview import wayland_display
 from test_window_state import private_bus, WindowStateTest
 from test_window_activation import WindowActivationTests
@@ -1028,8 +1028,7 @@ class RustApplicationTest(unittest.TestCase):
             first, second = root / 'first', root / 'second-distinct-directory'
             first.mkdir(parents=True)
             second.mkdir()
-            for index in range(80):
-                (first / f'file-{index:02}').touch()
+            long_file_list(first)
             self.addCleanup(shutil.rmtree, root, ignore_errors=True)
             config = root / 'config/worminal/worminal.yaml'
             config.parent.mkdir(parents=True)
@@ -1060,7 +1059,7 @@ class RustApplicationTest(unittest.TestCase):
             header = lambda: image_bytes(view.get_image(0, 0, 300, 40, X.ZPixmap, 0xffffffff))
             wait_for(lambda: len(json.loads(api('list'))['tabs']) == 1, 'first terminal did not open')
             time.sleep(.5)
-            rows = lambda: image_bytes(view.get_image(5, 65, 110, 160, X.ZPixmap, 0xffffffff))
+            rows = lambda: sidebar_rows(server, wid)
             initial = rows()
             xdo('mousemove', '--window', wid, '60', '290', 'click', '5')
             wait_for(lambda: rows() != initial, 'the file list did not scroll')
@@ -1096,6 +1095,8 @@ class RustApplicationTest(unittest.TestCase):
             config.parent.mkdir(parents=True)
             # The daemon reads the setting; the window shows whatever listings its daemon sends.
             config.write_text('worminal: {file_sidebar: true}\n')
+            config.with_name('bookmarks.yaml').write_text(
+                'bookmarks:\n' + ''.join(f'  - directory: /pin-{index:02}\n' for index in range(80)))
             # Text files default to a terminal application, as an editor such as micro is.
             (root / 'config/mimeapps.list').write_text('[Default Applications]\ntext/plain=pager.desktop\n')
             pager = root / 'pager'
@@ -1155,6 +1156,10 @@ class RustApplicationTest(unittest.TestCase):
             first_row = 37 + 2 * cell
             xdo('mousemove', '--window', wid, str(10 * cell), '8', 'click', '1')
             wait_for(lambda: header() != files_header, 'clicking Pins did not switch the sidebar')
+            pins = sidebar_rows(server, wid)
+            xdo('mousemove', '--window', wid, '60', '290', 'click', '5')
+            wait_for(lambda: sidebar_rows(server, wid) != pins, 'Pins did not scroll')
+            scrolled_pins = sidebar_rows(server, wid)
             bookmarks_body = header()
             # At the default 20 columns History wraps to the strip's second row.
             xdo('mousemove', '--window', wid, str(3 * cell), str(8 + 2 * cell), 'click', '1')
@@ -1162,7 +1167,7 @@ class RustApplicationTest(unittest.TestCase):
             xdo('key', '--clearmodifiers', 'Tab')
             wait_for(lambda: header() == files_header, 'Tab did not switch History to Files')
             xdo('mousemove', '--window', wid, str(10 * cell), '8', 'click', '1')
-            wait_for(lambda: header() != files_header, 'clicking Pins did not switch back')
+            wait_for(lambda: sidebar_rows(server, wid) == scrolled_pins, 'Pins lost its scroll after History and Files')
             xdo('mousemove', '--window', wid, str(3 * cell), '8', 'click', '1')
             wait_for(lambda: header() == files_header, 'clicking Files did not restore the explorer')
             xdo('key', '--clearmodifiers', 'alt+Right')

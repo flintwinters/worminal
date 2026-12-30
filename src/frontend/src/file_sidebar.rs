@@ -27,7 +27,7 @@ use worminal_protocol::{
     worp::events::{FileList, FileStyle},
     FILES_TRUNCATED, FILES_UNREADABLE,
 };
-use worminal_workspace::screen_view;
+use worminal_workspace::{screen_view, sidebar_state::FileScroll};
 
 /// The lines drawn below the header, in order: entries in the owning daemon's styles, indented one cell per depth,
 /// folders marked with `/`, then a plain marker for what the listing could not show.
@@ -246,13 +246,6 @@ pub fn header(list: &FileList) -> String {
         name
     })
     .into_owned()
-}
-
-#[derive(Default)]
-pub struct FileScroll {
-    pub directory: Vec<u8>,
-    pub top: Cell<usize>,
-    pub command_top: Cell<usize>,
 }
 
 #[derive(Clone, Default)]
@@ -561,29 +554,23 @@ impl View {
         let Some(whole) = wheel_lines(event, &self.wheel) else {
             return;
         };
-        if self.command_at(event.position().1).is_some() {
-            let metrics = self.metrics();
-            let count = self.commands.borrow().len();
-            let top = scrolled(
-                self.scroll.borrow().command_top.get(),
-                whole,
-                count,
+        let metrics = self.metrics();
+        let scroll = self.scroll.borrow();
+        let (offset, count, visible) = if self.command_at(event.position().1).is_some() {
+            (
+                &scroll.command_top,
+                self.commands.borrow().len(),
                 self.command_lines(metrics),
-            );
-            if top != self.scroll.borrow().command_top.replace(top) {
-                self.hover(Some(event.position().1));
-                self.widget.queue_draw();
-            }
-            return;
-        }
-        let count = self.lines.borrow().len();
-        let top = scrolled(
-            self.scroll.borrow().top.get(),
-            whole,
-            count,
-            self.visible(self.metrics()),
-        );
-        if top != self.scroll.borrow().top.replace(top) {
+            )
+        } else {
+            (
+                &scroll.top,
+                self.lines.borrow().len(),
+                self.visible(metrics),
+            )
+        };
+        let top = scrolled(offset.get(), whole, count, visible);
+        if top != offset.replace(top) {
             self.hover(Some(event.position().1));
             self.widget.queue_draw();
         }
@@ -621,7 +608,7 @@ impl FileSidebar {
         let view = self
             .0
             .borrow_mut()
-            .get_or_insert_with(|| build(pane, fonts, palette, &self.1))
+            .get_or_insert_with(|| build(fonts, palette, &self.1))
             .clone();
         pane.show(
             &view.widget,
@@ -642,7 +629,7 @@ impl FileSidebar {
         let list = page.list.as_deref();
         let view = match (&mut *self.0.borrow_mut(), list) {
             (Some(view), _) => view.clone(),
-            (none, Some(_)) => none.insert(build(pane, fonts, palette, &self.1)).clone(),
+            (none, Some(_)) => none.insert(build(fonts, palette, &self.1)).clone(),
             (None, None) => return,
         };
         let scroll = list.map(|_| page.scroll.clone()).unwrap_or_default();
@@ -685,21 +672,9 @@ impl FileSidebar {
     }
 }
 
-fn build(
-    pane: &crate::sidebar::Sidebar,
-    fonts: &Rc<RefCell<Fonts>>,
-    palette: &Rc<RefCell<Palette>>,
-    opener: &Opener,
-) -> Rc<View> {
-    let widget = gtk::DrawingArea::new();
-    widget.set_can_focus(true);
-    widget.add_events(
-        gdk::EventMask::SCROLL_MASK
-            | gdk::EventMask::SMOOTH_SCROLL_MASK
-            | gdk::EventMask::BUTTON_PRESS_MASK
-            | gdk::EventMask::POINTER_MOTION_MASK
-            | gdk::EventMask::LEAVE_NOTIFY_MASK,
-    );
+fn build(fonts: &Rc<RefCell<Fonts>>, palette: &Rc<RefCell<Palette>>, opener: &Opener) -> Rc<View> {
+    let widget = crate::sidebar::list_widget();
+    widget.add_events(gdk::EventMask::POINTER_MOTION_MASK | gdk::EventMask::LEAVE_NOTIFY_MASK);
     widget.connect_focus_in_event(|widget, _| {
         widget.queue_draw();
         glib::Propagation::Proceed
@@ -773,11 +748,6 @@ fn build(
             glib::Propagation::Stop
         }),
     );
-    pane.show(
-        &view.widget,
-        crate::sidebar::DEFAULT_CELLS * view.metrics().width,
-        false,
-    );
     view
 }
 
@@ -826,6 +796,25 @@ mod tests {
             ],
             commands: Vec::new(),
         }
+    }
+
+    #[test]
+    fn page_offsets_follow_the_directory_through_unmount_and_refresh() {
+        let mut page = FilePage::default();
+        let mut other = FilePage::default();
+        let files = listing(b"/same", 0);
+        page.update(&files);
+        page.scroll.top.set(2);
+        page.scroll.command_top.set(1);
+        page.list = None;
+        other.update(&files);
+        assert_eq!(other.scroll.top.get(), 0);
+        page.update(&files);
+        assert_eq!(page.scroll.top.get(), 2);
+        assert_eq!(page.scroll.command_top.get(), 1);
+        page.update(&listing(b"/other", 0));
+        assert_eq!(page.scroll.top.get(), 0);
+        assert_eq!(page.scroll.command_top.get(), 0);
     }
 
     #[test]

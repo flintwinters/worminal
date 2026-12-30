@@ -309,7 +309,7 @@ struct App {
     defer_navigation: Cell<bool>,
     geometry_pending: Cell<bool>,
     early_keys: RefCell<VecDeque<gdk::EventKey>>,
-    /// The side panel over the panes; hidden until it is opened.
+    sidebar: crate::sidebar::Sidebar,
     panel: crate::panel::SidePanel,
     /// The file view displayed in the same sidebar as the panel.
     files: std::cell::OnceCell<crate::file_sidebar::FileSidebar>,
@@ -397,9 +397,9 @@ impl App {
         let fonts = Rc::new(RefCell::new(Fonts::new(config.font.clone(), zoom)));
         let status = crate::status_strip::label();
         let panes = split::Panes::new();
-        let panel = crate::panel::SidePanel::new(panes.widget(), fonts.clone());
+        let sidebar = crate::sidebar::Sidebar::new(panes.widget(), fonts.clone());
         let body = gtk::Overlay::new();
-        body.add(panel.widget());
+        body.add(sidebar.widget());
         let browser_hover = crate::status_strip::label();
         browser_hover.set_halign(gtk::Align::Start);
         browser_hover.set_max_width_chars(80);
@@ -433,7 +433,8 @@ impl App {
             defer_navigation: Cell::new(staged),
             geometry_pending: Cell::new(true),
             early_keys: RefCell::new(VecDeque::new()),
-            panel,
+            sidebar,
+            panel: Default::default(),
             files: std::cell::OnceCell::new(),
             bookmarks: RefCell::new(bookmarks::load()),
         });

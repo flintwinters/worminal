@@ -21,6 +21,9 @@ input is never replayed and shell ownership remains in the daemon. A close reque
 is applied by the new owner, or by the retained donor if preparation fails. New launch connections remain
 queued on the continuously bound broker socket during cutover.
 
+The frozen snapshot carries each window’s sidebar width, selected view and scroll positions, including files
+and commands on hidden tabs. This works with layout saving disabled. Older donors omit sidebar state.
+
 Local window replacement runs silently. Progress, delays and failures are recorded in syslog.
 
 Each window transfers its one daemon link and retains its selected local or master tab. Terminal text

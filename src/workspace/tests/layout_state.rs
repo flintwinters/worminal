@@ -49,8 +49,30 @@ fn saved() -> Saved {
             maximized: false,
             tree: grid(),
             focused: 1,
+            sidebar: Default::default(),
         }],
     }
+}
+
+#[test]
+fn sidebar_offsets_are_optional_and_keep_directory_bytes() {
+    let mut layout = saved();
+    let mut old: serde_json::Value = serde_json::from_slice(&layout.encode()).unwrap();
+    old["windows"][0].as_object_mut().unwrap().remove("sidebar");
+    assert_eq!(Saved::decode(&old.to_string()).unwrap(), layout);
+
+    let sidebar = &mut layout.windows[0].sidebar;
+    sidebar.width = Some(214);
+    sidebar.selected = Some(1);
+    sidebar.panels[1].top = 11;
+    let files = sidebar.files.entry(0).or_default();
+    files.directory = b"/folder-\xff".to_vec();
+    files.top.set(7);
+    files.command_top.set(2);
+    assert_eq!(
+        Saved::decode(&String::from_utf8(layout.encode()).unwrap()).unwrap(),
+        layout
+    );
 }
 
 #[test]

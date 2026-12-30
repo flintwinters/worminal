@@ -307,7 +307,7 @@ impl App {
                     })
                     .unwrap_or_default();
                 files.show(
-                    self.panel.sidebar(),
+                    &self.sidebar,
                     &self.fonts,
                     &palette,
                     &page,

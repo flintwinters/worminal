@@ -159,6 +159,7 @@ fn snapshot() -> io::Result<Vec<Window>> {
                 flags,
                 zoom,
                 arrangement: app.arrangement()?,
+                sidebar: app.sidebar_snapshot(Some),
                 selections: app
                     .pages
                     .borrow()

@@ -184,6 +184,15 @@ impl App {
         }
     }
 
+    fn local_tabs(&self) -> Vec<u32> {
+        self.pages
+            .borrow()
+            .iter()
+            .filter(|page| page.host.is_none())
+            .map(|page| page.id)
+            .collect()
+    }
+
     /// This window as it is now, or `None` before it has tabs or while its daemon is lost.
     fn layout_snapshot(&self) -> Option<Window> {
         // A window still being handed over is not the owner yet: the donor keeps the file current until commit.
@@ -194,13 +203,7 @@ impl App {
             return None;
         }
         // A tab's position is its place among this machine's tabs, in daemon order.
-        let local: Vec<u32> = self
-            .pages
-            .borrow()
-            .iter()
-            .filter(|page| page.host.is_none())
-            .map(|page| page.id)
-            .collect();
+        let local = self.local_tabs();
         if local.is_empty() {
             return None;
         }
@@ -241,6 +244,7 @@ impl App {
             maximized,
             tree,
             focused,
+            sidebar: self.sidebar_snapshot(position),
         };
         *self.panes.persist.last_good.borrow_mut() = Some(window.clone());
         Some(window)
@@ -290,13 +294,7 @@ impl App {
         }) else {
             return;
         };
-        let local: Vec<u32> = self
-            .pages
-            .borrow()
-            .iter()
-            .filter(|page| page.host.is_none())
-            .map(|page| page.id)
-            .collect();
+        let local = self.local_tabs();
         if local.is_empty() {
             *self.panes.persist.pending.borrow_mut() = Some(saved);
             return;
@@ -360,6 +358,12 @@ impl App {
                 self.select_id(tab);
             }
         }
+        self.restore_sidebar(&saved.sidebar, |id| {
+            local
+                .iter()
+                .position(|tab| *tab == id)
+                .map(|index| index as u32)
+        });
         if !self.replacing.get() {
             self.present(true);
         }

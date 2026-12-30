@@ -21,6 +21,7 @@ fn window(selected: u32) -> Window {
         arrangement: Vec::new(),
         desktop: gui_handoff::NO_DESKTOP,
         selections: Vec::new(),
+        sidebar: Default::default(),
     }
 }
 
@@ -41,6 +42,14 @@ fn transfers_multiple_windows_and_descriptor_ownership() {
     });
     first.arrangement = vec![0, 0, 0, 1, 0, 0, 0, 0];
     first.desktop = 2;
+    first
+        .sidebar
+        .files
+        .entry(first.selected)
+        .or_default()
+        .top
+        .set(17);
+    first.sidebar.panels[1].top = 9;
     let mut state = [first, window(11)];
     state[0].selections.push(gui_handoff::TerminalSelection {
         tab: 7,
@@ -92,9 +101,12 @@ fn accepts_previous_single_link_handoff_version() {
         UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).unwrap()).unwrap();
     let lease = File::open("/dev/null").unwrap();
     let state = [window(7)];
-    for version in [1u32, 2, 3, 4] {
+    for version in 1u32..=5 {
         let mut body = gui_handoff::encode(&state).unwrap();
-        body.truncate(body.len() - 4); // before v5: no text selections.
+        body.truncate(body.len() - 4);
+        if version < 5 {
+            body.truncate(body.len() - 4);
+        }
         if version < 4 {
             body.truncate(body.len() - 8); // before v4: no split or desktop.
         }
@@ -139,6 +151,7 @@ fn configuration_identity_excludes_presentation_and_keeps_owner_membership() {
     state.zoom = 3.0;
     state.arrangement = vec![0, 0, 0, 1, 0, 0, 0, 0];
     state.desktop = 1;
+    state.sidebar.panels[0].top = 12;
     assert_eq!(
         gui_handoff::configuration(std::slice::from_ref(&state)).unwrap(),
         configuration
