@@ -136,31 +136,39 @@ class FileDropTest(unittest.TestCase):
                 paths = [Path(directory) / 'file with spaces', Path(directory) / "quote'$file"]
                 for path in paths:
                     path.touch()
-                source = subprocess.Popen(['/usr/bin/python3', str(ROOT / 'tests/file_drag_source.py'),
-                                           *(path.as_uri() for path in paths)], env=env,
-                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                cleanup.callback(stop_application, source)
-                origin = window(env, source)
-                xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
-                xdo('windowmove', target, '300', '100')
-                xdo('windowmove', origin, '0', '0')
-                xdo('windowfocus', '--sync', origin)
-                time.sleep(.2)
-                xdo('mousemove', '--window', origin, '50', '50', 'mousedown', '1')
-                for x in range(60, 451, 30):
-                    xdo('mousemove', str(x), '210')
-                    time.sleep(.03)
-                time.sleep(.2)
-                xdo('mouseup', '1')
-                expected = ' '.join(quoted_path(path) for path in paths).encode()
-                if bracketed:
-                    expected = b'\033[200~' + expected + b'\033[201~'
-                actual = read_bytes(app.stdout, len(expected))
-                self.assertEqual(actual, expected)
-                wait_for(lambda: subprocess.check_output(
-                    ['xdotool', 'getactivewindow'], env=env, text=True).strip() == target, 'drop window focus')
-                xdo('key', 'x')
-                self.assertEqual(read_bytes(app.stdout, 1), b'x')
-                source.terminate()
-                source.communicate(timeout=5)
-                self.assertFalse(select.select([app.stdout], [], [], .1)[0], 'drop submitted extra input')
+                links = ['https://example.invalid/?x=1&y=2', 'custom:somewhere']
+                text = 'selected café & $value'
+                for label, uris, paste in [
+                    ('files', [path.as_uri() for path in paths], ' '.join(map(quoted_path, paths))),
+                    ('link titles', links, ' '.join(map(quoted_path, links))),
+                    (text, [], text),
+                ]:
+                    with self.subTest(source=label):
+                        source = subprocess.Popen(['/usr/bin/python3', str(ROOT / 'tests/file_drag_source.py'),
+                                                   label, *uris], env=env,
+                                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                        cleanup.callback(stop_application, source)
+                        origin = window(env, source)
+                        xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
+                        xdo('windowmove', target, '300', '100')
+                        xdo('windowmove', origin, '0', '0')
+                        xdo('windowfocus', '--sync', origin)
+                        time.sleep(.2)
+                        xdo('mousemove', '--window', origin, '50', '50', 'mousedown', '1')
+                        for x in range(60, 451, 30):
+                            xdo('mousemove', str(x), '210')
+                            time.sleep(.03)
+                        time.sleep(.2)
+                        xdo('mouseup', '1')
+                        expected = paste.encode()
+                        if bracketed:
+                            expected = b'\033[200~' + expected + b'\033[201~'
+                        actual = read_bytes(app.stdout, len(expected))
+                        self.assertEqual(actual, expected)
+                        wait_for(lambda: subprocess.check_output(
+                            ['xdotool', 'getactivewindow'], env=env, text=True).strip() == target, 'drop window focus')
+                        xdo('key', 'x')
+                        self.assertEqual(read_bytes(app.stdout, 1), b'x')
+                        source.terminate()
+                        source.communicate(timeout=5)
+                        self.assertFalse(select.select([app.stdout], [], [], .1)[0], 'drop submitted extra input')

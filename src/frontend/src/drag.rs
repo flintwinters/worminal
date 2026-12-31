@@ -1,7 +1,7 @@
 use gtk::{gdk, prelude::*};
 use std::{cell::RefCell, path::Path, rc::Rc};
 
-const URI: u32 = 1;
+pub const URI: u32 = 1;
 const TEXT: u32 = 2;
 pub const COMMAND: u32 = 3;
 

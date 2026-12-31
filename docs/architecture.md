@@ -17,9 +17,9 @@ Shift+middle click pastes the primary selection. Ctrl+scroll over a terminal cyc
 wrapping like Ctrl+Tab (up selects the previous tab; down selects the next), before application mouse handling.
 Dragging a sidebar item, terminal path or ordinary link starts a native copy drag. The source keeps the original
 target while the shared tab strip switches views after a short hover. Tab reordering and splitting use the
-strip’s own gesture. Shift-drag selects terminal text. Dropping local files or a link selects the receiving
-terminal, requests window focus and pastes shell-quoted absolute paths or an address through the ordinary
-bracketed-paste path without submitting input.
+strip’s own gesture. Shift-drag selects terminal text. Dropping content selects the receiving terminal, requests
+window focus and uses ordinary clipboard paste semantics without adding Enter. URI lists take priority over
+text. Each local file path or link is shell-quoted separately. Plain text is pasted as supplied.
 Keep the upstream st attribution and license intact. Use existing
 modules. Keep each shared rule or definition in one place. Enforce state rules where the state changes. For bugs
 with subtle causes, add a test that fails without the fix and explain the reason beside the code.

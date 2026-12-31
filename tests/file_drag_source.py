@@ -1,4 +1,4 @@
-"""Separate GTK application offering a file-manager-compatible URI-list drag."""
+"""Separate GTK application offering text with optional URI data."""
 import sys
 
 import gi
@@ -10,11 +10,19 @@ window = Gtk.Window(title='External file drag source')
 window.set_default_size(180, 100)
 source = Gtk.EventBox()
 source.add(Gtk.Label(label='Drag files'))
-source.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,
-                       [Gtk.TargetEntry.new('text/uri-list', 0, 0)], Gdk.DragAction.COPY)
-def provide(_widget, _context, data, _info, _time):
+text, *uris = sys.argv[1:]
+targets = [Gtk.TargetEntry.new('text/plain;charset=utf-8', 0, 0)]
+if uris:
+    targets.append(Gtk.TargetEntry.new('text/uri-list', 0, 1))
+source.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, targets, Gdk.DragAction.COPY)
+
+
+def provide(_widget, _context, data, info, _time):
     print('data requested', flush=True)
-    data.set_uris(sys.argv[1:])
+    if info == 1:
+        data.set_uris(uris)
+    else:
+        data.set_text(text, -1)
 
 
 source.connect('drag-data-get', provide)
