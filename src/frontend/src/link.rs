@@ -1,5 +1,4 @@
 //! Detect URLs and local paths in visible text for hover and activation.
-//! Ported from the retired X11 frontend's url.c; detection reads only the imported viewport.
 use std::{ops::RangeInclusive, path::Path};
 use worminal_engine::Cell;
 use worminal_protocol::cell::{ATTR_WDUMMY, ATTR_WRAP};
@@ -11,7 +10,8 @@ fn link_char(rune: u32) -> Option<char> {
     char::from_u32(rune).filter(|character| {
         !character.is_whitespace()
             && !character.is_control()
-            && !matches!(character, '<' | '>' | '"' | '\'' | '`')
+            && !matches!(character, '<' | '>')
+            && !QUOTES.contains(character)
     })
 }
 fn url_prefix(text: &[char]) -> bool {
@@ -382,13 +382,15 @@ mod tests {
     fn quoted_and_relative_paths_use_the_source_directory() {
         let directory = Some(Path::new("/work"));
         for (line, column, path) in [
-            ("src/main.rs: ", 5, "/work/src/main.rs"),
+            ("src/main.rs", 5, "/work/src/main.rs"),
+            ("./file", 3, "/work/file"),
             ("../out/log", 2, "/work/../out/log"),
             (r#""./a file's name""#, 12, "/work/a file's name"),
-            ("'/a b.txt'", 3, "/a b.txt"),
+            ("'./a b.txt'", 4, "/work/a b.txt"),
             (".//notes", 4, "/work/notes"),
         ] {
             let cells = grid(&[line], 32, &[]);
+            assert_eq!(at(&cells, 32, column, 0, None), None);
             let (uri, _) = at(&cells, 32, column, 0, directory).unwrap();
             assert_eq!(glib::filename_from_uri(&uri).unwrap().0, Path::new(path));
         }

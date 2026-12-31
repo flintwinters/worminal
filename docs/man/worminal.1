@@ -354,10 +354,12 @@ Dragging a terminal tab onto the edge of a pane splits that pane there, and the 
 that lists only its tabs. Dropping a tab on another pane's strip or middle moves it into that pane;
 a pane left without tabs disappears. Splits belong to the window.
 .PP
-Drag a sidebar item or an ordinary terminal link to another application or a terminal.
+Drag a sidebar item, terminal path or ordinary link to another application or a terminal.
+Relative paths such as src/main.rs and ./file use the source tab's local working directory.
+Quote paths containing spaces.
 Hover over a tab briefly to switch while dragging, then drop in its view.
 A terminal pastes the path, link or command without pressing Enter.
-Hold Shift while dragging across a terminal link to select text.
+Hold Shift while dragging across a terminal path or link to select text.
 .TP
 .B Ctrl-Shift-c
 Copy the selected text to the clipboard selection.
