@@ -82,6 +82,7 @@ struct State {
     /// Bells rung by each tab in its latest burst, with the time of the last one.
     bells: RefCell<Vec<(u32, u32, std::time::Instant)>>,
     drag: RefCell<Option<Drag>>,
+    pending_switch: RefCell<Option<(u32, glib::SourceId)>>,
     actions: RefCell<Option<Rc<Actions>>>,
 }
 #[derive(Clone)]
@@ -382,6 +383,55 @@ impl State {
         drop(cr);
         Some((image, x - f64::from(left), y - f64::from(top)))
     }
+    fn cancel_switch(&self) {
+        if let Some((_, timer)) = self.pending_switch.take() {
+            timer.remove();
+        }
+    }
+
+    fn drag_hover(self: &Rc<Self>, x: i32, y: i32) {
+        let target = self
+            .hit(x.into(), y.into())
+            .map(|(id, _)| id)
+            .filter(|id| *id != self.active.get());
+        if self.pending_switch.borrow().as_ref().map(|(id, _)| *id) == target {
+            return;
+        }
+        self.cancel_switch();
+        let Some(id) = target else { return };
+        let timer = glib::timeout_add_local_once(
+            std::time::Duration::from_millis(450),
+            glib::clone!(@weak self as state => move || {
+                state.pending_switch.take();
+                if state.active.get() != id && state.entries.borrow().iter().any(|entry| entry.id == id) {
+                    let actions = state.actions.borrow().clone();
+                    if let Some(actions) = actions {
+                        (actions.select)(id);
+                    }
+                }
+            }),
+        );
+        self.pending_switch.replace(Some((id, timer)));
+    }
+
+    fn connect_drag_hover(self: &Rc<Self>) {
+        self.widget
+            .drag_dest_set(gtk::DestDefaults::empty(), &[], gdk::DragAction::empty());
+        self.widget.drag_dest_set_track_motion(true);
+        self.widget
+            .connect_drag_motion(glib::clone!(@weak self as state => @default-return false,
+            move |_, context, x, y, time| {
+                state.drag_hover(x, y);
+                context.drag_status(gdk::DragAction::empty(), time);
+                true
+            }));
+        self.widget.connect_drag_leave(
+            glib::clone!(@weak self as state => move |_, _, _| state.cancel_switch()),
+        );
+        self.widget
+            .connect_unmap(glib::clone!(@weak self as state => move |_| state.cancel_switch()));
+    }
+
     fn drag_to(&self, x: f64, y: f64) {
         let over = self.hit(x, y).map(|(id, _)| id);
         let Some((id, started)) = self.drag.borrow().as_ref().map(|drag| {
@@ -484,8 +534,10 @@ impl Tabs {
             attention: RefCell::new(Vec::new()),
             bells: RefCell::new(Vec::new()),
             drag: RefCell::new(None),
+            pending_switch: RefCell::default(),
             actions: RefCell::new(None),
         });
+        state.connect_drag_hover();
         state.widget.add_events(
             gdk::EventMask::BUTTON_PRESS_MASK
                 | gdk::EventMask::BUTTON_RELEASE_MASK

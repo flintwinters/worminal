@@ -47,9 +47,10 @@ impl Inner {
             glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
             move |_, event| { inner.button(event); glib::Propagation::Stop }),
         );
+        let drag = crate::drag::Source::new(&inner.widget);
         inner.widget.connect_motion_notify_event(
             glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,
-            move |_, event| { inner.motion(event); glib::Propagation::Stop }),
+            move |_, event| { inner.motion(event, &drag); glib::Propagation::Stop }),
         );
         inner.widget.connect_leave_notify_event(
             glib::clone!(@weak inner => @default-return glib::Propagation::Proceed,

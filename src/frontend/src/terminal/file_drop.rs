@@ -6,16 +6,22 @@ impl Inner {
     pub(super) fn connect_file_drop(self: &Rc<Self>) {
         self.widget.drag_dest_set(
             gtk::DestDefaults::ALL,
-            &[gtk::TargetEntry::new(
-                "text/uri-list",
-                gtk::TargetFlags::empty(),
-                0,
-            )],
+            &[
+                gtk::TargetEntry::new("text/uri-list", gtk::TargetFlags::empty(), 0),
+                crate::drag::command_target(),
+            ],
             gdk::DragAction::COPY,
         );
         self.widget.connect_drag_data_received(
-            glib::clone!(@weak self as inner => move |widget, context, _, _, data, _, time| {
-                let Some(paths) = file_paths(&data.uris()).filter(|_| !inner.state.borrow().destroyed) else {
+            glib::clone!(@weak self as inner => move |widget, context, _, _, data, info, time| {
+                let input = if info == crate::drag::COMMAND {
+                    let name = data.data();
+                    worminal_protocol::worp::events::valid_command_name(&name)
+                        .then(|| crate::drag::command_text(&String::from_utf8_lossy(&name)).into_bytes())
+                } else {
+                    dropped_links(&data.uris())
+                };
+                let Some(paths) = input.filter(|_| !inner.state.borrow().destroyed) else {
                     context.drag_finish(false, false, time);
                     return;
                 };
@@ -29,6 +35,24 @@ impl Inner {
             }),
         );
     }
+}
+
+fn dropped_links(uris: &[glib::GString]) -> Option<Vec<u8>> {
+    if let [uri] = uris {
+        let (scheme, _) = uri.split_once(':')?;
+        if !scheme.eq_ignore_ascii_case("file") {
+            if uri.chars().any(char::is_control)
+                || !matches!(
+                    link_action::resolve(uri),
+                    Some(link_action::Action::Open(_))
+                )
+            {
+                return None;
+            }
+            return Some(glib::shell_quote(uri.as_str()).as_bytes().to_vec());
+        }
+    }
+    file_paths(uris)
 }
 
 fn file_paths(uris: &[glib::GString]) -> Option<Vec<u8>> {

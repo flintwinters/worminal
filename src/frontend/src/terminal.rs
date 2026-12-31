@@ -35,6 +35,7 @@ pub enum Action {
     Error(String),
 }
 struct LinkPress {
+    origin: (f64, f64),
     action: link_action::Action,
     cell: (i32, i32),
     control: bool,

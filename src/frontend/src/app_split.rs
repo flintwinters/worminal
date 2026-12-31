@@ -311,6 +311,7 @@ impl App {
                     &self.fonts,
                     &palette,
                     &page,
+                    host,
                     running,
                     !self.panel.is_open(),
                 );

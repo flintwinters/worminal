@@ -1,21 +1,99 @@
 """Drag files from another GUI process into the actual terminal on a private display."""
 from contextlib import ExitStack
 from pathlib import Path
+import json
+import os
 import select
+import shlex
 import subprocess
 import tempfile
 import time
 import unittest
 
-from runtime import ROOT, CHECKS, runtime_binary, window, stop_application
+from runtime import ROOT, CHECKS, runtime_binary, window, stop_application, size_window
 from test_keys import READY_CURSOR, READY_SEQUENCE, read_bytes, wait_selected_tab
 from test_window_activation import wait_for
 from test_window_state import private_bus
 from tools import muffin
+from preview import service
 from x11 import isolated_display
 
 
+def quoted_path(path):
+    return "'" + str(path).replace("'", "'\\''") + "'"
+
+
 class FileDropTest(unittest.TestCase):
+    def test_sidebar_and_terminal_links_survive_drag_hover_switch(self):
+        with (isolated_display() as env, tempfile.TemporaryDirectory(prefix='drag-links-', dir=CHECKS) as directory,
+              ExitStack() as cleanup):
+            base = Path(directory)
+            config = base / 'config/worminal'
+            config.mkdir(parents=True)
+            (config / 'worminal.yaml').write_text('worminal: {file_sidebar: true}\n')
+            url = 'https://example.invalid/a?x=1&y=2'
+            (config / 'bookmarks.yaml').write_text(f'bookmarks:\n  - url: "{url}"\n')
+            work = base / 'source'
+            work.mkdir()
+            file = work / "a file's name"
+            file.touch()
+            (work / 'manage.py').write_text('@app.command()\ndef check(): pass\n')
+            opened = base / 'opened'
+            opener = base / 'xdg-open'
+            opener.write_text('#!/bin/sh\ntouch ' + shlex.quote(str(opened)) + '\n')
+            opener.chmod(0o755)
+            env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(base / 'config'), XDG_STATE_HOME=str(base / 'state'),
+                       PATH=str(base) + os.pathsep + env['PATH'])
+            cleanup.enter_context(service(env))
+            script = f'yes {shlex.quote(url)} | head -100; exec sleep 90'
+            app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Source',
+                                    '-e', '/bin/sh', '-c', script], env=env, cwd=work,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            cleanup.callback(stop_application, app)
+            wid = window(env, app)
+            xdo = lambda *args: subprocess.run(['xdotool', *args], env=env, check=True)
+            api = lambda *args: subprocess.check_output([str(runtime_binary('worminald')), 'api', *args], env=env)
+            xdo('windowfocus', '--sync', wid, 'windowmove', wid, '0', '0')
+            size_window(env, wid, 900, 500)
+            sink = base / 'received'
+            api('open', '--cwd', str(base), '--title', 'Destination', '--', '/bin/sh', '-c',
+                f'stty raw -echo; exec cat > {shlex.quote(str(sink))}')
+            wait_for(sink.exists, 'destination terminal did not start')
+            layout = lambda: next((base / 'state/worminal').glob('layout-v*.json'), None)
+            wait_for(layout, 'sidebar layout was not saved')
+            edge = json.loads(layout().read_text())['windows'][0]['sidebar']['width']
+            cell = round(edge / 20)
+            expected = bytearray()
+
+            def drag(x, y, text):
+                xdo('mousemove', '--window', wid, str(x), str(y), 'mousedown', '1')
+                try:
+                    for px, py in [(x + 20, y), (edge + 35, 90), (edge + 12 * cell, 9)]:
+                        xdo('mousemove', '--window', wid, str(px), str(py))
+                        time.sleep(.08)
+                    wait_selected_tab(env, wid, 'Destination')
+                    xdo('mousemove', '--window', wid, '550', '240')
+                    time.sleep(.15)
+                finally:
+                    xdo('mouseup', '1')
+                expected.extend(text.encode())
+                wait_for(lambda: len(sink.read_bytes()) > len(expected) - len(text.encode()), f'drag did not paste {text!r}')
+                self.assertEqual(sink.read_bytes(), expected)
+                self.assertFalse(opened.exists(), 'drag activated the link')
+
+            for x, y, text in [(35, 37 + 2 * cell, quoted_path(file)),
+                               (35, 490, './manage.py check'), (edge + 65, 200, shlex.quote(url))]:
+                xdo('key', '--clearmodifiers', 'alt+1')
+                wait_selected_tab(env, wid, 'Source')
+                time.sleep(.2)
+                drag(x, y, text)
+            xdo('key', '--clearmodifiers', 'alt+1')
+            wait_selected_tab(env, wid, 'Source')
+            xdo('key', '--clearmodifiers', 'ctrl+shift+b')
+            time.sleep(.2)
+            drag(35, 2 * cell * 2 + 9, shlex.quote(url))
+            self.assertEqual(len(json.loads(api('list'))['tabs']), 2)
+
     def test_external_file_drop_pastes_paths_and_focuses_terminal(self):
         self.assertTrue(muffin.available(), 'prepare the private window manager with manage.py setup')
         for bracketed in (False, True):
@@ -60,7 +138,7 @@ class FileDropTest(unittest.TestCase):
                     time.sleep(.03)
                 time.sleep(.2)
                 xdo('mouseup', '1')
-                expected = ' '.join("'" + str(path).replace("'", "'\\''") + "'" for path in paths).encode()
+                expected = ' '.join(quoted_path(path) for path in paths).encode()
                 if bracketed:
                     expected = b'\033[200~' + expected + b'\033[201~'
                 actual = read_bytes(app.stdout, len(expected))
