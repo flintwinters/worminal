@@ -1,4 +1,3 @@
-//! File-manager drops use the ordinary paste path, with shell-safe local filenames.
 use super::*;
 use std::os::unix::ffi::OsStrExt;
 
@@ -21,7 +20,7 @@ impl Inner {
                 } else {
                     dropped_links(&data.uris())
                 };
-                let Some(paths) = input.filter(|_| !inner.state.borrow().destroyed) else {
+                let Some(bytes) = input.filter(|_| !inner.state.borrow().destroyed) else {
                     context.drag_finish(false, false, time);
                     return;
                 };
@@ -30,7 +29,7 @@ impl Inner {
                 if let Some(window) = widget.toplevel().and_then(|top| top.downcast::<gtk::Window>().ok()) {
                     window.present_with_time(crate::graphics_ffi::presentation_time(&window));
                 }
-                inner.paste_bytes(paths);
+                inner.paste_bytes(bytes);
                 context.drag_finish(true, false, time);
             }),
         );
@@ -89,6 +88,21 @@ mod tests {
             file_paths(&[glib::GString::from("file:///home/user/%FF")]).unwrap(),
             b"'/home/user/\xff'"
         );
+    }
+
+    #[test]
+    fn links_paste_as_one_argument_and_never_dispatch_internal_actions() {
+        assert_eq!(
+            dropped_links(&["https://example.org/?a=1&b=2".into()]).unwrap(),
+            b"'https://example.org/?a=1&b=2'"
+        );
+        for uri in [
+            "worminal://input?text=echo%0A",
+            "https://host/\nmore",
+            "file://remote/path",
+        ] {
+            assert!(dropped_links(&[uri.into()]).is_none());
+        }
     }
 
     #[test]

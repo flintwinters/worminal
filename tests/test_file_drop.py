@@ -1,4 +1,4 @@
-"""Drag files from another GUI process into the actual terminal on a private display."""
+"""Native file and link drags on a private display."""
 from contextlib import ExitStack
 from pathlib import Path
 import json
@@ -65,22 +65,34 @@ class FileDropTest(unittest.TestCase):
             cell = round(edge / 20)
             expected = bytearray()
 
-            def drag(x, y, text):
+            def drag(x, y, text, *, cancel=False):
                 xdo('mousemove', '--window', wid, str(x), str(y), 'mousedown', '1')
                 try:
                     for px, py in [(x + 20, y), (edge + 35, 90), (edge + 12 * cell, 9)]:
                         xdo('mousemove', '--window', wid, str(px), str(py))
                         time.sleep(.08)
+                    if cancel:
+                        xdo('mousemove', '--window', wid, '550', '240')
+                        time.sleep(.6)
+                        xdo('key', 'Escape')
+                        wait_selected_tab(env, wid, 'Source')
+                        return
                     wait_selected_tab(env, wid, 'Destination')
                     xdo('mousemove', '--window', wid, '550', '240')
                     time.sleep(.15)
                 finally:
                     xdo('mouseup', '1')
+                previous = len(expected)
                 expected.extend(text.encode())
-                wait_for(lambda: len(sink.read_bytes()) > len(expected) - len(text.encode()), f'drag did not paste {text!r}')
+                wait_for(lambda: len(sink.read_bytes()) > previous, f'drag did not paste {text!r}')
                 self.assertEqual(sink.read_bytes(), expected)
                 self.assertFalse(opened.exists(), 'drag activated the link')
 
+            xdo('key', '--clearmodifiers', 'alt+1')
+            wait_selected_tab(env, wid, 'Source')
+            time.sleep(.2)
+            drag(35, 37 + 2 * cell, '', cancel=True)
+            self.assertEqual(sink.read_bytes(), b'')
             for x, y, text in [(35, 37 + 2 * cell, quoted_path(file)),
                                (35, 490, './manage.py check'), (edge + 65, 200, shlex.quote(url))]:
                 xdo('key', '--clearmodifiers', 'alt+1')
@@ -91,7 +103,7 @@ class FileDropTest(unittest.TestCase):
             wait_selected_tab(env, wid, 'Source')
             xdo('key', '--clearmodifiers', 'ctrl+shift+b')
             time.sleep(.2)
-            drag(35, 2 * cell * 2 + 9, shlex.quote(url))
+            drag(35, 4 * cell + 9, shlex.quote(url))
             self.assertEqual(len(json.loads(api('list'))['tabs']), 2)
 
     def test_external_file_drop_pastes_paths_and_focuses_terminal(self):

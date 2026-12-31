@@ -569,10 +569,7 @@ impl View {
                 Item::path(directory.as_ref(), master.as_deref())
             }
             PanelAction::OpenUrl(url) => Some(Item::Link(url)),
-            PanelAction::OpenHost(endpoint, port) => Some(Item::Link(match port {
-                Some(port) => format!("ssh://{endpoint}:{port}"),
-                None => format!("ssh://{endpoint}"),
-            })),
+            PanelAction::OpenHost(endpoint, port) => Item::server(&endpoint, port),
             _ => None,
         }
     }

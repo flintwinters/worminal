@@ -22,10 +22,33 @@ pub enum Item {
 impl Item {
     pub fn path(path: &Path, host: Option<&str>) -> Option<Self> {
         let uri = glib::filename_to_uri(path, None).ok()?;
-        Some(Self::Link(match host {
-            Some(host) => format!("sftp://{host}{}", uri.strip_prefix("file://")?),
-            None => uri.into(),
-        }))
+        match host {
+            Some(host) => Self::remote("sftp", host, None, uri.strip_prefix("file://")?),
+            None => Some(Self::Link(uri.into())),
+        }
+    }
+
+    pub fn server(endpoint: &str, port: Option<u16>) -> Option<Self> {
+        Self::remote("ssh", endpoint, port, "")
+    }
+
+    fn remote(scheme: &str, destination: &str, port: Option<u16>, path: &str) -> Option<Self> {
+        let (endpoint, explicit) =
+            worminal_workspace::ssh::parse_destination(destination.as_ref()).ok()?;
+        let (user, host) = endpoint
+            .split_once('@')
+            .map_or((None, endpoint), |(user, host)| (Some(user), host));
+        let uri = glib::Uri::join(
+            glib::UriFlags::ENCODED_PATH,
+            Some(scheme),
+            user,
+            Some(host.trim_matches(['[', ']'])),
+            port.or(explicit).map_or(-1, i32::from),
+            path,
+            None,
+            None,
+        );
+        Some(Self::Link(uri.into()))
     }
 
     fn provide(&self, data: &gtk::SelectionData, info: u32) {
@@ -69,6 +92,9 @@ impl Source {
     }
 
     pub fn start(&self, widget: &gtk::DrawingArea, event: &gdk::EventMotion, item: Item) {
+        if matches!(&item, Item::Link(uri) if uri.chars().any(char::is_control)) {
+            return;
+        }
         let targets = match &item {
             Item::Link(_) => {
                 let targets = gtk::TargetList::new(&[]);
@@ -140,4 +166,26 @@ pub fn connect_list(
         }
         glib::Propagation::Stop
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_and_server_drags_preserve_the_machine_and_escape_paths_once() {
+        let path = Path::new("/a b/#x%");
+        assert_eq!(
+            Item::path(path, None),
+            Some(Item::Link("file:///a%20b/%23x%25".into()))
+        );
+        assert_eq!(
+            Item::path(path, Some("dev@host:2222")),
+            Some(Item::Link("sftp://dev@host:2222/a%20b/%23x%25".into()))
+        );
+        assert_eq!(
+            Item::server("dev@::1", Some(2222)),
+            Some(Item::Link("ssh://dev@[::1]:2222".into()))
+        );
+    }
 }
