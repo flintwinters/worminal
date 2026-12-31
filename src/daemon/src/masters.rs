@@ -13,7 +13,7 @@ use crate::{
     state::{ClientId, Tab, CLIENT_QUEUE},
 };
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::VecDeque,
     ffi::OsStr,
     io::{self, Read},
     os::unix::{ffi::OsStrExt, net::UnixStream},
@@ -619,11 +619,11 @@ impl Service {
                 let client = self.masters[position].opens.pop_front();
                 let index = match index {
                     Some(index) => Some(index),
-                    None if packet.tab != 0 => Some(self.created_record(
-                        serial,
-                        packet.tab,
-                        client.map(|client| client.0),
-                    )?),
+                    None if packet.tab != 0 => {
+                        let (index, _) = self.remote_record(serial, packet.tab, b"")?;
+                        self.save_masters();
+                        Some(index)
+                    }
                     None => None,
                 };
                 if let (Some((client, columns, rows)), Some(index)) = (client, index) {
@@ -743,7 +743,7 @@ impl Service {
         })
     }
 
-    /// The local record of master `serial`'s tab `id`, appended when new (the `bool`).
+    /// The local record of master `serial`'s tab `id`, added to its host when new (the `bool`).
     fn remote_record(&mut self, serial: u64, id: u32, title: &[u8]) -> io::Result<(usize, bool)> {
         if let Some(index) = self.remote_index(serial, id) {
             return Ok((index, false));
@@ -753,8 +753,9 @@ impl Service {
             .clone();
         let mut tab = Tab::record(self.new_id()?, title);
         tab.remote = Some(RemoteTab::new(serial, host, id));
-        self.tabs.push(tab);
-        Ok((self.tabs.len() - 1, true))
+        let index = host_range(&self.tabs, Some(serial)).end;
+        self.tabs.insert(index, tab);
+        Ok((index, true))
     }
 
     /// Import a master's catalog: update known records, add new ones, close vanished ones.
@@ -776,12 +777,8 @@ impl Service {
             .enumerate()
             .filter(|(_, record)| record.host.is_empty())
             .collect();
-        let mut fresh = HashSet::new();
         for (position, record) in &records {
             let (index, created) = self.remote_record(serial, record.id, &record.title)?;
-            if created {
-                fresh.insert(record.id);
-            }
             changed |= created;
             let tab = &mut self.tabs[index];
             tab.remote.as_mut().unwrap().position = *position as u32;
@@ -819,10 +816,7 @@ impl Service {
                 index += 1;
             }
         }
-        let before: Vec<u32> = self.tabs.iter().map(|tab| tab.id).collect();
-        let order: Vec<u32> = records.iter().map(|(_, record)| record.id).collect();
-        arrange(&mut self.tabs, serial, &order, &fresh);
-        changed |= self.tabs.iter().map(|tab| tab.id).ne(before);
+        changed |= order::arrange(&mut self.tabs, serial);
         if first {
             // A new link holds no baselines: every shown master tab is claimed afresh.
             for tab in &mut self.tabs {
@@ -923,4 +917,4 @@ pub(crate) fn path(recovery: &std::path::Path) -> PathBuf {
 
 #[path = "master_order.rs"]
 mod order;
-pub(crate) use order::{arrange, without_remote};
+pub(crate) use order::{host_range, without_remote};

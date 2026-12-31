@@ -224,14 +224,19 @@ class NavigationKeysTest(unittest.TestCase):
                     ):
                         with self.subTest(appcursor=appcursor, mouse_report=mouse_report,
                                           button=button):
-                            subprocess.run(["xdotool", "click", button], env=env, check=True)
+                            clicks = 12
+                            subprocess.run(["xdotool", "click", "--repeat", str(clicks),
+                                            "--delay", "2", button], env=env, check=True)
                             if mouse_report:
                                 code = 64 if button == "4" else 65
-                                self.assertRegex(read_through(terminal.stdout, b"M").decode(),
-                                                 rf"^\x1b\[<{code};[0-9]+;[0-9]+M$")
+                                report = read_through(terminal.stdout, b"M")
+                                self.assertRegex(report.decode(), rf"^\x1b\[<{code};[0-9]+;[0-9]+M$")
+                                expected = report * (clicks - 1)
                             else:
-                                expected = application if appcursor else normal
-                                self.assertEqual(read_bytes(terminal.stdout, len(expected)), expected)
+                                expected = (application if appcursor else normal) * clicks
+                            self.assertEqual(read_bytes(terminal.stdout, len(expected)), expected)
+                            self.assertFalse(select.select([terminal.stdout], [], [], .1)[0],
+                                             "wheel burst delivered extra bytes")
                 finally:
                     if terminal.poll() is None:
                         terminal.terminate()

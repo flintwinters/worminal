@@ -58,12 +58,12 @@ viewport contracts over a local socket. An SSH PTY carries its VT presentation t
 
 The per-user v2 daemon owns ordered tabs, PTYs and bounded scrollback. Views connect locally or through SSH
 `--master user@host`. A terminal has one live painting view and can outlive every window. Windows are pure views
-with one link, to the local daemon, and own no tabs. The local daemon owns attached masters (`src/daemon/src/masters.rs`):
-it holds each master link, lists the master's tabs in its own catalog under local ids with their host, relays
-frames and input, shows on the master exactly what local views show, follows the master's order of its tabs
-(relaying local moves to it, `master_order.rs`) while keeping their place among other tabs local, persists the set and the records beside the
-recovery recipes, and reconnects with backoff, prompting for a password only on an explicit attach. So a new window
-knows master tabs at once, and they never move the selection unless the user asked for that master. An ordinary new
+with one link, to the local daemon, and own no tabs. The local daemon owns attached masters
+(`src/daemon/src/masters.rs`) and relays frames and input. Its catalog lists local tabs first, followed by
+one block per master in attachment order. Remote tabs have local ids. Each master orders its own tabs and
+receives moves within its block (`master_order.rs`). The daemon saves attachments and records beside the
+recovery recipes and reconnects with backoff. Only an explicit attach can prompt for a password. New windows
+know master tabs at once and select them only on request. An ordinary new
 window selects the source window's current tab and starts with its split. Frontend replicas import
 one viewport; they never parse terminal output or recompute history/reflow. Browser records have no PTY. `worminald
 api` is the headless agent interface over Worp; see `docs/automation.md` and `docs/worp.md`. The executable alone
@@ -149,7 +149,7 @@ a tab onto a pane edge (or Alt+Shift+arrows) splits the window; Alt, Ctrl+Alt or
 remembered between runs by tab position in the daemon's order, never by tab id (`app_layout.rs`, `layout_state.rs`,
 `docs/layout-restore.md`). Each pane is its own Cairo strip over a notebook holding only its tabs; a one-pane window is the
 ordinary case. The daemon only learns the shown set (each pane's selected tab): `Focus` shows one tab, `Pane`
-(feature `PANES`) adds one, and `Resize` never hides neighbours. New tabs open after the focused tab or append without focus.
+(feature `PANES`) adds one, and `Resize` never hides neighbours. New tabs open after the focused tab on the same host or append to their host’s block.
 With grouping enabled, they join the nearest matching group. A different label opens past the focused group
 when there is no match. With `PANES`, a focused browser receives `Focus` and visible terminals join with `Pane`. Ctrl+Shift+X gathers all tabs into the focused
 pane. GTK and the SSH view draw the same character-cell tab model from `src/workspace/src/tab_view.rs` using

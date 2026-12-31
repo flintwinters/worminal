@@ -387,9 +387,11 @@ pub(crate) fn receive(
             ));
         }
     }
+    let local_end = crate::masters::host_range(tabs, None).end;
     for tab in staged {
         tabs.push(tab.commit(reaper.clone(), &commit));
     }
+    tabs[local_end..].rotate_right(count as usize);
     *next_id = saved_next;
     let _ = channel.acknowledge();
     Ok(())

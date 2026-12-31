@@ -45,11 +45,11 @@ Tabs are named after their working directory's last component. While an `ssh` cl
 foreground the tab is purple and named after the user it connects as (`user@host`, `-l user`, `-o User=`; otherwise
 the local user, since `~/.ssh/config` is not consulted).
 
-A title group belongs to one host: this machine and each master group their own tabs, even under the same name.
+The daemon lists local tabs first, then each master’s tabs together in attachment order. Pinned tabs still appear
+first in each view. Title groups and drag operations stay within a host.
 New tabs join a matching group when grouping is enabled. Within the focused group they open directly after
-the focused tab. A new group starts after the focused group, or at the end without focus.
-No drag or rename moves a tab into another host's group, and by default none splits a group either. That reflects
-today's inability to move live tabs between machines, not a design boundary; see the [north star](../NORTH_STAR.md).
+the focused tab. A new group starts after the focused group, or at the end of its host’s tabs without focus there.
+By default, dragging a tab cannot split a title group.
 
 ## Sync between devices
 
