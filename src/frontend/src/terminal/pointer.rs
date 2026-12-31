@@ -55,7 +55,7 @@ impl Inner {
             let plain = state.mode & MODE_MOUSE == 0
                 && !mods.intersects(gdk::ModifierType::MOD1_MASK | gdk::ModifierType::SUPER_MASK);
             let action = (control || plain)
-                .then(|| link_action::target_at(&state.viewport, x as usize, y as usize))
+                .then(|| state.target_at(x, y))
                 .flatten()
                 .and_then(|target| link_action::resolve(&target.uri))
                 .filter(|action| control || matches!(action, link_action::Action::Open(_)));

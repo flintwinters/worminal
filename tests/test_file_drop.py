@@ -45,7 +45,8 @@ class FileDropTest(unittest.TestCase):
             env.update(GDK_BACKEND='x11', XDG_CONFIG_HOME=str(base / 'config'), XDG_STATE_HOME=str(base / 'state'),
                        PATH=str(base) + os.pathsep + env['PATH'])
             cleanup.enter_context(service(env))
-            script = f'yes {shlex.quote(url)} | head -100; exec sleep 90'
+            line = f'{url}  "./{file.name}"'
+            script = f'yes {shlex.quote(line)} | head -100; exec sleep 90'
             app = subprocess.Popen([str(runtime_binary('worminal-rust')), '-T', 'Source',
                                     '-e', '/bin/sh', '-c', script], env=env, cwd=work,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -94,7 +95,8 @@ class FileDropTest(unittest.TestCase):
             drag(35, 37 + 2 * cell, '', cancel=True)
             self.assertEqual(sink.read_bytes(), b'')
             for x, y, text in [(35, 37 + 2 * cell, quoted_path(file)),
-                               (35, 490, './manage.py check'), (edge + 65, 200, shlex.quote(url))]:
+                               (35, 490, './manage.py check'), (edge + 65, 200, shlex.quote(url)),
+                               (edge + (len(url) + 10) * cell, 200, quoted_path(file))]:
                 xdo('key', '--clearmodifiers', 'alt+1')
                 wait_selected_tab(env, wid, 'Source')
                 time.sleep(.2)

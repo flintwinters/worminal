@@ -1,10 +1,11 @@
 //! Detect URLs and local paths in visible text for hover and activation.
 //! Ported from the retired X11 frontend's url.c; detection reads only the imported viewport.
-use std::ops::RangeInclusive;
+use std::{ops::RangeInclusive, path::Path};
 use worminal_engine::Cell;
 use worminal_protocol::cell::{ATTR_WDUMMY, ATTR_WRAP};
 
 const LIMIT: usize = 8192;
+const QUOTES: [char; 3] = ['"', '\'', '`'];
 
 fn link_char(rune: u32) -> Option<char> {
     char::from_u32(rune).filter(|character| {
@@ -151,34 +152,63 @@ impl Grid<'_> {
                 if span.text.len() == LIMIT - 1 {
                     return None;
                 }
-                span.text.push(link_char(cell.rune).unwrap_or(' '));
+                span.text.push(char::from_u32(cell.rune).unwrap_or(' '));
                 span.positions.push(index * self.columns + position);
             }
             if index == row && column >= width {
                 return None;
             }
         }
-        span.clicked =
-            clicked.filter(|clicked| span.text.get(*clicked).is_some_and(|c| *c != ' '))?;
+        span.clicked = clicked?;
         Some(span)
     }
 }
 
-/// The path or URL token containing `clicked`: its character range and whether it is a path.
+fn path_token(text: &[char]) -> bool {
+    if matches!(
+        text,
+        ['/', ..] | ['~', '/', ..] | ['.', '/', ..] | ['.', '.', '/', ..]
+    ) {
+        return true;
+    }
+    let Some(slash) = text.iter().position(|&c| c == '/') else {
+        return false;
+    };
+    slash > 0
+        && text[..slash]
+            .iter()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && text[slash + 1..].iter().any(|&c| c == '.' || c == '/')
+}
+
 fn token(text: &[char], clicked: usize) -> Option<(std::ops::Range<usize>, bool)> {
+    for quote in QUOTES {
+        let Some(open) = text[..clicked].iter().rposition(|&c| c == quote) else {
+            continue;
+        };
+        let Some(close) = text[clicked..].iter().position(|&c| c == quote) else {
+            continue;
+        };
+        let range = open + 1..clicked + close;
+        let name = &text[range.clone()];
+        if close > 0 && path_token(name) && !name.iter().any(|c| c.is_control()) {
+            return Some((range, true));
+        }
+    }
+    link_char(text[clicked] as u32)?;
     let mut start = clicked;
-    while start > 0 && text[start - 1] != ' ' {
+    while start > 0 && link_char(text[start - 1] as u32).is_some() {
         start -= 1;
     }
     let mut end = clicked + 1;
-    while end < text.len() && text[end] != ' ' {
+    while end < text.len() && link_char(text[end] as u32).is_some() {
         end += 1;
     }
     let mut path_start = start;
     while path_start < end && matches!(text[path_start], '(' | '[' | '{') {
         path_start += 1;
     }
-    let path = matches!(&text[path_start..end], ['/', ..] | ['~', '/', ..]);
+    let path = path_token(&text[path_start..end]);
     if path {
         start = path_start;
     } else {
@@ -194,13 +224,19 @@ fn token(text: &[char], clicked: usize) -> Option<(std::ops::Range<usize>, bool)
     (clicked < end).then_some((start..end, path))
 }
 
-fn uri(target: String, path: bool) -> Option<String> {
+fn uri(target: String, path: bool, directory: Option<&Path>) -> Option<String> {
     if !path {
         return Some(target);
     }
     let path = match target.strip_prefix("~/") {
         Some(relative) => glib::home_dir().join(relative.trim_start_matches('/')),
-        None => target.into(),
+        None if target.starts_with('/') => target.into(),
+        None => directory?.join(
+            target
+                .strip_prefix("./")
+                .unwrap_or(&target)
+                .trim_start_matches('/'),
+        ),
     };
     Some(glib::filename_to_uri(path, None).ok()?.into())
 }
@@ -217,15 +253,22 @@ pub fn at(
     columns: usize,
     column: usize,
     row: usize,
+    directory: Option<&Path>,
 ) -> Option<(String, RangeInclusive<usize>)> {
     let rows = cells.len().checked_div(columns).unwrap_or(0);
     if column >= columns || row >= rows {
         return None;
     }
-    // A separator cannot belong to a link. Avoid walking/allocating a logical line on every
-    // output frame while the pointer rests over blank space. Wide dummy cells still use span().
-    let cell = &cells[row * columns + column];
-    if cell.attributes & ATTR_WDUMMY == 0 && link_char(cell.rune).is_none() {
+    let index = row * columns + column;
+    let cell = &cells[index];
+    let could_be_quoted = || {
+        cells[row * columns..index]
+            .iter()
+            .rev()
+            .any(|cell| char::from_u32(cell.rune).is_some_and(|c| QUOTES.contains(&c)))
+            || (row > 0 && cells[row * columns - 1].attributes & ATTR_WRAP != 0)
+    };
+    if cell.attributes & ATTR_WDUMMY == 0 && link_char(cell.rune).is_none() && !could_be_quoted() {
         return None;
     }
     let span = Grid {
@@ -239,7 +282,10 @@ pub fn at(
     let wide = last % columns + 1 < columns && cells[last + 1].attributes & ATTR_WDUMMY != 0;
     let first = span.positions[range.start];
     let target = span.text[range].iter().collect();
-    Some((uri(target, path)?, first..=last + usize::from(wide)))
+    Some((
+        uri(target, path, directory)?,
+        first..=last + usize::from(wide),
+    ))
 }
 
 #[cfg(test)]
@@ -308,7 +354,7 @@ mod tests {
         cells
     }
     fn url(cells: &[Cell], columns: usize, column: usize, row: usize) -> Option<String> {
-        at(cells, columns, column, row).map(|(url, _)| url)
+        at(cells, columns, column, row, None).map(|(url, _)| url)
     }
 
     #[test]
@@ -328,7 +374,23 @@ mod tests {
         for separator in [' ', '\t', '\0', '<', '>', '"', '\'', '`'] {
             cells[10].attributes = 0;
             cells[10].rune = separator as u32;
-            assert_eq!(at(&cells, 20, 10, 0), None, "{separator:?}");
+            assert_eq!(at(&cells, 20, 10, 0, None), None, "{separator:?}");
+        }
+    }
+
+    #[test]
+    fn quoted_and_relative_paths_use_the_source_directory() {
+        let directory = Some(Path::new("/work"));
+        for (line, column, path) in [
+            ("src/main.rs: ", 5, "/work/src/main.rs"),
+            ("../out/log", 2, "/work/../out/log"),
+            (r#""./a file's name""#, 12, "/work/a file's name"),
+            ("'/a b.txt'", 3, "/a b.txt"),
+            (".//notes", 4, "/work/notes"),
+        ] {
+            let cells = grid(&[line], 32, &[]);
+            let (uri, _) = at(&cells, 32, column, 0, directory).unwrap();
+            assert_eq!(glib::filename_from_uri(&uri).unwrap().0, Path::new(path));
         }
     }
 
@@ -340,7 +402,7 @@ mod tests {
             &[],
         );
         assert_eq!(
-            at(&cells, 60, 10, 0),
+            at(&cells, 60, 10, 0, None),
             Some(("file:///var/%C3%A9%23%3F%25.txt".into(), 5..=17))
         );
         let home_notes = glib::filename_to_uri(glib::home_dir().join("notes"), None).unwrap();
@@ -350,7 +412,7 @@ mod tests {
 
         let wrapped = grid(&["/var/long", "-name"], 9, &[0]);
         assert_eq!(
-            at(&wrapped, 9, 2, 1),
+            at(&wrapped, 9, 2, 1, None),
             Some(("file:///var/long-name".into(), 0..=13))
         );
     }
@@ -384,7 +446,7 @@ mod tests {
             Some("http://wrap.example/path")
         );
         assert_eq!(
-            at(&cells, 18, 1, 1).map(|(_, span)| span),
+            at(&cells, 18, 1, 1, None).map(|(_, span)| span),
             Some(3..=26),
             "span crosses the wrap"
         );

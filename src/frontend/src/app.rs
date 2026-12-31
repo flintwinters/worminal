@@ -770,6 +770,11 @@ impl App {
             page.mode = record.mode;
             page.cursor = record.cursor;
             let terminal = page.terminal.clone();
+            if changed {
+                if let Some(terminal) = &terminal {
+                    terminal.set_directory(page.local_directory());
+                }
+            }
             let browser = (page.browser && (url_changed || palette_changed)).then(|| page.clone());
             drop(pages);
             if changed && !record.browser {

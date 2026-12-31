@@ -55,6 +55,7 @@ struct State {
     cursor: u32,
     blink: bool,
     selecting: bool,
+    directory: Option<std::path::PathBuf>,
     link: Option<LinkPress>,
     /// Full target shown for an explicit link, whose label may differ from it.
     tooltip: Option<String>,
@@ -71,6 +72,16 @@ struct State {
     all_generation: u32,
     all_pending: bool,
     all_copy: Option<gdk::Atom>,
+}
+impl State {
+    fn target_at(&self, x: i32, y: i32) -> Option<link_action::Target> {
+        link_action::target_at(
+            &self.viewport,
+            x as usize,
+            y as usize,
+            self.directory.as_deref(),
+        )
+    }
 }
 struct Inner {
     widget: gtk::DrawingArea,
@@ -107,6 +118,7 @@ impl Terminal {
                 cursor: 2,
                 blink: false,
                 selecting: false,
+                directory: None,
                 link: None,
                 tooltip: None,
                 pointer: None,
@@ -166,6 +178,9 @@ impl Terminal {
     }
     pub fn cursor_style(&self) -> u32 {
         self.0.state.borrow().cursor
+    }
+    pub fn set_directory(&self, directory: Option<&std::path::Path>) {
+        self.0.state.borrow_mut().directory = directory.map(ToOwned::to_owned);
     }
     pub fn configure(&self, mode: u32, cursor: u32, palette_changed: bool) {
         let damage = {
@@ -663,9 +678,7 @@ impl Inner {
         let (tooltip, spans, columns) = {
             let mut state = self.state.borrow_mut();
             let columns = state.viewport.frame().columns as usize;
-            let target = state
-                .pointer
-                .and_then(|(x, y)| link_action::target_at(&state.viewport, x as usize, y as usize));
+            let target = state.pointer.and_then(|(x, y)| state.target_at(x, y));
             let tooltip = target
                 .as_ref()
                 .filter(|target| target.explicit)

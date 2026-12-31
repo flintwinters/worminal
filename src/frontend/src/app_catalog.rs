@@ -38,6 +38,11 @@ impl Shortcut {
 }
 
 impl Page {
+    pub(super) fn local_directory(&self) -> Option<&std::path::Path> {
+        (self.host.is_none() && self.ssh_user.is_none() && self.directory.is_absolute())
+            .then_some(&self.directory)
+    }
+
     pub(super) fn location_changed(&self, record: &Record) -> bool {
         self.directory != record.directory
             || self.ssh_user != record.ssh_user
