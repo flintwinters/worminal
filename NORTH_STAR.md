@@ -8,8 +8,9 @@ machines to wherever work is happening.
 ## What that means
 
 **The workspace is the daemon is the logical machine.** Two independent daemons on one physical host
-are two workspaces. Each workspace owns the state it runs. Attaching another machine gives access to
-its state while ownership stays with that machine.
+are two workspaces. The daemon is the sole authority for all workspace state, including its lifecycle,
+changes and recovery. Clients render views, send requests and keep their own presentation state.
+Attaching another machine gives access to its state while ownership stays with that machine.
 
 - **One system, many machines.** The system can make, show and change placement decisions.
   Each running tab, shell, browser or agent has one owning workspace.

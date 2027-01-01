@@ -49,7 +49,9 @@ crates under `src` contain the launcher, daemon, frontend, browser and wrappers.
 ## Workspaces and transport
 
 A [workspace](../NORTH_STAR.md#what-that-means) is one daemon and one logical machine. The daemon
-owns its local tabs and attachment records. An attached machine owns its own tabs. The local daemon
+is the sole authority for its workspace. It owns local tabs and attachment records, validates workspace
+changes and controls recovery. Views request changes through the daemon and keep presentation state
+such as window geometry and scroll position. An attached machine owns its own tabs. The local daemon
 relays access to those tabs and assigns local references for its catalog.
 
 The [terminal-only view](terminal-view.md) runs in `worminald` and uses the same Worp command and
