@@ -2,17 +2,17 @@
 
 Worminal becomes a distributed agentic operating system that feels present everywhere.
 
-The user and their agents live in one workspace, not on one machine. Physical computers are appendages of that
-workspace: attached, detached, and used the way a traditional OS uses a printer, a disk or a GPU. Nobody goes
-to a machine; the system brings the machine's capabilities to wherever work is happening.
+Users and agents can reach their work from any screen. The system brings the capabilities of attached
+machines to wherever work is happening.
 
 ## What that means
 
-**The daemon is the machine.** Each Worminal daemon is one logical machine. Two independent daemons
-on one physical host are two Worminal machines.
+**The workspace is the daemon is the logical machine.** Two independent daemons on one physical host
+are two workspaces. Each workspace owns the state it runs. Attaching another machine gives access to
+its state while ownership stays with that machine.
 
-- **One system, many bodies.** Tabs, shells, files, browsers and agents belong to the workspace. Which machine
-  runs them is a placement decision the system can make, show and change, not an identity the user tracks.
+- **One system, many machines.** The system can make, show and change placement decisions.
+  Each running tab, shell, browser or agent has one owning workspace.
 - **Machines are resources.** A computer is enumerated, attached, granted, scheduled, monitored and released like
   a device. It has capabilities (CPU, GPU, storage, display, network position, installed tools), health and
   ownership. Losing one degrades the system; it does not break it.

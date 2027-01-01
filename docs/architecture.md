@@ -48,8 +48,9 @@ crates under `src` contain the launcher, daemon, frontend, browser and wrappers.
 
 ## Workspaces and transport
 
-A [Worminal machine](../NORTH_STAR.md#what-that-means) is one daemon. A workspace can show tabs
-from several attached machines, including daemons that share a physical host.
+A [workspace](../NORTH_STAR.md#what-that-means) is one daemon and one logical machine. The daemon
+owns its local tabs and attachment records. An attached machine owns its own tabs. The local daemon
+relays access to those tabs and assigns local references for its catalog.
 
 The [terminal-only view](terminal-view.md) runs in `worminald` and uses the same Worp command and
 viewport contracts over a local socket. An SSH PTY carries its VT presentation to any SSH client.

@@ -118,7 +118,7 @@ redirection receive the exact compact JSON. New commands need no separate human 
 preserve soft-wrap boundaries and report `total_lines` and `truncated`. Alternate screens exclude primary
 history. These reads never move the user's viewport or selection. A batch that exhausts the stream reply budget reports per-tab errors; request fewer tabs or rows.
 
-Read replies include an opaque `revision`, a daemon-instance `workspace`, and `state`; list records also
+Read replies include an opaque `revision`, a `workspace` identifying the responding daemon instance, and `state`; list records also
 include state. State reports advisory busy status, view ownership, the foreground process-group leader,
 an opaque `input_guard`, and optional shell phase/command counter/exit status. Unknown identities/statuses
 are null. The group leader does not identify every pipeline member or an application beyond SSH.
