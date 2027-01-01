@@ -7,17 +7,17 @@ machines to wherever work is happening.
 
 ## What that means
 
-**The workspace is the daemon is the logical machine.** Two independent daemons on one physical host
-are two workspaces. The daemon is the sole authority for all workspace state, including its lifecycle,
-changes and recovery. Clients render views, send requests and keep their own presentation state.
-Attaching another machine gives access to its state while ownership stays with that machine.
+**The daemon is the logical machine.** Two independent daemons on one physical host are two logical
+machines. The owning daemon controls its machine's state, lifecycle and recovery. Clients render views,
+send requests and keep their own presentation state. Attaching another machine gives access to its
+state while ownership stays with that machine.
 
 - **One system, many machines.** The system can make, show and change placement decisions.
-  Each running tab, shell, browser or agent has one owning workspace.
+  Each running tab, shell, browser or agent has one owning machine.
 - **Machines are resources.** A computer is enumerated, attached, granted, scheduled, monitored and released like
   a device. It has capabilities (CPU, GPU, storage, display, network position, installed tools), health and
   ownership. Losing one degrades the system; it does not break it.
-- **Present everywhere.** Any screen or terminal is a window into the same workspace with the same state, input
+- **Present everywhere.** Any screen or terminal can reach the same machines with the same state, input
   and shortcuts. Moving between devices continues work instead of reopening it.
 - **Agents are first-class users.** Every capability a person can reach through a window, an agent can reach
   through a stable, self-describing, authorized interface, and the reverse.
