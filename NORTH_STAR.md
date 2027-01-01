@@ -8,6 +8,9 @@ to a machine; the system brings the machine's capabilities to wherever work is h
 
 ## What that means
 
+**The daemon is the machine.** Each Worminal daemon is one logical machine. Two independent daemons
+on one physical host are two Worminal machines.
+
 - **One system, many bodies.** Tabs, shells, files, browsers and agents belong to the workspace. Which machine
   runs them is a placement decision the system can make, show and change, not an identity the user tracks.
 - **Machines are resources.** A computer is enumerated, attached, granted, scheduled, monitored and released like

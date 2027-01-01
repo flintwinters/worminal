@@ -10,12 +10,16 @@ pub use search::search;
 
 /// `worminald --help`: the entry point that leads an agent to every other reference.
 pub fn overview() -> String {
-    format!("worminald: persistent terminal workspace service and headless agent interface\n\n\
+    format!(
+        "worminald: persistent terminal workspace service and headless agent interface\n\n\
         Commands and options (append --help for a complete reference):\n{}\n{}\n\
-        Environment: every Worminal tab sets WORMINAL_DAEMON to this executable's path.\n\
-        WORMINAL_SHARED_SOCKET_SCOPE selects the workspace; api --master user@host targets another node over SSH.\n\
+        Inside Worminal, run \"$WORMINAL_DAEMON\" api help to control tabs.\n\
+        Use api --master user@host to target another Worminal machine over SSH.\n\
         Manual: man worminal. Inspection and api never start a daemon or restore shells.\n{}",
-        Daemon::GROUP.reference(), index(), worminal_workspace::cli_output::HELP)
+        Daemon::GROUP.reference(),
+        index(),
+        worminal_workspace::cli_output::HELP
+    )
 }
 
 pub fn index() -> String {
