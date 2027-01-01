@@ -75,7 +75,7 @@ There is no confirmation prompt. A close reply has `id` and `closed: true`; it d
 process to exit. Missing IDs are explicit errors, including a repeated close. Other tabs and their views survive.
 
 Open/close work through the same `--master user@host` and `WORMINAL_SHARED_SOCKET_SCOPE` targeting as other Worp
-requests. They require an existing daemon; they do not create a workspace or restore saved shells. They are
+requests. They require an existing daemon; they do not start a daemon or restore saved shells. They are
 mutations and are never retried automatically. A lost reply can leave the outcome uncertain: inspect `list` before
 issuing another open or close. Titles/URLs are descriptive metadata, not globally unique tab identities.
 
@@ -93,7 +93,7 @@ The local daemon owns attached masters: `api list` shows their tabs as kind `mas
 existing link. Terminal programs are terminated; browser records are removed. Use the exact SSH endpoint; other
 hosts are unaffected. Success means the closes were queued, not that every process has exited. An unattached or
 disconnected master, or one without tabs, is an error. A transport failure may leave partial closure; inspect the
-remaining tabs before retrying. No SSH connection or workspace is created by this command.
+remaining tabs before retrying. This command starts neither an SSH connection nor a daemon.
 `--detach-master user@host` instead forgets the master and its tab records and keeps its shells running.
 Without a host it detaches every attached master; it fails if none is attached. An empty argument is refused.
 
@@ -126,12 +126,12 @@ are null. The group leader does not identify every pipeline member or an applica
 `wait TAB --after REVISION --timeout SECONDS` waits inside the daemon without taking control or repeatedly
 opening SSH sessions. It returns a current viewport with `changed` and `timed_out`; an unchanged timeout
 is successful. Deadlines are bounded to 60 seconds. Changes are checked at most every 50ms while waits
-are pending, with one pending wait per connection and at most 32 per workspace. Disconnect cancels the wait;
+are pending, with one pending wait per connection and at most 32 per daemon. Disconnect cancels the wait;
 closed tabs fail. Re-read after daemon upgrade/restart. Revisions include output generation, so output that
 only enters history still wakes a waiter. A quiet screen never proves command completion.
 
 `type` and `key` accept `--guard TOKEN` before their payload. Copy `state.input_guard` from a recent read;
-the daemon rejects input if its workspace/tab/foreground identity has changed. Identity includes the group
+the daemon rejects input if its daemon, tab, or foreground process identity has changed. Identity includes the group
 leader's PID, start time and executable path. This check occurs before queueing, but programs can still
 change afterward; receipts never certify application consumption. A null guard means identity is unavailable.
 
@@ -163,8 +163,8 @@ All operations return one JSON object on stdout (help topics print reference tex
 they do not certify application processing or a reply. Re-read the screen to observe the result. Retries can
 repeat input: callers should inspect uncertain outcomes before sending again.
 
-Tab IDs are scoped to one running workspace. Re-list after a daemon restart. `WORMINAL_SHARED_SOCKET_SCOPE`
-selects the same workspace as graphical clients. Text fields decode invalid UTF-8 with replacement characters;
+Tab IDs are scoped to one running daemon. Re-list after a daemon restart. `WORMINAL_SHARED_SOCKET_SCOPE`
+selects the same daemon as graphical clients. Text fields decode invalid UTF-8 with replacement characters;
 this interface is not lossless filesystem-path transfer.
 
 Remote use needs no second network listener:
@@ -191,7 +191,7 @@ opened and closed but not read or driven; `self` resolves only locally; callers 
 ## Worp v2 stream binding
 
 Worp's stream adapter binds application requests to protocol v2 message 33 (`WIRE_WORP`) using the existing
-bounded workspace framing. Requests contain a big-endian
+bounded Worp framing. Requests contain a big-endian
 operation u32 followed by optional input bytes. Operation 0 lists tabs (`tab=0`), 1 reads a terminal (`tab=id`,
 no input), and 2 queues input (`tab=id`, at most 65536 bytes). Operations 3, 4 and 5 are devices, enroll and forget
 (all `tab=0`): enroll carries length-prefixed UTF-8 name/endpoint strings, forget carries one name string, and

@@ -274,7 +274,7 @@ fn session() -> String {
          12: guard string, UTF-8 paste string; 13: guard string, raw input string.\n\
          14: after-revision string, timeout-ms u32 (0..60000); deferred reply on same tab.\n\
          15: guard string, paste string, key-count u32, key-name strings (atomic paste + keys).\n\
-         16: workspace string, command-id decimal string (u64), timeout-ms u32 (command wait).\n\
+         16: daemon-instance ID string, command-id decimal string (u64), timeout-ms u32 (command wait).\n\
          17: since-cursor string, command-id decimal string (u64); exactly one nonempty/nonzero.\n\
          Client -> daemon (kind, id, body):\n{commands}\n\
          Daemon -> client:\n{events}",
@@ -311,7 +311,7 @@ const OBSERVE: &str = r#"Passive inspection: no focus, resize, selection or scro
 Batch replies use results[] even for one tab with --tail. Each result has its own ok/error;
 outer ok is false if any result fails. Reply-budget errors ask for fewer tabs/rows. Tail includes active screen blank rows, excludes primary
 history on alternate screens, preserves soft-wrap row boundaries, and reports total_lines/truncated.
-A single read returns workspace, revision and state; list records also expose state.
+A single read returns daemon_id, revision and state; list records also expose state.
 Revisions are opaque viewport/metadata/output-generation tokens scoped to the daemon instance.
 Wait returns a current viewport with changed/timed_out; a timeout is successful, not completion.
 Wait is deferred in the daemon, checked at most every 50ms; at most 32 waits, one per connection.

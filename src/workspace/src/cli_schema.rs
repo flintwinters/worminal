@@ -69,7 +69,7 @@ commands! {
         Master ["--master"] "[HOST]" => "List master connections, or join [user@]host[:port] in the active window.";
         Class ["-c"] "CLASS" => "Set the window class.";
         Name ["-n"] "NAME" => "Set the window instance name.";
-        Title ["-T", "-t"] "TITLE" => "Name the terminal tab in the workspace catalog. The window title is always worminal.";
+        Title ["-T", "-t"] "TITLE" => "Name the terminal tab in the daemon’s catalog. The window title is always worminal.";
         Font ["-f"] "FONT" => "Override the terminal font.";
         Geometry ["-g"] "COLSxROWS" => "Set terminal columns and rows.";
         Output ["-o"] "FILE|-" => "Set printer output; - transfers the caller's stdout.";
@@ -80,9 +80,9 @@ commands! {
     Daemon("worminald --help", "worminald") {
         Help ["--help", "-h"] "" => "Show native command discovery without starting a daemon.";
         Version ["--version", "-v"] "" => "Print the installed version.";
-        Api ["api"] "COMMAND" => "Headless workspace commands; use api help for reference topics.";
+        Api ["api"] "COMMAND" => "Control tabs and inspect the daemon; use api help for reference topics.";
         Attach ["attach"] "[--master HOST[:PORT]] [--existing]" => "Frontend Worp session on stdin/stdout; see attach --help.";
-        Terminal ["terminal"] "[--master HOST[:PORT]]" => "Open a terminal-only workspace view, here or on an SSH node; see terminal --help.";
+        Terminal ["terminal"] "[--master HOST[:PORT]]" => "Open a terminal-only view of the machine’s tabs, here or on an SSH node; see terminal --help.";
         Config ["config"] "[OPTIONS]|sync SSH_ENDPOINT" => "Inspect, validate or synchronize runtime configuration.";
         InstallRemote ["install-on-remote"] "SSH_ENDPOINT" => "Bootstrap a new headless node over SSH.";
         UpgradeRemote ["upgrade-remote"] "SSH_ENDPOINT" => "Sync an older node with a newer peer.";
@@ -91,11 +91,11 @@ commands! {
         DetachMaster ["--detach-master"] "[HOST]" => "Detach this master connection, or all without HOST; remote shells keep running.";
         CloseMaster ["--close-master"] "HOST" => "Close this master connection's tabs; terminates their programs.";
         Recover ["recover"] "list | restore ID" => "List saved tab checkpoints or reopen one alongside live tabs.";
-        Serve ["--serve"] "" => "Run the persistent workspace service.";
-        Peer ["--peer"] "" => "Negotiate Worp version sync, configuration and workspace access on stdio.";
-        Bridge ["--bridge"] "" => "Bridge stdin/stdout to a workspace, starting it if absent.";
-        BridgeExisting ["--bridge-existing"] "" => "Bridge to an existing workspace without starting it.";
-        Stop ["--stop"] "" => "Stop the workspace service and its programs.";
+        Serve ["--serve"] "" => "Run the persistent terminal daemon.";
+        Peer ["--peer"] "" => "Negotiate Worp version sync, configuration and daemon access on stdio.";
+        Bridge ["--bridge"] "" => "Bridge stdin/stdout to a daemon, starting it if absent.";
+        BridgeExisting ["--bridge-existing"] "" => "Bridge to an existing daemon without starting it.";
+        Stop ["--stop"] "" => "Stop the daemon and its programs.";
         Handin ["--handin"] "NAME" => "Prepare to receive transferred live terminal ownership.";
         Handoff ["--handoff"] "NAME" => "Transfer live terminal ownership to a prepared receiver.";
         NewBrowser ["--new-browser-tab"] "[URL|FILE]" => "Replace the calling terminal tab with a browser; blank without a target.";
@@ -147,7 +147,7 @@ commands! {
         Existing ["--existing"] "" => "Never start a daemon; fail when none is running.";
     }
     TerminalOption("worminald terminal --help", "worminald terminal") {
-        Master ["--master"] "[user@]host[:port]" => "View this SSH node's workspace after version and configuration sync.";
+        Master ["--master"] "[user@]host[:port]" => "View this SSH machine’s tabs after version and configuration sync.";
     }
     Config("worminald config --help", "worminald config") {
         Sync ["sync"] "[--prefer local|remote] SSH_ENDPOINT" => "Merge configuration per key with an SSH peer.";

@@ -21,7 +21,7 @@ with one link to the local daemon; that daemon owns master links and lists their
 screen and input vocabulary, so alternative frontends need no engine; the daemon encodes semantic input with
 live modes. [Freestanding master primitives](docs/embedded.md) live in the protocol crate.
 `worminald attach [--master HOST]` exposes the Worp stream.
-[`worminald terminal`](docs/terminal-view.md) presents the workspace in a local or SSH terminal. GTK and VT
+[`worminald terminal`](docs/terminal-view.md) presents the machine’s tabs in a local or SSH terminal. GTK and VT
 adapt the shared [character-cell presentation](docs/architecture.md) and palette.
 GTK 3, Pango/Cairo and WebKitGTK 4.1 support native Wayland and X11.
 
@@ -46,7 +46,7 @@ once for parsers, help and search. `worminald` owns the whole command set; `worm
 execs `worminald` (`command_host`) for everything except window commands, which `worminald` hands to the
 sibling GUI host, so either name accepts every command. Add commands only to the schema.
 `manage.py` is internal development tooling only.
-Master views run `worminald --peer` for Worp negotiation before workspace access. Only explicit native provisioning
+Master views run `worminald --peer` for Worp negotiation before granting daemon access. Only explicit native provisioning
 sends an installer. Older CLIs and failed sync fall back to the installed bridge.
 Remote version sync compares Cargo versions: bump the version when remote daemons need a runtime change; equal
 versions never upgrade. `worminald update` installs a newer GitHub release (published by

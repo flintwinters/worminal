@@ -46,11 +46,10 @@ engine snapshot and module ABIs: `src/protocol` owns wire constants and framing,
 recovery/handoff formats, and `src/gtk` contains module/D-Bus definitions and browser scripts/templates. The Rust
 crates under `src` contain the launcher, daemon, frontend, browser and wrappers.
 
-## Workspaces and transport
+## Machines and transport
 
-A [workspace](../NORTH_STAR.md#what-that-means) is one daemon and one logical machine. The daemon
-is the sole authority for its workspace. It owns local tabs and attachment records, validates workspace
-changes and controls recovery. Views request changes through the daemon and keep presentation state
+A [logical machine](../NORTH_STAR.md#what-that-means) is one daemon. It owns local tabs and
+attachment records, validates changes and controls recovery. Views request changes through the daemon and keep presentation state
 such as window geometry and scroll position. An attached machine owns its own tabs. The local daemon
 relays access to those tabs and assigns local references for its catalog.
 
@@ -79,8 +78,8 @@ existing v2 stream protocol. Device enrollment is explicit per authority user, s
 independently of tabs; `docs/devices.md` defines membership and caller-side availability. Never add heartbeats or
 block the daemon on probes. `worminald install-on-remote` bootstraps new compatible nodes over SSH, adding the
 `worminal` command when the target has the graphics stack; see `docs/remote-install.md`. It must refuse existing
-installations/workspaces and preserve state. Version sync is also exposed as `worminald upgrade-remote`. Master connections run
-`worminald --peer` directly. Its [Worp greeting](worp.md#peer-negotiation) precedes configuration and workspace
+installations and preserve state. Version sync is also exposed as `worminald upgrade-remote`. Master connections run
+`worminald --peer` directly. Its [Worp greeting](worp.md#peer-negotiation) precedes configuration and daemon
 access. Equal versions skip the installer. Missing executables require explicit provisioning. If an older CLI
 rejects negotiation or synchronization fails, the view tries the installed bridge on a fresh SSH stream.
 Version sync updates whichever side has the older Cargo version, pushing or pulling the
@@ -96,8 +95,8 @@ reads expose bounded history/batches and opaque observation revisions; deferred 
 Output cursors reference retained physical cells and report gaps across eviction/layout changes; bounded command
 snapshots and completion waits follow explicit OSC 133 boundaries. Atomic paste/key requests validate once before
 queueing. Optional OSC 133 shell markers report command boundaries/status without inferring completion from idle
-output. Input guards bind the workspace instance and foreground process identity; they do not certify processing.
-The daemon atomically saves ordered terminal directories and browser URLs, scoped by protocol/workspace under
+output. Input guards bind the daemon instance and foreground process identity; they do not certify processing.
+The daemon atomically saves ordered terminal directories and browser URLs, scoped by protocol version and daemon scope under
 XDG_STATE_HOME. Restart recovery creates fresh shells with the one-shot WORMINAL_RESTORE=1 marker, never replays
 commands or restores processes/scrollback. Real shell startup must respect that marker.
 
@@ -131,7 +130,7 @@ ends it (with session cookies, like quitting a browser) once views and downloads
 profile lock throughout. Keep code resident for async callbacks and release unused contexts. Never let concurrent
 owners write the same browser profile. Candidate
 owners/profiles are isolated from the stable installation. Browser moves preserve live DOM within the local owner;
-remote workspaces share saved URLs only. Updated owners warm a provisional GUI, refresh a frozen descriptor-backed
+remote machines share saved URLs only. Updated owners warm a provisional GUI, refresh a frozen descriptor-backed
 snapshot, and acknowledge commit before the donor retires; see
 `docs/window-updates.md`. Older owners need one manual restart.
 
