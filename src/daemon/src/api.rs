@@ -174,7 +174,7 @@ impl Handler for Service {
                 .map(|tab| record(tab, now, &self.workspace_id))
                 .collect();
             let json = format!(
-                "{{\"ok\":true,\"api_version\":1,\"daemon_version\":{},\"workspace\":{},\"tabs\":[{}]}}",
+                "{{\"ok\":true,\"api_version\":1,\"daemon_version\":{},\"daemon_id\":{},\"tabs\":[{}]}}",
                 quote(env!("CARGO_PKG_VERSION").as_bytes()),
                 quote(self.workspace_id.as_bytes()),
                 tabs.join(",")

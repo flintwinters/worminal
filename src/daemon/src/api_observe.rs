@@ -48,6 +48,17 @@ pub(crate) fn foreground(tab: &Tab) -> serde_json::Value {
     observation().unwrap_or(serde_json::Value::Null)
 }
 
+fn command_ref(daemon: &str, tab: u32, command: u64) -> Option<String> {
+    (command != 0).then(|| format!("{daemon}:{tab}:{command}"))
+}
+
+pub(crate) fn parse_command_ref(token: &str) -> Option<(&str, u32, u64)> {
+    let (daemon, ids) = token.split_once(':')?;
+    let (tab, command) = ids.split_once(':')?;
+    let command = command.parse().ok()?;
+    (!daemon.is_empty() && command != 0).then_some((daemon, tab.parse().ok()?, command))
+}
+
 pub(crate) fn state(tab: &Tab, workspace: &str) -> serde_json::Value {
     let foreground = foreground(tab);
     let guard = foreground["identity"]
@@ -56,6 +67,8 @@ pub(crate) fn state(tab: &Tab, workspace: &str) -> serde_json::Value {
     serde_json::json!({"busy":tab.mode & worminal_engine::MODE_BUSY != 0,
         "controlled":tab.controller.is_some(), "shown":tab.shown, "foreground":foreground,
         "input_guard":guard, "shell":{"phase":tab.shell.phase, "command_id":tab.shell.command_id,
+        "command_ref":command_ref(workspace, tab.id, tab.shell.command_id),
+        "completed_command_ref":command_ref(workspace, tab.id, tab.shell.completed_command_id),
         "exit_status":tab.shell.exit_status, "completed_command_id":tab.shell.completed_command_id, "completed_exit_status":tab.shell.completed_exit_status}})
 }
 
@@ -87,7 +100,7 @@ impl Service {
             self.workspace_id,
             fingerprint((value.to_string(), tab.output_revision))
         ));
-        value["workspace"] = serde_json::json!(self.workspace_id);
+        value["daemon_id"] = serde_json::json!(self.workspace_id);
         let position = core(tab.terminal.as_mut().unwrap().engine.output_position())?;
         value["output_cursor"] = serde_json::json!(crate::api_output::cursor(
             &self.workspace_id,

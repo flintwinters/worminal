@@ -11,7 +11,7 @@ pub use search::search;
 /// `worminald --help`: the entry point that leads an agent to every other reference.
 pub fn overview() -> String {
     format!(
-        "worminald: persistent terminal workspace service and headless agent interface\n\n\
+        "worminald: persistent terminal daemon and headless agent interface\n\n\
         Commands and options (append --help for a complete reference):\n{}\n{}\n\
         Inside Worminal, run \"$WORMINAL_DAEMON\" api help to control tabs.\n\
         Use api --master user@host to target another Worminal machine over SSH.\n\
@@ -70,7 +70,7 @@ pub fn topic(name: &str) -> Option<Topic> {
 const SCHEMA: &str = r#"Every command prints exactly one JSON object on stdout.
 Success: "ok": true, exit status 0. Failure: "ok": false, "error": "message", "code":S, "hint":S|null, exit status 1.
 Codes: operation_failed, invalid_arguments, unavailable, timeout, incompatible_reply, permission_denied,
-transport_error, tab_not_found, terminal_required, process_exited, stale_guard, workspace_changed,
+transport_error, tab_not_found, terminal_required, process_exited, stale_guard, daemon_changed,
 shell_integration_unavailable, command_unavailable, wait_limit, unsupported_operation, invalid_request, reply_limit.
 Uncertain mutations (open, close, type, key, enroll, forget) are never retried; list/read before repeating.
 
@@ -92,12 +92,12 @@ devices  {"ok":true,"devices":[DEVICE...],"registry_authority":S,"availability_v
           "detail":S (unavailable only),"checked_at_unix_ms":N (probed only)}
 enroll   {"ok":true,"enrolled":true,"name":S,"endpoint":S,"changed":BOOL}
 forget   {"ok":true,"name":S,"removed":BOOL}
-Failures also happen without a daemon: {"ok":false,"error":"No workspace service is running in this scope."}
+Failures also happen without a daemon: {"ok":false,"error":"No daemon is running in this scope."}
 Limits: type/key input 65536 bytes per request; terminal size 1..=400 columns, 1..=200 rows; at most 32
 enrolled devices; local timeout 3s, --master timeout 13s. Tab ids are per running daemon; re-list after restart.
 Membership lives in the authority's $XDG_CONFIG_HOME/worminal/devices.yaml: devices: {NAME: {endpoint: S}}.
 Hand edits apply on the next request; enroll/forget rewrite the file atomically and drop its comments.
-Targeting: WORMINAL_SHARED_SOCKET_SCOPE picks the local workspace; --master user@host uses SSH instead.
+Targeting: WORMINAL_SHARED_SOCKET_SCOPE selects a local daemon; --master user@host uses SSH instead.
 Additional fields (additive to the shapes above):
 doctor --json adds "diagnostics":{"client_version":S,"scope":S,"target":S,"socket":S|null,
  "compatible":BOOL|null,"shell_markers":[{"id":N,"available":BOOL}...]|null} to list/error.
@@ -108,19 +108,19 @@ read TAB --since CURSOR replaces lines and adds "text_source":"since", "gap":BOO
 Repeat --since with the returned output_cursor while truncated; gaps mean prior text is no longer reconstructable.
 read TAB --command N adds "text_source":"command","command_id":N,"completed":BOOL,"exit_status":N|null,
  "gap":BOOL,"truncated":BOOL. Captured cells between C/D; running commands expose current retained cells.
-wait TAB --command N --workspace WORKSPACE --timeout S adds "command_id":N,"completed":BOOL,
+wait --command COMMAND_REF --timeout S adds "command_id":N,"completed":BOOL,
  "exit_status":N|null,"timed_out":BOOL to a viewport read. Explicit D marker completes, even without a status.
-list "daemon_version":S, "workspace":S; TAB "state":STATE. read "workspace":S, "revision":S, "state":STATE, "directory":S, "title":S, "text_source":"viewport".
+list "daemon_version":S, "daemon_id":S; TAB "state":STATE. read "daemon_id":S, "revision":S, "state":STATE, "directory":S, "title":S, "text_source":"viewport".
 STATE {"busy":BOOL,"controlled":BOOL,"shown":BOOL,"foreground":FOREGROUND|null,"input_guard":S|null,
        "shell":{"phase":null|"prompt"|"input"|"running"|"finished","command_id":N,"exit_status":N|null,
-        "completed_command_id":N,"completed_exit_status":N|null}}
+        "command_ref":S|null,"completed_command_ref":S|null,"completed_command_id":N,"completed_exit_status":N|null}}
 FOREGROUND {"process_group":N,"start_time":N,"executable":S,"identity":S}; start_time is Linux clock ticks since boot.
 read TAB... [--tail N] {"ok":BOOL,"results":[READ_OR_ERROR...]}; per-tab errors retain request order.
 Tail results replace lines with physical rows, "text_source":"tail", "total_lines":N,"truncated":BOOL.
 wait adds "changed":BOOL,"timed_out":BOOL to a viewport read. Timeout is ok:true.
 Extended limits: batch 1..16 tabs, tail 1..1000 rows; aggregate replies fit the 4 MiB stream queue.
 Keys 1..256 names, each at most 64 bytes; guard at most 1024 bytes; revision at most 256 bytes.
-Wait timeout 0..60000 milliseconds (CLI accepts whole seconds 0..60); 32 waits per workspace.
+Wait timeout 0..60000 milliseconds (CLI accepts whole seconds 0..60); 32 waits per daemon.
 Guards/revisions are opaque; see api help observe. State is observational, not application readiness.
 Keys: api help keys lists named keys and supported modifiers; several may follow one key command.
 "#;
@@ -307,7 +307,7 @@ const OBSERVE: &str = r#"Passive inspection: no focus, resize, selection or scro
   type TAB [--guard TOKEN] --then KEY TEXT|--stdin  one atomic paste followed by a named key
   read TAB --since CURSOR           newly retained rows, replacing the last unfinished row
   read TAB --command N              bounded output observed between command markers
-  wait TAB --command N --workspace WORKSPACE --timeout S  explicit command completion
+  wait --command COMMAND_REF --timeout S  explicit command completion
 Batch replies use results[] even for one tab with --tail. Each result has its own ok/error;
 outer ok is false if any result fails. Reply-budget errors ask for fewer tabs/rows. Tail includes active screen blank rows, excludes primary
 history on alternate screens, preserves soft-wrap row boundaries, and reports total_lines/truncated.
@@ -316,7 +316,7 @@ Revisions are opaque viewport/metadata/output-generation tokens scoped to the da
 Wait returns a current viewport with changed/timed_out; a timeout is successful, not completion.
 Wait is deferred in the daemon, checked at most every 50ms; at most 32 waits, one per connection.
 A closed/missing tab fails. Disconnect cancels. Daemon upgrades/restarts invalidate tokens; re-read.
-input_guard identifies workspace, tab and foreground group leader (start time/executable/argv).
+input_guard identifies daemon instance, tab and foreground group leader (start time/executable/argv).
 It is null when identity is unavailable. --guard checks immediately before queueing input and rejects
 stale identities; it cannot eliminate a process changing after the check or certify consumption.
 Foreground means the process-group leader, not every process in a pipeline or a remote SSH application.
@@ -329,13 +329,13 @@ OSC 133 A/B/C/D records prompt/input/running/finished and D's exit status. comma
 exit_status is null until a valid D status. These are program-reported, untrusted observations;
 without markers phase is null. Status survives the next prompt, clears at the next command,
 and is not restored across daemon handoff/restart. No automatic shell startup modification.
-Command waits bind the workspace from read/list and never infer completion from quiet output.
+Pass state.shell.command_ref from read or list to wait. Completion comes from shell markers.
 Missing markers fail explicitly. Future command IDs may time out; expired command observations fail.
 Output cursors differ from observation revisions. --since reports gap after eviction, reset, reflow,
 screen switch, or a foreign cursor; truncated pages resume through the returned output_cursor.
 The current physical row may be replaced; these are current terminal cells, not an immutable transcript.
 Completed commands capture up to 1000 rows/256 KiB at D; retain at most 16 commands/256 KiB per tab.
 A gap or truncated command is incomplete. History resets on daemon handoff/restart. Command IDs alone
-are workspace scoped; use the workspace from the same observation when waiting.
+are scoped to the daemon. Use command_ref from the observation when waiting.
 Working directory uses the existing daemon process-directory resolver, including without shell hooks.
 "#;

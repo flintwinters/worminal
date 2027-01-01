@@ -158,31 +158,24 @@ fn observe(args: &[&str]) -> io::Result<Option<Request>> {
         return Ok(Some(Request::ReadMany { tabs, tail }));
     }
     if Api::Wait.matches(args[0]) {
-        if args.len() == 8
-            && Flag::Command.matches(args[2])
-            && Flag::Workspace.matches(args[4])
-            && Flag::Timeout.matches(args[6])
-        {
-            let command_id = args[3]
-                .parse()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| invalid("Command ID must be positive."))?;
-            let seconds = args[7]
+        if args.len() == 5 && Flag::Command.matches(args[1]) && Flag::Timeout.matches(args[3]) {
+            let (daemon, tab_id, command_id) = crate::api_observe::parse_command_ref(args[2])
+                .ok_or_else(|| invalid("Expected a command_ref from a tab observation."))?;
+            let seconds = args[4]
                 .parse::<u32>()
                 .ok()
                 .filter(|n| *n <= 60)
                 .ok_or_else(|| invalid("Timeout is 0..60 seconds."))?;
             return Ok(Some(Request::WaitCommand {
-                tab: tab(args[1])?,
-                workspace: args[5].into(),
+                tab: tab_id,
+                workspace: daemon.into(),
                 command_id,
                 timeout_ms: seconds * 1000,
             }));
         }
         if args.len() != 6 || !Flag::After.matches(args[2]) || !Flag::Timeout.matches(args[4]) {
             return Err(invalid(
-                "Usage: wait TAB --after REVISION --timeout SECONDS (0..60).",
+                "Usage: wait TAB --after REVISION --timeout SECONDS or wait --command COMMAND_REF --timeout SECONDS.",
             ));
         }
         let seconds = args[5]

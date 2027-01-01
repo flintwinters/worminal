@@ -116,7 +116,7 @@ commands! {
         Open ["open"] "[OPTIONS] [-- PROGRAM ARG...]" => "Create a terminal or browser tab.";
         Close ["close"] "TAB" => "Close a terminal/browser tab and hang up its programs.";
         Read ["read"] "TAB... [OPTIONS]" => "Passively read viewport, history or command output.";
-        Wait ["wait"] "TAB [OPTIONS]" => "Wait for changed observations or explicit command completion.";
+        Wait ["wait"] "TAB --after REVISION --timeout SECONDS | --command COMMAND_REF --timeout SECONDS" => "Wait for changed observations or explicit command completion.";
         Type ["type"] "TAB [OPTIONS] TEXT|--stdin" => "Queue literal text or paste without an implicit Enter.";
         Key ["key"] "TAB [--guard TOKEN] KEY..." => "Queue named application keys, navigation and modifiers.";
         Devices ["devices"] "[--no-check]" => "List enrollment and optionally check reachability.";
@@ -130,8 +130,7 @@ commands! {
         Stdin ["--stdin"] "" => "Read bounded UTF-8 paste from standard input for type.";
         Tail ["--tail"] "N" => "Read the last 1..1000 retained physical rows.";
         Since ["--since"] "CURSOR" => "Read newly retained output after an opaque cursor.";
-        Command ["--command"] "N" => "Read command output or wait for explicit completion.";
-        Workspace ["--workspace"] "WORKSPACE" => "Bind a command wait to its observed workspace.";
+        Command ["--command"] "ID|COMMAND_REF" => "Read output by command ID or wait using the command_ref from an observation.";
         After ["--after"] "REVISION" => "Wait for a changed observation.";
         Timeout ["--timeout"] "SECONDS" => "Bound a wait to 0..60 seconds.";
         Cwd ["--cwd"] "/ABS/PATH" => "Open a terminal in this absolute directory.";

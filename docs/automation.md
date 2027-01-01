@@ -118,7 +118,7 @@ redirection receive the exact compact JSON. New commands need no separate human 
 preserve soft-wrap boundaries and report `total_lines` and `truncated`. Alternate screens exclude primary
 history. These reads never move the user's viewport or selection. A batch that exhausts the stream reply budget reports per-tab errors; request fewer tabs or rows.
 
-Read replies include an opaque `revision`, a `workspace` identifying the responding daemon instance, and `state`; list records also
+Read replies include an opaque `revision`, a `daemon_id` identifying the responding daemon instance, and `state`; list records also
 include state. State reports advisory busy status, view ownership, the foreground process-group leader,
 an opaque `input_guard`, and optional shell phase/command counter/exit status. Unknown identities/statuses
 are null. The group leader does not identify every pipeline member or an application beyond SSH.
@@ -223,7 +223,7 @@ against the target mode, validates the entire request, then queues it as one inp
 
 ```sh
 worminald api type 12 --guard INPUT_GUARD --then Enter 'cargo test'
-worminald api wait 12 --command 42 --workspace WORKSPACE --timeout 30
+worminald api wait --command COMMAND_REF --timeout 30
 worminald api read 12 --command 42
 ```
 
@@ -231,10 +231,10 @@ worminald api read 12 --command 42
 bracketed paste. Combined encoded bytes, including the envelope and key, must fit the existing input limit.
 This prevents interleaving inside the queued operation; it does not certify application consumption.
 
-Command waits require the workspace from the observation that supplied the command ID. They use the same
+Copy `state.shell.command_ref` or `state.shell.completed_command_ref` from a tab observation into `wait --command`. The reference binds the daemon instance, tab, and command. They use the same
 bounded deferred mechanism as revision waits, returning `completed`, `exit_status`, and `timed_out`.
 A D marker completes a command even if no valid exit status was supplied. Missing shell integration,
-a changed workspace, closed tabs, and expired command observations are explicit failures. Future command
+a changed daemon instance, closed tabs, and expired command observations are explicit failures. Future command
 IDs can be waited for after shell integration has been observed. Quiet output never implies completion.
 
 Command reads expose cells between the C and D marker positions, excluding later prompts. Running commands

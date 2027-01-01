@@ -117,21 +117,20 @@ class AgentApiTest(AgentApiFixture, unittest.TestCase):
         output = self.api('read', command, '--command', 1)
         self.assertEqual(output['lines'], ['alpha', 'beta'])
         self.assertEqual((output['completed'], output['exit_status'], output['gap']), (True, 7, False))
-        complete = self.api('wait', command, '--command', 1, '--workspace', observed['workspace'], '--timeout', 0)
+        complete = self.api('wait', '--command', observed['state']['shell']['completed_command_ref'], '--timeout', 0)
         self.assertTrue(complete['completed'])
         self.assertFalse(complete['timed_out'])
         self.assertEqual(complete['exit_status'], 7)
-        self.assertEqual(self.api('wait', command, '--command', 1, '--workspace', 'old', '--timeout', 0,
-                                  success=False)['code'], 'workspace_changed')
-        self.assertEqual(self.api('wait', tab, '--command', 1, '--workspace', observed['workspace'], '--timeout', 0,
+        self.assertEqual(self.api('wait', '--command', f'old:{command}:1', '--timeout', 0,
+                                  success=False)['code'], 'daemon_changed')
+        self.assertEqual(self.api('wait', '--command', f"{observed['daemon_id']}:{tab}:1", '--timeout', 0,
                                   success=False)['code'], 'shell_integration_unavailable')
         self.assertEqual(self.api('read', command, '--command', 99, success=False)['code'], 'command_unavailable')
-        future = self.api('wait', command, '--command', 2, '--workspace', observed['workspace'], '--timeout', 0)
+        future = self.api('wait', '--command', f"{observed['daemon_id']}:{command}:2", '--timeout', 0)
         self.assertTrue(future['timed_out'])
         with self.ssh_transport():
             self.assertEqual(self.api('--master', 'fixture-host', 'read', command, '--command', 1), output)
-            self.assertTrue(self.api('--master', 'fixture-host', 'wait', command, '--command', 1,
-                                     '--workspace', observed['workspace'], '--timeout', 0)['completed'])
+            self.assertTrue(self.api('--master', 'fixture-host', 'wait', '--command', observed['state']['shell']['completed_command_ref'], '--timeout', 0)['completed'])
 
     def test_command_wait_defers_without_blocking_and_keeps_older_status(self):
         tab = self.fixture.start_tab('printf "\\033]133;C\\007RUNNING"; read line; '
@@ -139,8 +138,7 @@ class AgentApiTest(AgentApiFixture, unittest.TestCase):
         baseline = self.await_read(tab, lambda v: v['state']['shell']['phase'] == 'running')
         active = self.api('read', tab, '--command', 1)
         self.assertFalse(active['completed'])
-        process = subprocess.Popen([str(workspace.DAEMON), 'api', 'wait', str(tab), '--command', '1',
-                                    '--workspace', baseline['workspace'], '--timeout', '2'],
+        process = subprocess.Popen([str(workspace.DAEMON), 'api', 'wait', '--command', baseline['state']['shell']['command_ref'], '--timeout', '2'],
                                    env=self.fixture.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             self.assertTrue(self.api('list')['ok'])  # waiting cannot block service dispatch
@@ -157,10 +155,10 @@ class AgentApiTest(AgentApiFixture, unittest.TestCase):
             'printf READY; exec cat')
         observed = self.await_read(many, lambda v: 'READY' in ''.join(v['lines']))
         self.assertEqual(self.api('read', many, '--command', 1, success=False)['code'], 'command_unavailable')
-        older = self.api('wait', many, '--command', 2, '--workspace', observed['workspace'], '--timeout', 0)
+        older = self.api('wait', '--command', f"{observed['daemon_id']}:{many}:2", '--timeout', 0)
         self.assertEqual(older['exit_status'], 2)
         self.assertEqual(self.api('read', many, '--command', 2)['lines'], ['2'])
-        self.assertEqual(self.api('wait', many, '--command', 1, '--workspace', observed['workspace'], '--timeout', 0,
+        self.assertEqual(self.api('wait', '--command', f"{observed['daemon_id']}:{many}:1", '--timeout', 0,
                                   success=False)['code'], 'command_unavailable')
 
     def test_history_batch_reads_and_state_preserve_view(self):
@@ -299,6 +297,9 @@ class AgentApiTest(AgentApiFixture, unittest.TestCase):
         script = 'printf "\\033]133;C\\007\\033]133;D;7\\007\\033]133;A\\007\\033]133;B\\007READY"; exec cat'
         tab = self.fixture.launch(script)
         state = self.await_read(tab, lambda v: 'READY' in ''.join(v['lines']))['state']['shell']
+        command_ref = state.pop('command_ref')
+        self.assertTrue(command_ref)
+        self.assertEqual(state.pop('completed_command_ref'), command_ref)
         self.assertEqual(state, {'phase': 'input', 'command_id': 1, 'exit_status': 7,
                                  'completed_command_id': 1, 'completed_exit_status': 7})
         plain = self.api('open', '--', '/bin/cat')['id']

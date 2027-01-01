@@ -24,10 +24,10 @@ fn outcome(mut reply: Reply, condition: &Condition, timed_out: bool) -> io::Resu
             changed
         }
         Condition::Command { workspace, id } => {
-            if value["workspace"].as_str() != Some(workspace) {
+            if value["daemon_id"].as_str() != Some(workspace) {
                 return Ok(Some(failure_code(
-                    "workspace_changed",
-                    "Workspace changed since command observation.",
+                    "daemon_changed",
+                    "Daemon changed since command observation.",
                     Some("Read the tab again."),
                 )));
             }
