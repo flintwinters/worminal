@@ -97,6 +97,9 @@ daemon log.
   header) opens a new terminal tab there, on the listing daemon's host. Right-clicking a folder lists it in place of
   the working directory, and right-clicking the header goes up to its parent; the sidebar follows the shell again
   when it changes directory. Folder and file clicks never send the shell input.
+- Drag a file, folder, directory header, pin or history entry to a terminal or another app. Hold it over
+  a tab briefly to switch, then drop it in the view. Local files offer file URLs, remote paths use SFTP
+  and server pins use SSH. Dropping a command shortcut in a terminal pastes `./manage.py NAME` without Enter.
 - When the listed folder has a `manage.py`, its commands are listed like files at the bottom of the sidebar, below a rule,
   taking at most half of it (the wheel scrolls the rest). Clicking one runs `./manage.py NAME` in a background
   terminal. Middle-click a command shortcut to show its running terminal in a yellow-titled tab. If several

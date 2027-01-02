@@ -55,13 +55,14 @@ impl Inner {
             let plain = state.mode & MODE_MOUSE == 0
                 && !mods.intersects(gdk::ModifierType::MOD1_MASK | gdk::ModifierType::SUPER_MASK);
             let action = (control || plain)
-                .then(|| link_action::target_at(&state.viewport, x as usize, y as usize))
+                .then(|| state.target_at(x, y))
                 .flatten()
                 .and_then(|target| link_action::resolve(&target.uri))
                 .filter(|action| control || matches!(action, link_action::Action::Open(_)));
             if let Some(action) = action {
                 let input = matches!(action, link_action::Action::Input(_));
                 state.link = Some(LinkPress {
+                    origin: event.position(),
                     action,
                     cell: (x, y),
                     control,
@@ -151,7 +152,7 @@ impl Inner {
             self.paste(gdk::SELECTION_PRIMARY);
         }
     }
-    pub(super) fn motion(self: &Rc<Self>, event: &gdk::EventMotion) {
+    pub(super) fn motion(self: &Rc<Self>, event: &gdk::EventMotion, drag: &crate::drag::Source) {
         let (px, py) = event.position();
         let Some((x, y)) = self.pointer(px, py) else {
             return;
@@ -167,30 +168,18 @@ impl Inner {
         if moved {
             self.hover();
         }
-        let drag_start = {
-            let mut state = self.state.borrow_mut();
-            // A plain click preserves pane focus. Crossing a cell starts selection from the press.
-            if state
-                .link
-                .as_ref()
-                .is_some_and(|press| !press.control && press.cell != (x, y))
-            {
-                state.link.take().map(|press| press.cell)
-            } else {
-                None
-            }
-        };
-        if let Some((column, row)) = drag_start {
-            self.claim_pointer();
-            self.clear_all_selection();
-            let result = {
-                let mut state = self.state.borrow_mut();
-                state.selecting = true;
-                state.viewport.select(column, row, true, 0, false, false)
-            };
-            match result {
-                Ok(damage) => self.damage(damage),
-                Err(error) => self.error(error),
+        if event.state().contains(gdk::ModifierType::BUTTON1_MASK) {
+            let origin = self.state.borrow().link.as_ref().map(|press| press.origin);
+            if origin.is_some_and(|start| crate::drag::moved(&self.widget, start, (px, py))) {
+                let press = self.state.borrow_mut().link.take();
+                if let Some(LinkPress {
+                    action: link_action::Action::Open(uri),
+                    ..
+                }) = press
+                {
+                    drag.start(&self.widget, event, crate::drag::Item::Link(uri));
+                }
+                return;
             }
         }
         let result = {

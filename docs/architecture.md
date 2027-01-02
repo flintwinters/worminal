@@ -15,8 +15,11 @@ toggles browser-style autoscroll (pointer distance from the click sets speed; an
 through the same dispatch as the wheel, so mouse-reporting and alternate-screen applications scroll too;
 Shift+middle click pastes the primary selection. Ctrl+scroll over a terminal cycles tabs in the focused pane,
 wrapping like Ctrl+Tab (up selects the previous tab; down selects the next), before application mouse handling.
-Dropping local files selects the receiving terminal, requests window focus and pastes shell-quoted absolute paths at its cursor, separated by spaces,
-through the ordinary bracketed-paste path without submitting input.
+Dragging a sidebar item, terminal path or ordinary link starts a native copy drag. The source keeps the original
+target while the shared tab strip switches views after a short hover. Tab reordering and splitting use the
+strip’s own gesture. Shift-drag selects terminal text. Dropping content selects the receiving terminal, requests
+window focus and uses ordinary clipboard paste semantics without adding Enter. URI lists take priority over
+text. Each local file path or link is shell-quoted separately. Plain text is pasted as supplied.
 Keep the upstream st attribution and license intact. Use existing
 modules. Keep each shared rule or definition in one place. Enforce state rules where the state changes. For bugs
 with subtle causes, add a test that fails without the fix and explain the reason beside the code.
@@ -31,7 +34,9 @@ cell ids into a bounded per-terminal URI table; ids never leave the daemon: ROW_
 inline, and snapshots drop them. A left click opens ordinary terminal links with xdg-open. Shift+click selects text, and
 unmodified clicks go to applications that request mouse reporting.
 Visible path tokens beginning with `/` or `~/` become file URLs on the frontend machine, where `~` expands to
-the local user's home directory. Only `worminal://`
+the local user's home directory. Relative paths such as `src/main.rs`, `./file` and `../file` use the source
+tab’s working directory at press time. Relative detection requires a known local directory and is disabled
+during foreground SSH sessions. Quotes can enclose spaces in paths. Only `worminal://`
 links require Ctrl+click and are restricted to typing `worminal://input` text (newline executes) into the same tab. The Rust wrapper manages C handles and screen buffers, and normalizes clipboard paste in place. OSC 99
 metadata/payload events go only to capable controlling views; those views assemble bounded title/body notifications
 and deliver them asynchronously on their desktop, including for remote tabs. OSC 7501 agent status (working) and OSC

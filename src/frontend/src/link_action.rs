@@ -21,7 +21,12 @@ pub struct Target {
 }
 
 /// The explicit OSC 8 link under the pointer, else a URL detected in the visible text.
-pub fn target_at(viewport: &Viewport, column: usize, row: usize) -> Option<Target> {
+pub fn target_at(
+    viewport: &Viewport,
+    column: usize,
+    row: usize,
+    directory: Option<&std::path::Path>,
+) -> Option<Target> {
     if let Some((uri, span)) = viewport.link_at(column, row) {
         return Some(Target {
             uri: uri.to_owned(),
@@ -30,7 +35,7 @@ pub fn target_at(viewport: &Viewport, column: usize, row: usize) -> Option<Targe
         });
     }
     let columns = viewport.frame().columns as usize;
-    link::at(viewport.cells(), columns, column, row).map(|(uri, span)| Target {
+    link::at(viewport.cells(), columns, column, row, directory).map(|(uri, span)| Target {
         uri,
         span,
         explicit: false,

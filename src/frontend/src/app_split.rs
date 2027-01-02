@@ -311,6 +311,7 @@ impl App {
                     &self.fonts,
                     &palette,
                     &page,
+                    host,
                     running,
                     !self.panel.is_open(),
                 );
@@ -857,10 +858,11 @@ impl App {
                     self.config.columns,
                     self.config.rows,
                     self.fonts.clone(),
-                    page.palette,
+                    page.palette.clone(),
                     glib::clone!(@weak self as app => move |action|app.action(id,action)),
                 )
                 .expect("validated terminal geometry");
+                terminal.set_directory(page.local_directory());
                 terminal.configure(page.mode, page.cursor, false);
                 let widget = terminal.widget().clone().upcast::<gtk::Widget>();
                 self.pages

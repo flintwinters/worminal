@@ -549,22 +549,34 @@ impl View {
         self.widget.queue_draw();
         true
     }
-    /// A click on a row opens it.
-    fn click(&self, _x: f64, y: f64) {
-        self.widget.grab_focus();
+    fn row(&self, y: f64) -> Option<usize> {
         let metrics = self.metrics();
-        let row = {
-            let cursor = self.cursor().borrow();
-            let split = self.separator.borrow().as_ref().map(|(row, _)| *row);
-            row_at(
-                y as i32,
-                metrics,
-                cursor.top,
-                self.rows.borrow().len(),
-                split,
-            )
-        };
-        if let Some(row) = row {
+        let split = self.separator.borrow().as_ref().map(|(row, _)| *row);
+        row_at(
+            y as i32,
+            metrics,
+            self.cursor().borrow().top,
+            self.rows.borrow().len(),
+            split,
+        )
+    }
+
+    fn drag_item(&self, y: f64) -> Option<crate::drag::Item> {
+        use crate::drag::Item;
+        let row = self.row(y)?;
+        match self.tabs.borrow()[self.active.get()].press(PanelKey::Open, row)? {
+            PanelAction::OpenTerminal { directory, master } => {
+                Item::path(directory.as_ref(), master.as_deref())
+            }
+            PanelAction::OpenUrl(url) => Some(Item::Link(url)),
+            PanelAction::OpenHost(endpoint, port) => Item::server(&endpoint, port),
+            _ => None,
+        }
+    }
+
+    fn click(&self, y: f64) {
+        self.widget.grab_focus();
+        if let Some(row) = self.row(y) {
             self.cursor().borrow_mut().selected = row;
             self.widget.queue_draw();
             self.press(PanelKey::Open);
@@ -660,16 +672,10 @@ impl SidePanel {
                 glib::Propagation::Stop
             }),
         );
-        view.widget.connect_button_press_event(
-            glib::clone!(@weak view => @default-return glib::Propagation::Proceed,
-                move |_, event| {
-                // A quick second click arrives as a press and a double-click event; only the press acts.
-                if event.button() == 1 && event.event_type() == gdk::EventType::ButtonPress {
-                    let (x, y) = event.position();
-                    view.click(x, y);
-                }
-                glib::Propagation::Stop
-            }),
+        crate::drag::connect_list(
+            &view.widget,
+            glib::clone!(@weak view => @default-return None, move |_, y| view.drag_item(y)),
+            glib::clone!(@weak view => move |_, y| view.click(y)),
         );
         for focus in [true, false] {
             let handler = glib::clone!(@weak view => @default-return glib::Propagation::Proceed,

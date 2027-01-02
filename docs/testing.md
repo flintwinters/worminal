@@ -98,7 +98,7 @@ For iteration against existing build artifacts:
 ./manage.py check python --jobs 2 --match retained
 ```
 
-Use `./manage.py check app --match external_file_drop` for the real cross-application file-drop
+Use `./manage.py check app --match external_file_drop` for the cross-application file, link and text drop
 regression on a private X11 display. `--match` accepts a unittest name pattern for other application checks too.
 
 `--module` can be repeated and takes a top-level module name without `.py`. `--match` retains unittest's `-k`
