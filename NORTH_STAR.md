@@ -1,32 +1,42 @@
 # North Star
 
-Worminal becomes a distributed agentic operating system that feels present everywhere.
+**One machine, present everywhere, built from decentralized compute.**
 
-Users and agents can reach their work from any screen. The system brings the capabilities of attached
-machines to wherever work is happening.
+Worminal aims to give people and agents a single system image. From any screen, they can continue
+the same work and draw on the combined capabilities of independent machines. The workspace should
+survive the loss of any one machine, including the one from which the work began.
 
 ## What that means
 
-**The daemon is the logical machine.** Two independent daemons on one physical host are two logical
-machines. The owning daemon controls its machine's state, lifecycle and recovery. Clients render views,
-send requests and keep their own presentation state. Attaching another machine gives access to its
-state while ownership stays with that machine.
+**The daemon is the logical machine.** Two independent daemons on one host are two logical machines.
+Each owns its local state, lifecycle and recovery. Attaching to a peer gives access to its work
+while ownership stays with that peer. The shared workspace emerges from cooperation among these
+machines without requiring a central authority.
 
-- **One system, many machines.** The system can make, show and change placement decisions.
-  Each running tab, shell, browser or agent has one owning machine.
-- **Machines are resources.** A computer is enumerated, attached, granted, scheduled, monitored and released like
-  a device. It has capabilities (CPU, GPU, storage, display, network position, installed tools), health and
-  ownership. Losing one degrades the system; it does not break it.
-- **Present everywhere.** Any screen or terminal can reach the same machines with the same state, input
-  and shortcuts. Moving between devices continues work instead of reopening it.
-- **Agents are first-class users.** Every capability a person can reach through a window, an agent can reach
-  through a stable, self-describing, authorized interface, and the reverse.
-- **Trust is the substrate.** Identity, authorization and delivery guarantees live in the system's own protocol,
-  so transports are interchangeable byte pipes and any device can join without becoming a special case.
+- **Work has a stable identity.** Each running tab, shell, browser or agent has one owner.
+  People and agents can inspect where work runs. Changing screens leaves ownership intact.
+- **Placement follows the work.** The system can choose a machine with the right tools, capacity
+  and access. Users can inspect and change that choice.
+- **Failures stay local.** If a machine disappears, identify the work that depends on it, keep
+  independent work available and reconcile state when the machine returns.
+- **Agents are first-class users.** People and agents share the same capabilities through windows
+  and a stable, self-describing, authorized interface.
+- **Trust travels with the workspace.** Worp defines identity, authorization and delivery guarantees
+  so the same rules hold across interchangeable transports.
+
+## Resource allocation
+
+- **Resources** are the capabilities of participating machines, including compute, storage, displays,
+  network access and installed tools.
+- **Supply** is the portion each machine makes available to the workspace.
+- **Demand** describes what a task needs to run.
+- **Allocation** commits available supply to a task.
+
+A desktop might have sixteen cores, offer four to the workspace and commit two to a build.
+The build can request two cores and a compiler without naming the desktop.
 
 ## How to use it
 
-Every change must move Worminal toward this, or protect what already moves it there. When choosing between
-designs, prefer the one that makes location less visible, makes a machine more like a managed resource, or makes
-the agent interface more complete. Do not trade away terminal correctness, latency, resource ceilings or trust to
-get there faster: an OS that is everywhere but unreliable is nowhere.
+Every change should bring this system closer or protect what already works. Favor designs that let
+people and agents do more without tracking machine boundaries. Preserve terminal correctness,
+latency, resource ceilings and trust.

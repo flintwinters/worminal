@@ -4,10 +4,15 @@
 
 # Worminal
 
-All your remote machines together in one terminal.
+**One workspace, wherever you are.**
 
-Worminal keeps your tabs and processes alive when you close its windows. Its direction is set by the [north star](NORTH_STAR.md). Use it yourself, let an agent work alongside you,
-and come back without starting over.
+Today, Worminal brings local and remote tabs together in one terminal. Close the window and your
+processes keep running. You and your agents can return to the same sessions.
+
+The [long-term goal](NORTH_STAR.md) is for independent computers to work together as one machine.
+Start a build from your laptop, let a desktop with the right tools run it, and check the result
+from another screen. You should be able to see where the work runs without having to choose a host
+every time.
 
 - **Keep local and remote tabs in the same window.** Work with headless
   hosts, enroll devices in a shared registry, and check their availability when you need them.
